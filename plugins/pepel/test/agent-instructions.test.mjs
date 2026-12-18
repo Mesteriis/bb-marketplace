@@ -5,6 +5,8 @@ import { createFakePluginHost } from "@get-bb/plugin-sdk/testing";
 import { agentInstructions } from "../src/core/agent-instructions.ts";
 import { createHotspot } from "../server.ts";
 
+const ARCHIVE_SENTENCE =
+  "When you no longer need a subthread — its work is accepted and its result is taken — archive it with `bb thread archive <id>`; do not leave finished subthreads open.";
 const tick = (ms = 30) => new Promise((resolve) => setTimeout(resolve, ms));
 
 test("the main thread's text names the reason, the tools and stays short", () => {
@@ -13,13 +15,14 @@ test("the main thread's text names the reason, the tools and stays short", () =>
     assert.ok(text.includes(part), part);
   }
   assert.ok(text.length <= 1100, `length ${text.length}`);
+  assert.ok(text.includes(ARCHIVE_SENTENCE));
 });
 
 test("the subthread's text says so, keeps the sizing advice and stays short", () => {
   const text = agentInstructions({ subthread: true });
   assert.ok(text.includes("you are a subthread"));
   assert.ok(text.includes("pepel_limit_status"));
-  assert.ok(text.includes("bb thread archive"));
+  assert.ok(text.includes(ARCHIVE_SENTENCE));
   assert.ok(text.length <= 1100, `length ${text.length}`);
   assert.notEqual(text, agentInstructions({ subthread: false }));
 });
@@ -68,4 +71,42 @@ test("the provider never throws", async () => {
   const provider = harness.registrations.instructionProvider;
   assert.doesNotThrow(() => provider(null));
   assert.doesNotThrow(() => provider(undefined));
+});
+
+/** The plugin with `settings.get()` replaced by `read` (its onChange handler is kept). */
+async function loadWithRead(read) {
+  const { bb, harness } = createFakePluginHost({ pluginId: "makosh-pepel" });
+  harness.sdk.stub("threads.list", async () => []);
+  const warnings = [];
+  bb.log.warn = (message) => warnings.push(message);
+  const define = bb.settings.define.bind(bb.settings);
+  bb.settings.define = (schema) => {
+    const real = define(schema);
+    return { ...real, get: () => read(real) };
+  };
+  await createHotspot(bb, { takeReading: async () => ({ live: null, stored: null }) });
+  return { harness, warnings };
+}
+
+test("an early settings change is not overwritten by the older initial read", async () => {
+  let release;
+  const { harness } = await loadWithRead(async (real) => {
+    const values = await real.get();
+    await new Promise((resolve) => { release = resolve; });
+    return { ...values, agentInstructions: true };
+  });
+  await tick();
+  await harness.setSettings({ agentInstructions: false });
+  release();
+  await tick();
+  assert.equal(harness.registrations.instructionProvider(CTX("thr_m")), null);
+});
+
+test("a failed initial settings read warns once and leaves the default on", async () => {
+  const { harness, warnings } = await loadWithRead(async () => {
+    throw new Error("settings down");
+  });
+  await tick();
+  assert.equal(warnings.filter((m) => m.includes("settings down")).length, 1);
+  assert.equal(harness.registrations.instructionProvider(CTX("thr_m")), agentInstructions({ subthread: false }));
 });

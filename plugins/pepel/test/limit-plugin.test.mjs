@@ -10,8 +10,9 @@ const THREAD = "thr_busythread1";
 const tick = (ms = 30) => new Promise((resolve) => setTimeout(resolve, ms));
 
 /** The plugin with a fake `bb concurrency-limit` and a sampler that reports `reading` once per run of the service. */
-async function load({ override = 6, reading = {}, settings } = {}) {
+async function load({ override = 6, reading = {}, settings, before } = {}) {
   const { bb, harness } = createFakePluginHost({ pluginId: "makosh-pepel", settings });
+  before?.(harness);
   harness.sdk.stub("threads.get", async ({ threadId }) => ({ id: threadId, title: "Busy build", status: "idle" }));
   const host = { override, automatic: 18 };
   const sets = [];
@@ -237,4 +238,50 @@ test("a thread that frees its place asks BB to recheck the queue; so does a rais
   await harness.callRpc("limitHold", { limit: 9, hours: 1 });
   await tick();
   assert.equal(harness.recheckCount, base + 2);
+});
+
+test("once the directory seed settles, BB is asked to recheck the queue; also when the thread list fails", async () => {
+  const ok = await load({ before: (h) => h.sdk.stub("threads.list", async () => [row("thr_m", "idle")]) });
+  await tick();
+  assert.equal(ok.harness.recheckCount, 1);
+  const failed = await load({ before: (h) => h.sdk.stub("threads.list", async () => { throw new Error("HTTP 503"); }) });
+  await tick();
+  assert.equal(failed.harness.recheckCount, 1);
+});
+
+for (const name of ["thread.failed", "thread.archived", "thread.deleted"]) {
+  test(`${name} asks BB to recheck the queue`, async () => {
+    const { harness } = await load();
+    await tick();
+    const base = harness.recheckCount;
+    await harness.emitThreadEvent(name, { ...event("thr_s", "thr_m", "idle"), lastAssistantText: null });
+    await tick();
+    assert.equal(harness.recheckCount, base + 1);
+  });
+}
+
+test("a parent change asks BB to recheck the queue", async () => {
+  const { harness } = await load();
+  await tick();
+  const base = harness.recheckCount;
+  await harness.emitThreadEvent("experimental_thread.parentChanged", { ...event("thr_x", null), previousParentThreadId: "thr_m" });
+  await tick();
+  assert.equal(harness.recheckCount, base + 1);
+});
+
+test("the status counts the subthreads on the limit's host, like the gate", async () => {
+  const { harness, sampleOnce } = await load();
+  await sampleOnce();
+  harness.sdk.stub("threads.list", async () => [row("thr_a", "active"), row("thr_b", "active"), row("thr_c", "active"), row("thr_m", "active")]);
+  harness.sdk.stub("threads.listRunning", async () => [
+    { id: "thr_a", hostId: HOST },
+    { id: "thr_b", hostId: HOST },
+    { id: "thr_c", hostId: "host_other" },
+    { id: "thr_m", hostId: "host_other" },
+  ]);
+  await harness.emitThreadEvent("thread.active", event("thr_m", null));
+  for (const id of ["thr_a", "thr_b", "thr_c"]) await harness.emitThreadEvent("thread.active", event(id, "thr_m"));
+  const status = await harness.callRpc("limitStatus", null);
+  assert.deepEqual(status.running.map((t) => t.threadId), ["thr_a", "thr_b"]);
+  assert.deepEqual(status.mains.map((t) => t.threadId), ["thr_m"]);
 });

@@ -63,13 +63,28 @@ export interface RunningEntry {
   title: string | null;
 }
 
-/** A running thread whose parent is known to be null is a main thread; every other one counts as a subthread. */
+/** The limit's host and where each running thread runs; subthreads elsewhere are not counted, like in the gate. */
+export interface HostScope {
+  limitHostId: string | null;
+  hostOf(threadId: string): string | null | undefined;
+}
+
+/**
+ * A running thread whose parent is known to be null is a main thread (listed whatever its host);
+ * every other one counts as a subthread. With a known limit host only the subthreads on it count.
+ */
 export function splitRunning(
   threads: readonly RunningEntry[],
   parentOf: (threadId: string) => string | null | undefined,
+  scope?: HostScope,
 ): { running: RunningEntry[]; mains: RunningEntry[] } {
   const running: RunningEntry[] = [];
   const mains: RunningEntry[] = [];
-  for (const thread of threads) (parentOf(thread.threadId) === null ? mains : running).push(thread);
+  for (const thread of threads) {
+    if (parentOf(thread.threadId) === null) mains.push(thread);
+    else if (scope === undefined || scope.limitHostId === null || scope.hostOf(thread.threadId) === scope.limitHostId) {
+      running.push(thread);
+    }
+  }
   return { running, mains };
 }

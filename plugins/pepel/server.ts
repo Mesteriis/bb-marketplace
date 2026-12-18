@@ -1,5 +1,6 @@
 // Makosh Pepel — shows what loads the Mac and which BB thread causes it,
-// moves the host's thread limit with the load (src/adapters/bb/limiter.ts),
+// keeps a subthread limit in step with the load (src/adapters/bb/limiter.ts;
+// the host's built-in limit is only read as the ceiling and released to `auto` once),
 // and removes what the user ticks in a cleanup plan
 // (src/adapters/bb/cleanup-service.ts). The sampler and history below are
 // Hotspot's.
@@ -507,19 +508,33 @@ export async function createHotspot(bb: BbPluginApi, deps: HotspotDeps = {}): Pr
       })),
     warn: (message) => bb.log.warn(message),
   });
-  void parents.seed();
 
   // The rules text for threads reads this memory copy of the setting: it is
   // refreshed once at load and on every settings change, never on the thread-start path.
+  // A change that arrives before the first read finishes wins over that older read.
   let agentInstructionsOn = true;
-  void settings.get().then((values) => { agentInstructionsOn = values.agentInstructions; }, () => {});
-  settings.onChange((next) => { agentInstructionsOn = next.agentInstructions; });
+  let agentInstructionsChanged = false;
+  void settings.get().then(
+    (values) => {
+      if (!agentInstructionsChanged) agentInstructionsOn = values.agentInstructions;
+    },
+    (error: unknown) => {
+      bb.log.warn(`cannot read the agentInstructions setting: ${error instanceof Error ? error.message : String(error)}`);
+    },
+  );
+  settings.onChange((next) => {
+    agentInstructionsChanged = true;
+    agentInstructionsOn = next.agentInstructions;
+  });
   registerAgentInstructions({
     contribute: (provider) => bb.agents.contributeInstructions(provider),
     enabled: () => agentInstructionsOn,
     parentOf: (id) => parents.parentOf(id),
   });
   const recheckQueue = createRecheck(() => bb.experimental_hooks.recheck("message.dispatch"), (message) => bb.log.warn(message));
+  // Until the seed settles, running main threads unknown to the directory count as subthreads,
+  // and events missed while the plugin was down may have left queued messages waiting: ask BB to recheck.
+  void parents.seed().finally(() => recheckQueue());
 
   // The thread limit follows the load (src/adapters/bb/limiter.ts).
   const run = deps.run ?? null;
@@ -567,7 +582,7 @@ export async function createHotspot(bb: BbPluginApi, deps: HotspotDeps = {}): Pr
   for (const name of ["thread.archived", "thread.deleted"] as const) {
     bb.events.on(name, ({ thread }) => parents.forget(thread.id));
   }
-  for (const name of ["thread.idle", "thread.failed", "thread.archived", "thread.deleted"] as const) {
+  for (const name of ["thread.idle", "thread.failed", "thread.archived", "thread.deleted", "experimental_thread.parentChanged"] as const) {
     bb.events.on(name, () => recheckQueue());
   }
   /** Subthreads (what the limit counts) and main threads that run a turn; null when BB's threads cannot be listed. */
@@ -577,7 +592,20 @@ export async function createHotspot(bb: BbPluginApi, deps: HotspotDeps = {}): Pr
       const active = threads
         .filter((thread) => RUNNING.has(thread.status))
         .map((thread) => ({ threadId: thread.id, title: thread.title ?? null }));
-      const split = splitRunning(active, (id) => parents.parentOf(id));
+      // Like the gate, count only the subthreads that run on the limit's host; with the host unknown, all of them.
+      const limitHostId = limiter.current().hostId;
+      const hosts = new Map<string, string | null>();
+      if (limitHostId !== null) {
+        try {
+          for (const entry of await bb.sdk.threads.listRunning()) hosts.set(entry.id, entry.hostId);
+        } catch {
+          // The hosts are unknown: show every running subthread rather than none.
+        }
+      }
+      const split = splitRunning(active, (id) => parents.parentOf(id), {
+        limitHostId: hosts.size === 0 ? null : limitHostId,
+        hostOf: (id) => hosts.get(id),
+      });
       return { running: split.running.slice(0, 50), mains: split.mains.slice(0, 50) };
     } catch {
       return null;
