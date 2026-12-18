@@ -99,7 +99,10 @@ import { createLimitStore } from "./src/adapters/bb/limit-store";
 import { type LimitStatus, LimitRefused, createLimiter } from "./src/adapters/bb/limiter";
 import { createAdmissionGate, DEFAULT_TIMEOUT_MS, withTimeout } from "./src/adapters/bb/admission-gate";
 import { registerAgentInstructions } from "./src/adapters/bb/agent-instructions";
+import { createFamilies } from "./src/adapters/bb/families";
+import { createPriorityStore } from "./src/adapters/bb/priority-store";
 import { createThreadParents } from "./src/adapters/bb/thread-parents";
+import { createWaiting } from "./src/adapters/bb/waiting";
 import { createDispatchHandler, createRecheck, splitRunning } from "./src/adapters/bb/dispatch-wiring";
 import { type RunCommand, bbEnv, createSystemRun, resolveBb, resolveTool } from "./src/adapters/bb/run-command";
 import { type StackSampler, createStackSampler } from "./src/adapters/bb/stack-sampler";
@@ -533,6 +536,12 @@ export async function createHotspot(bb: BbPluginApi, deps: HotspotDeps = {}): Pr
     enabled: () => agentInstructionsOn,
     parentOf: (id) => parents.parentOf(id),
   });
+  // The priorities the owner set, and the threads whose queued messages this plugin holds.
+  const families = createFamilies({
+    parents,
+    priorities: createPriorityStore(db),
+    waiting: createWaiting(bb.pluginId),
+  });
   const recheckQueue = createRecheck(() => bb.experimental_hooks.recheck("message.dispatch"), (message) => bb.log.warn(message));
   // Until the seed settles, running main threads unknown to the directory count as subthreads,
   // and events missed while the plugin was down may have left queued messages waiting: ask BB to recheck.
@@ -570,6 +579,7 @@ export async function createHotspot(bb: BbPluginApi, deps: HotspotDeps = {}): Pr
     createDispatchHandler(
       createAdmissionGate({
         parents,
+        families: families.forGate,
         limit: () => limiter.current(),
         listRunning: (options) => bb.sdk.threads.listRunning(options),
         timeoutMs: deps.listRunningTimeoutMs,
@@ -583,7 +593,23 @@ export async function createHotspot(bb: BbPluginApi, deps: HotspotDeps = {}): Pr
     bb.events.on(name, ({ thread }) => parents.note(thread));
   }
   for (const name of ["thread.archived", "thread.deleted"] as const) {
-    bb.events.on(name, ({ thread }) => parents.forget(thread.id));
+    bb.events.on(name, ({ thread }) => {
+      parents.forget(thread.id);
+      try {
+        families.forget(thread.id);
+      } catch (error) {
+        bb.log.warn(`cannot forget thread ${thread.id}: ${error instanceof Error ? error.message : String(error)}`);
+      }
+    });
+  }
+  // BB tells every plugin about every queued row; the set keeps only the rows this plugin holds.
+  // A queued row is not rechecked: a recheck re-queues the waiting rows and would loop.
+  bb.events.on("message.queued", ({ entry }) => families.queued(entry));
+  for (const name of ["message.dispatched", "message.cancelled"] as const) {
+    bb.events.on(name, ({ entry }) => {
+      families.gone(entry);
+      recheckQueue();
+    });
   }
   for (const name of ["thread.idle", "thread.failed", "thread.archived", "thread.deleted", "experimental_thread.parentChanged"] as const) {
     bb.events.on(name, () => recheckQueue());
@@ -610,7 +636,15 @@ export async function createHotspot(bb: BbPluginApi, deps: HotspotDeps = {}): Pr
         limitHostId: hosts.size === 0 ? null : limitHostId,
         hostOf: (id) => hosts.get(id),
       });
-      return { running: split.running.slice(0, 50), mains: split.mains.slice(0, 50) };
+      const titles = new Map(threads.map((thread) => [thread.id, thread.title ?? null]));
+      const rows = families.status({
+        limit: limiter.current().limit,
+        running: split.running.map((entry) => ({ id: entry.threadId })),
+        mains: split.mains.map((entry) => ({ id: entry.threadId })),
+        runningIds: new Set(active.map((entry) => entry.threadId)),
+        titleOf: (id) => titles.get(id) ?? null,
+      });
+      return { running: split.running.slice(0, 50), families: rows.slice(0, 50) };
     } catch {
       return null;
     }
@@ -618,7 +652,7 @@ export async function createHotspot(bb: BbPluginApi, deps: HotspotDeps = {}): Pr
   /** The limit as the app shows it: the limiter's status plus who holds the places. */
   const limitView = async (status: LimitStatus) => {
     const threads = await runningThreads();
-    return { ...status, running: threads?.running ?? null, mains: threads?.mains ?? null };
+    return { ...status, running: threads?.running ?? null, families: threads?.families ?? null };
   };
   /** A refused hold is the user's input, not a server fault. */
   async function limitCall<T>(work: () => Promise<T>): Promise<T> {
@@ -632,7 +666,8 @@ export async function createHotspot(bb: BbPluginApi, deps: HotspotDeps = {}): Pr
   const clockText = (at: number) => formatWhen(at);
   async function limitText(): Promise<string> {
     const status = await limiter.status();
-    return describeLimit(status, limitStore.changes(0, Date.now(), 5), clockText).join("\n");
+    const { families: listed } = await limitView(status);
+    return describeLimit(status, limitStore.changes(0, Date.now(), 5), clockText, listed).join("\n");
   }
   const plans = new Map<string, { plan: KillPlan; context: PlanContext; expiresAt: number }>();
 
@@ -897,6 +932,17 @@ export async function createHotspot(bb: BbPluginApi, deps: HotspotDeps = {}): Pr
       return result;
     },
     limitStatus: async () => limitView(await limiter.status()),
+    async prioritySet({ threadId, priority }) {
+      const result = families.setPriority(threadId, priority);
+      if (result === "unknown_thread") throw new PluginCliError(`No known thread ${threadId}.`, { code: "unknown_thread" });
+      if (result === "not_a_main_thread") {
+        throw new PluginCliError(`Thread ${threadId} is a subthread; only a main thread takes a priority.`, { code: "not_a_main_thread" });
+      }
+      bb.log.info(`priority of ${threadId} set to ${priority} from the app`);
+      recheckQueue();
+      bb.realtime.publish(LIMIT_CHANGED, null);
+      return limitView(await limiter.status());
+    },
     limitHold: ({ limit, hours }) =>
       limitCall(async () => {
         const status = await limiter.hold(limit, hours);

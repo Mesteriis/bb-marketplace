@@ -1,0 +1,48 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { buildFamilies } from "../src/core/family-view.ts";
+
+const ROOTS = { s1: "m1", s2: "m1", w1: "m2", s3: "m3", m1: "m1", m2: "m2", m3: "m3", m4: "m4" };
+const rootOf = (id) => ROOTS[id];
+const TITLES = { m1: "Alpha", m2: "Beta", m3: "Gamma", m4: "Delta" };
+const titleOf = (id) => TITLES[id] ?? null;
+const base = { limit: 4, rootOf, titleOf, priorityOf: () => "normal", runningIds: new Set(["s1", "s2", "s3"]) };
+
+test("shares come from the active families; a main thread without subthreads is listed with zeros", () => {
+  const families = buildFamilies({
+    ...base,
+    running: [{ id: "s1" }, { id: "s2" }],
+    mains: [{ id: "m4" }],
+    waiting: ["w1"],
+  });
+  assert.deepEqual(families, [
+    { threadId: "m1", title: "Alpha", priority: "normal", running: 2, share: 2, waiting: 0 },
+    { threadId: "m2", title: "Beta", priority: "normal", running: 0, share: 2, waiting: 1 },
+    { threadId: "m4", title: "Delta", priority: "normal", running: 0, share: 0, waiting: 0 },
+  ]);
+});
+
+test("a running main thread that has subthreads appears once, with the real numbers", () => {
+  const families = buildFamilies({ ...base, running: [{ id: "s1" }], mains: [{ id: "m1" }], waiting: [] });
+  assert.deepEqual(families, [{ threadId: "m1", title: "Alpha", priority: "normal", running: 1, share: 4, waiting: 0 }]);
+});
+
+test("rows are ordered by priority, then title; a thread that is running is not counted as waiting", () => {
+  const priorities = { m3: "high", m2: "background" };
+  const families = buildFamilies({
+    ...base,
+    priorityOf: (root) => priorities[root] ?? "normal",
+    running: [{ id: "s1" }, { id: "s3" }],
+    mains: [],
+    waiting: ["w1", "s3"],
+  });
+  assert.deepEqual(
+    families.map((f) => [f.threadId, f.priority, f.running, f.share, f.waiting]),
+    [["m3", "high", 1, 3, 0], ["m1", "normal", 1, 1, 0], ["m2", "background", 0, 0, 1]],
+  );
+});
+
+test("a thread whose root is unknown is left out; without a limit every share is 0", () => {
+  const families = buildFamilies({ ...base, limit: null, running: [{ id: "x1" }, { id: "s1" }], mains: [], waiting: ["x2"] });
+  assert.deepEqual(families, [{ threadId: "m1", title: "Alpha", priority: "normal", running: 1, share: 0, waiting: 0 }]);
+});

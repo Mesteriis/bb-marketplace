@@ -88,3 +88,22 @@ test("the popover heading and the hint agree: with a limit it is always plural",
   assert.equal(subthreadsRunning(1, null), "1 subthread running");
   assert.equal(subthreadsRunning(2, null), "2 subthreads running");
 });
+
+test("describeLimit prints one line per family under a heading, the waiting count only when above 0", () => {
+  const families = [
+    { threadId: "thr_m1", title: "Title", priority: "high", running: 2, share: 3, waiting: 1 },
+    { threadId: "thr_m2", title: null, priority: "background", running: 0, share: 0, waiting: 0 },
+  ];
+  assert.deepEqual(describeLimit(status(), [], clock, families), [
+    "Subthread limit 6 · auto",
+    "Main threads are not counted; host host_a1b2c3 allows 18 threads in all.",
+    "The rule keeps the subthread limit within 2–12.",
+    "Automatic adjustment: on.",
+    "Main threads by priority (places used of the share):",
+    "  high        2 of 3  Title (thr_m1), 1 waiting",
+    "  background  0 of 0  thr_m2",
+    "No changes recorded.",
+  ]);
+  assert.equal(describeLimit(status(), [], clock, []).includes("Main threads by priority (places used of the share):"), false);
+  assert.equal(describeLimit(status(), [], clock, null).length, 5);
+});

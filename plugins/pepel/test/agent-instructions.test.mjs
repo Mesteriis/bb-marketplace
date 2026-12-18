@@ -110,3 +110,11 @@ test("a failed initial settings read warns once and leaves the default on", asyn
   assert.equal(warnings.filter((m) => m.includes("settings down")).length, 1);
   assert.equal(harness.registrations.instructionProvider(CTX("thr_m")), agentInstructions({ subthread: false }));
 });
+
+test("both variants say the limit is shared between main threads by priority", () => {
+  for (const subthread of [false, true]) {
+    const text = agentInstructions({ subthread });
+    assert.ok(text.includes("shared between main threads by the priority the user set"), `subthread ${subthread}`);
+    assert.ok(text.length <= 1100, `length ${text.length}`);
+  }
+});

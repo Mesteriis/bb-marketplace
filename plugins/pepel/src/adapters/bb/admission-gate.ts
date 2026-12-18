@@ -5,6 +5,7 @@
  * throws and answers `proceed` on any failure.
  */
 import { type AdmissionInput, type AdmissionPass, decideAdmission, waitReason } from "../../core/admission";
+import type { Priority } from "../../core/family-shares";
 import type { ThreadParents } from "./thread-parents";
 
 export interface GateContext {
@@ -26,6 +27,8 @@ export interface AdmissionGateDeps {
   parents: ThreadParents;
   /** Subthread limit and its host from memory; no I/O. */
   limit(): { limit: number | null; hostId: string | null };
+  /** Priorities and the threads Pepel holds, both from memory; without it the limit is not shared by priority. */
+  families?: { priorityOf(root: string): Priority; waiting(): string[] };
   listRunning(options?: { signal?: AbortSignal }): Promise<RunningThread[]>;
   warn(message: string): void;
   /** How long `listRunning` may take before the gate gives up and proceeds; default 3 s. */
@@ -89,6 +92,11 @@ export function createAdmissionGate(deps: AdmissionGateDeps): { decide(context: 
           running: [],
           parentOf: (id) => deps.parents.parentOf(id),
           hasChildren: (id) => deps.parents.hasChildren(id),
+          families: deps.families && {
+            rootOf: (id) => deps.parents.rootOf(id),
+            priorityOf: (root) => deps.families!.priorityOf(root),
+            waiting: deps.families.waiting(),
+          },
         };
         // First pass without a count: every check that precedes counting
         // answers here. Only these passes are final; a wait, `free` or `lent`

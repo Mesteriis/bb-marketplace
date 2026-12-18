@@ -253,7 +253,7 @@ export function FooterIndicator() {
   // The two-line readout when the row has room for it; the text line when it does not, or before the first sample.
   const layout = status?.latest == null ? "text" : pillLayout((box?.width ?? Number.POSITIVE_INFINITY) + ICON_AND_GAP);
   const threadsNote =
-    running === null ? "" : `\n${threadsHint(running, hostLimit, limit.status?.mains?.length ?? null)}`;
+    running === null ? "" : `\n${threadsHint(running, hostLimit, limit.status?.families?.length ?? null)}`;
   const tooltip =
     state.error !== null && status === null ? `Hotspot: can't read the sampler (${state.error})` : `${view.tooltip}${threadsNote}`;
   return createPortal(
@@ -520,7 +520,7 @@ export function HotspotPopover({ state, limit, close }: { state: StatusState; li
     busy: busyThreads,
     idle: idleThreads,
     running: limit.status?.running ?? null,
-    mains: limit.status?.mains ?? null,
+    mains: limit.status?.families ?? null,
     runsTurn,
   });
   const { sampledRunning, quietRunning, restBusy, restIdle } = part;

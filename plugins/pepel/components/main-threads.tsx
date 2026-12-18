@@ -1,10 +1,10 @@
-// Main threads running a turn, listed under the places: the subthread limit
+// Main threads (the status `families`), listed under the places: the subthread limit
 // never holds them, so they take no place and carry no number. The block sits
 // under the scrolling thread list, so its rows stay in view when the list is long.
 import { cn } from "@/lib/utils";
 import type { LimitStatusView } from "../lib/contract";
 
-type MainThread = NonNullable<LimitStatusView["mains"]>[number];
+type MainThread = Pick<NonNullable<LimitStatusView["families"]>[number], "threadId" | "title">;
 
 function MainThreadRow({ thread, onOpen }: { thread: MainThread; onOpen: () => void }) {
   const title = thread.title ?? thread.threadId;

@@ -85,8 +85,30 @@ export function threadsHint(running: number, limit: number | null, mains: number
   return mains === null || mains === 0 ? subthreads : `${subthreads} · ${mains} main ${mains === 1 ? "thread" : "threads"} outside the limit`;
 }
 
-/** The lines the CLI and the agent tool print. */
-export function describeLimit(status: LimitStatusText, changes: readonly LimitChangeText[], clock: Clock): string[] {
+/** A main thread's standing under the limit; the shape `limitStatus` reports. */
+export interface FamilyText {
+  threadId: string;
+  title: string | null;
+  priority: "high" | "normal" | "background";
+  running: number;
+  share: number;
+  waiting: number;
+}
+
+/** `  high        2 of 3  Title (thr_m1), 1 waiting`; the waiting count only when above 0. */
+export function familyLine(family: FamilyText): string {
+  const name = family.title === null ? family.threadId : `${family.title} (${family.threadId})`;
+  const waiting = family.waiting > 0 ? `, ${family.waiting} waiting` : "";
+  return `  ${family.priority.padEnd(10)}  ${`${family.running} of ${family.share}`.padEnd(6)}  ${name}${waiting}`;
+}
+
+/** The lines the CLI and the agent tool print; `families` is null or empty when there is nothing to list. */
+export function describeLimit(
+  status: LimitStatusText,
+  changes: readonly LimitChangeText[],
+  clock: Clock,
+  families: readonly FamilyText[] | null = null,
+): string[] {
   const lines = [limitLabel(status, clock)];
   if (!status.available || status.limit === null) {
     lines.push("The subthread limit is not known yet: the host limit has not been read. With several hosts, set limitHostId.");
@@ -99,6 +121,9 @@ export function describeLimit(status: LimitStatusText, changes: readonly LimitCh
     `The rule keeps the subthread limit within ${status.min}–${status.max}.`,
     `Automatic adjustment: ${status.auto ? (status.hold !== null ? "on (paused by the hold)" : "on") : "off"}.`,
   );
+  if (families !== null && families.length > 0) {
+    lines.push("Main threads by priority (places used of the share):", ...families.map(familyLine));
+  }
   if (changes.length === 0) lines.push("No changes recorded.");
   else lines.push("Recent changes, newest first:", ...changes.map((change) => `  ${changeLine(change, clock)}`));
   return lines;

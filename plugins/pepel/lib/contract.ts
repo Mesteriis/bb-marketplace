@@ -64,6 +64,9 @@ export const runtimeReleaseOutcome = z.enum([
   "released", "retained", "not-loaded", "unsupported", "cancelled", "expired", "unavailable",
 ]);
 
+/** What the owner gives a main thread; weights 2, 1, 0. */
+export const prioritySchema = z.enum(["high", "normal", "background"]);
+
 export const limitStatusSchema = z.object({
   /** True once the subthread limit is known; false until the host limit has been read and taken over. */
   available: z.boolean(),
@@ -81,8 +84,23 @@ export const limitStatusSchema = z.object({
   last: limitChangeSchema.nullable(),
   /** Subthreads running a turn now, the ones the limit counts; null when BB's threads cannot be listed. */
   running: z.array(z.object({ threadId: z.string(), title: z.string().nullable() })).nullable(),
-  /** Main threads running a turn now; the limit never holds them. Null when BB's threads cannot be listed. */
-  mains: z.array(z.object({ threadId: z.string(), title: z.string().nullable() })).nullable(),
+  /**
+   * Every running main thread and every root of an active family, once: its priority, the subthreads
+   * it runs, its share of the limit and the subthreads Pepel holds for it. Ordered by priority, then
+   * title. Null when BB's threads cannot be listed.
+   */
+  families: z
+    .array(
+      z.object({
+        threadId: z.string(),
+        title: z.string().nullable(),
+        priority: prioritySchema,
+        running: z.number(),
+        share: z.number(),
+        waiting: z.number(),
+      }),
+    )
+    .nullable(),
 });
 
 const cleanupRowSchema = z.object({
@@ -162,6 +180,11 @@ export const rpcContract = defineRpcContract({
     output: limitStatusSchema,
   },
   limitRelease: { input: z.null(), output: limitStatusSchema },
+  /** Gives a main thread a priority. For the app only: no agent tool and no CLI command writes it. */
+  prioritySet: {
+    input: z.object({ threadId: z.string().min(1).max(200), priority: prioritySchema }).strict(),
+    output: limitStatusSchema,
+  },
   limitAuto: { input: z.object({ enabled: z.boolean() }).strict(), output: limitStatusSchema },
   status: {
     input: z.null(),

@@ -5,6 +5,7 @@
  * also kept for a family under its share (see `familyShares`). Pure; the
  * `message.dispatch` hook gathers the input and acts on the answer.
  */
+import { familyLoad } from "./family-view";
 import { familyShares, type Priority } from "./family-shares";
 
 export interface AdmissionInput {
@@ -81,18 +82,14 @@ function decideByShares(
   const own = families.rootOf(input.thread.id);
   if (own === undefined) return { action: "proceed", why: "free" };
 
-  const runningByRoot = new Map<string, number>();
-  for (const entry of counted) {
-    const root = families.rootOf(entry.id);
-    if (root !== undefined) runningByRoot.set(root, (runningByRoot.get(root) ?? 0) + 1);
-  }
-  const runningIds = new Set(input.running.map((entry) => entry.id));
-  const held = new Set<string>();
-  for (const id of families.waiting) {
-    if (id === input.thread.id || runningIds.has(id)) continue;
-    const root = families.rootOf(id);
-    if (root !== undefined && root !== own) held.add(root);
-  }
+  const { runningByRoot, waitingByRoot } = familyLoad({
+    running: counted,
+    waiting: families.waiting,
+    runningIds: new Set(input.running.map((entry) => entry.id)),
+    skipId: input.thread.id,
+    rootOf: families.rootOf,
+  });
+  const held = [...waitingByRoot.keys()].filter((root) => root !== own);
 
   const roots = new Set<string>([own, ...runningByRoot.keys(), ...held]);
   const shares = familyShares(
