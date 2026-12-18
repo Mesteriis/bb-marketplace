@@ -166,6 +166,8 @@ export function createLimiter(deps: LimiterDeps) {
       // new host's override, if any, is someone else's number, shown as the ceiling.
       state = { ...state, hostId: host.hostId, ceilingReleased: true };
       saveState(state);
+      // Threads queued under the old host are now judged against the new one.
+      raised();
     }
     if (!state.ceilingReleased) {
       if (host.override === null || (await cli.setAuto(host.hostId))) {

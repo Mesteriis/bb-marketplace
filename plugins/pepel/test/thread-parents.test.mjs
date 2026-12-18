@@ -49,3 +49,24 @@ test("a failing list keeps earlier entries, warns once and does not throw", asyn
   assert.equal(parents.parentOf("thr_s"), "thr_m");
   assert.equal(warnings.length, 1);
 });
+
+test("a note that arrives while the list is in flight wins over the older list answer", async () => {
+  let release;
+  const { parents } = make(() => new Promise((resolve) => { release = resolve; }));
+  const seeding = parents.seed();
+  parents.note({ id: "thr_s", parentThreadId: "thr_n" });
+  release(LIST);
+  await seeding;
+  assert.equal(parents.parentOf("thr_s"), "thr_n");
+  assert.equal(parents.parentOf("thr_m"), null);
+});
+
+test("a thread forgotten while the list is in flight stays unknown", async () => {
+  let release;
+  const { parents } = make(() => new Promise((resolve) => { release = resolve; }));
+  const seeding = parents.seed();
+  parents.forget("thr_s");
+  release(LIST);
+  await seeding;
+  assert.equal(parents.parentOf("thr_s"), undefined);
+});

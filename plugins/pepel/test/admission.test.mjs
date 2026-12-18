@@ -105,7 +105,7 @@ test("a mixed sender waits", () => {
 
 test("a system notice to a thread with children proceeds", () => {
   assert.deepEqual(
-    decideAdmission(input({ initiator: "system", hasChildren: () => true, running: onA("thr_a", "thr_b") })),
+    decideAdmission(input({ initiator: "system", hasChildren: (id) => id === "thr_s", running: onA("thr_a", "thr_b") })),
     { action: "proceed", why: "child-notice" },
   );
 });
@@ -152,4 +152,18 @@ test("a zero limit makes everyone wait", () => {
 
 test("the wait reason names the limit", () => {
   assert.equal(waitReason(3), "3 of 3 subthreads running");
+});
+
+test("an unknown limit host proceeds as other-host", () => {
+  assert.deepEqual(
+    decideAdmission(input({ limitHostId: null, running: onA("thr_a", "thr_b") })),
+    { action: "proceed", why: "other-host" },
+  );
+});
+
+test("a running entry without a host is not counted", () => {
+  assert.deepEqual(
+    decideAdmission(input({ running: [{ id: "thr_a", hostId: null }, { id: "thr_b", hostId: "host_a" }] })),
+    { action: "proceed", why: "free" },
+  );
 });

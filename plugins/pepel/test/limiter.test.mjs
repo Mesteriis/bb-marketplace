@@ -192,13 +192,14 @@ test("a limit stored by an earlier run is known before the first sample", () => 
 });
 
 test("the limit follows the host that is read: a new host id is stored, nothing is migrated or written again", async () => {
-  const { feed, limiter, autos, sets, journal, host } = setup({ limit: null, override: 11 });
+  const { feed, limiter, autos, sets, journal, host, log } = setup({ limit: null, override: 11 });
   await feed();
   assert.equal(autos.length, 1);
   host.id = "host_wxyz5678";
   host.override = null;
   await feed();
   assert.deepEqual(limiter.current(), { limit: 11, hostId: "host_wxyz5678" });
+  assert.equal(log.raised, 1);
   assert.equal((await limiter.status()).hostId, "host_wxyz5678");
   assert.deepEqual([autos.length, sets], [1, []]);
   assert.deepEqual(journal().filter((row) => row.source === "migrate").length, 1);

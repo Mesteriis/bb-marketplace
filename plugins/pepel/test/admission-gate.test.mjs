@@ -66,6 +66,20 @@ test("listRunning throwing proceeds and warns once", async () => {
   assert.equal(warnings.length, 1);
 });
 
+test("a listRunning that never resolves proceeds and warns once", async () => {
+  const warnings = [];
+  const parents = createThreadParents({ list: async () => [], warn: () => {} });
+  const gate = createAdmissionGate({
+    parents,
+    limit: () => ({ limit: 2, hostId: "h1" }),
+    listRunning: () => new Promise(() => {}),
+    warn: (m) => warnings.push(m),
+    timeoutMs: 20,
+  });
+  assert.deepEqual(await gate.decide(ctx({ id: "thr_s", status: "idle", parentThreadId: "thr_m" })), { action: "proceed" });
+  assert.equal(warnings.length, 1);
+});
+
 test("listRunning resolving to a non-array proceeds and warns once", async () => {
   const { gate, warnings } = make({ listRunning: async () => ({ not: "an array" }) });
   assert.deepEqual(await gate.decide(ctx(SUB)), { action: "proceed" });

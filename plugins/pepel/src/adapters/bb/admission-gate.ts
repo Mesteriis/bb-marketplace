@@ -26,8 +26,30 @@ export interface AdmissionGateDeps {
   parents: ThreadParents;
   /** Subthread limit and its host from memory; no I/O. */
   limit(): { limit: number | null; hostId: string | null };
-  listRunning(): Promise<RunningThread[]>;
+  listRunning(options?: { signal?: AbortSignal }): Promise<RunningThread[]>;
   warn(message: string): void;
+  /** How long `listRunning` may take before the gate gives up and proceeds; default 3 s. */
+  timeoutMs?: number;
+}
+
+/** BB gives a dispatch hook 10 s; the running list gets less so the answer still arrives in time. */
+const DEFAULT_TIMEOUT_MS = 3000;
+
+/** Runs `work` with an abort signal and rejects when it takes longer than `ms`; the timer is always cleared. */
+async function withTimeout<T>(work: (signal: AbortSignal) => Promise<T>, ms: number): Promise<T> {
+  const controller = new AbortController();
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timeout = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => {
+      controller.abort();
+      reject(new Error(`listRunning took longer than ${ms} ms`));
+    }, ms);
+  });
+  try {
+    return await Promise.race([work(controller.signal), timeout]);
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 const PROCEED: GateDecision = { action: "proceed" };
@@ -65,7 +87,7 @@ export function createAdmissionGate(deps: AdmissionGateDeps): { decide(context: 
         if (first.action === "wait") return { action: "wait", reason: waitReason(first.limit) };
         if (first.why !== "free") return PROCEED;
 
-        const running = await deps.listRunning();
+        const running = await withTimeout((signal) => deps.listRunning({ signal }), deps.timeoutMs ?? DEFAULT_TIMEOUT_MS);
         if (!Array.isArray(running)) throw new Error("listRunning did not return a list");
         const second = decideAdmission({ ...input, running });
         return second.action === "wait" ? { action: "wait", reason: waitReason(second.limit) } : PROCEED;
