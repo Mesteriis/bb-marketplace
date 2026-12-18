@@ -33,9 +33,9 @@ fans spin up you see whose dev server, build or test run is responsible.
   message to a full limit queues until a place frees; running threads are
   never stopped. The popover shows the limit, Auto and a hold for a few
   hours; the timeline marks every change.
-- **Agents are told.** A short section in every thread's instructions covers
-  the limit, its tools and archiving finished subthreads; `agentInstructions`
-  turns it off.
+- **Agents are told.** Pepel adds a short section to every thread's
+  instructions: the limit, its tools, archiving finished subthreads. The
+  setting `agentInstructions` turns it off.
 - **Cleanup by list.** The page lists Docker's build cache and unused images,
   the terminals, processes and agent runtimes of idle threads, and removable
   BB storage. You tick rows and confirm; nothing else is removed, and Docker
@@ -49,7 +49,7 @@ Hotspot stores one sample a minute from `ps`, `notifyutil`, `vm_stat` and
 `sysctl`, and keeps seven days of history in its own database on the BB
 server. Three hot minutes in a row (thermal pressure above nominal, or CPU at
 80% of all cores) open a hot spell, and three normal minutes close it. Live
-readings are never stored. Sampling only reads; it needs no account or root.
+readings are never stored. Sampling only reads and needs no root.
 
 A kill targets only a thread's own work: dev servers, builds, test runners
 and headless browsers its shells started, never the agent, BB, your apps or

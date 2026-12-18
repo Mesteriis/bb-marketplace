@@ -1,5 +1,5 @@
 /**
- * The host's thread limit, read and written through `bb concurrency-limit`.
+ * The host's built-in thread limit, read, and released to `auto`, through `bb concurrency-limit`.
  * The Plugin SDK has no API for it: the limits belong to BB's own
  * concurrency-limit plugin, whose CLI is the supported way in.
  */

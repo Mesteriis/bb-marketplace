@@ -1,4 +1,4 @@
-// The host's thread limit in the popover and on the page: what it is, why it
+// The subthread limit in the popover and on the page: what it is, why it
 // last moved, the Auto switch, and a hold for a few hours.
 import { useId, useState } from "react";
 import { Button } from "@/components/ui/button";

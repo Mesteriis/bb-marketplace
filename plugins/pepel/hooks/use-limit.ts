@@ -20,7 +20,7 @@ export interface LimitState {
 /** How long a limit set with the stepper stays before the rule takes over again. */
 export const STEP_HOLD_HOURS = 2;
 
-/** The host's thread limit; refetched whenever the server says it changed. */
+/** The subthread limit; refetched whenever the server says it changed. */
 export function useLimit(): LimitState {
   const rpc = useRpc<typeof rpcContract>();
   const [status, setStatus] = useState<LimitStatusView | null>(null);

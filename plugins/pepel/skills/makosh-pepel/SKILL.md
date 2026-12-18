@@ -139,9 +139,9 @@ the user to the popover. Before fanning out several subthreads, call
 
 With the `agentInstructions` setting on (the default), the plugin adds a short
 section to every thread's instructions saying all this: a subthread may queue,
-which Pepel tools exist, that only the user changes the limit, and to archive subthreads they no
-longer need. A thread
-keeps the text it started with, so the section holds no numbers; use
+which Pepel tools exist, that only the user changes the limit, and to archive
+finished subthreads. A thread keeps the text it started with, so the section
+holds no numbers; use
 `pepel_limit_status` for them. `bb plugin config makosh-pepel set
 agentInstructions false` turns it off for threads started afterwards.
 
@@ -288,7 +288,7 @@ Set with `bb plugin config makosh-pepel set <key> <value>`:
 | `limitMin` | 2 | 0–64, the lowest limit the rule sets |
 | `limitMax` | 12 | 1–64, the highest limit the rule sets |
 | `foreignSharePercent` | 30 | 0–100 |
-| `limitHostId` | empty | the host whose limit is kept, needed only with several hosts |
+| `limitHostId` | empty | the host whose running subthreads the limit counts and whose built-in limit is the ceiling; needed only with several hosts |
 | `idleMinutes` | 60 | 5–1440, when a thread counts as idle for cleanup |
 | `dockerUnusedDays` | 7 | 0–365; 0 removes all unused build cache |
 | `agentInstructions` | true | add the subthread-limit section to every thread's instructions |

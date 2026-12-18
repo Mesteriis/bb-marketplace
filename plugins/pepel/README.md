@@ -40,7 +40,7 @@ every stored sample, while Auto is on, the plugin moves its own limit:
 | load under 0.8× cores, five-minute load under 1× cores, no memory pressure, five samples in a row | +1 |
 
 The strongest reading decides, a lowering is followed by a two-sample pause,
-and the limit stays within `limitMin`–`limitMax` (2–12) and under what the
+and the limit stays within `limitMin`–`limitMax` (2–12) and at or under what the
 host's built-in limit enforces now. A hold is refused above the host's
 automatic limit. Load and heat that BB did not cause (BB under
 `foreignSharePercent` of the CPU use) do not lower it. Running threads are

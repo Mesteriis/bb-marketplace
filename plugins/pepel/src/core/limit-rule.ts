@@ -1,5 +1,5 @@
 /**
- * The rule that moves the host's thread limit with the load.
+ * The rule that moves the plugin's subthread limit with the load.
  *
  * One call per stored sample. It lowers at once when the machine is
  * overloaded and raises one step after a run of calm samples, so the limit
