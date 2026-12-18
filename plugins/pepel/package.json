@@ -1,7 +1,7 @@
 {
   "name": "bb-plugin-makosh-pepel",
-  "version": "0.1.0",
-  "description": "Shows what loads your Mac, which BB thread causes it and what BB itself uses; adjusts the thread limit to load; frees resources on request.",
+  "version": "0.2.0",
+  "description": "Shows what loads your Mac and which BB thread causes it; limits subthreads running at once by the load; frees resources on request.",
   "license": "MIT",
   "repository": {
     "type": "git",
@@ -21,7 +21,7 @@
   },
   "bb": {
     "name": "Makosh Pepel",
-    "description": "Shows what loads your Mac, which BB thread causes it and what BB itself uses; adjusts the thread limit to load; frees resources on request.",
+    "description": "Shows what loads your Mac and which BB thread causes it; limits subthreads running at once by the load; frees resources on request.",
     "branding": {
       "icon": "./assets/icon.svg"
     },

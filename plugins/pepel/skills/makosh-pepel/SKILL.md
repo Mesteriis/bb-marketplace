@@ -1,13 +1,13 @@
 ---
 name: makosh-pepel
-description: Answer when the user's Mac ran hot and which BB thread caused it, how many threads may run at once and why that limit changed, and what a cleanup could remove, using the Makosh Pepel plugin's `hotspot_history` and `pepel_limit_status` tools or the `bb makosh-pepel` CLI. Use when the user asks why the Mac was hot, loud, throttled or slow at some time, which thread is using the CPU or memory now, why threads are queued, or what takes resources.
+description: Answer when the user's Mac ran hot and which BB thread caused it, how many subthreads may run at once and why that limit changed, and what a cleanup could remove, using the Makosh Pepel plugin's `hotspot_history` and `pepel_limit_status` tools or the `bb makosh-pepel` CLI. Use when the user asks why the Mac was hot, loud, throttled or slow at some time, which thread is using the CPU or memory now, why threads are queued, or what takes resources.
 ---
 
 # Makosh Pepel
 
 Makosh Pepel continues the Hotspot plugin under a new id (`makosh-pepel`) and
-adds two things: it moves the host's thread limit with the load, and it lists
-what a cleanup could remove. The readout, the history and the kill rules below
+adds two things: it keeps a limit on running subthreads and moves it with the
+load, and it lists what a cleanup could remove. The readout, the history and the kill rules below
 are Hotspot's and still carry its name in the interface.
 
 Hotspot stores a sample of the Mac BB's server runs on every 60 seconds by
@@ -81,10 +81,27 @@ signal the processes itself. Agents may run the dry run; to kill, point the
 user to the popover. There is no agent tool for killing processes or stopping a
 thread's turn, on purpose.
 
-## The thread limit
+## The subthread limit
 
-After every stored sample the plugin reads the limit of the machine BB's
-server runs on (`bb concurrency-limit`) and, with `autoLimit` on, moves it:
+The limit counts only subthreads (threads with a parent) running a turn on the
+host it governs. A main thread is never held and is not counted. A message
+from a subthread to its own parent starts the parent's turn without waiting,
+and so does a system notice to a thread that has subthreads. A message that
+would start a subthread's turn while the limit is full waits in BB's queue
+with the reason `N of N subthreads running`; it starts when a place frees.
+That is not a failure: do not respawn the thread, resend the message or kill
+anything. A message to a thread already running joins its turn at once. The
+check is BB's `message.dispatch` hook; on any error it lets the message
+through.
+
+The limit is kept by the plugin, not by BB. On the first sample the plugin
+takes over the host's override (or, without one, the host's limit capped by
+`limitMax`) and sets BB's built-in host limit back to `auto`. That built-in
+limit stays the overall ceiling for all threads, main ones included; Pepel
+only reads it. With the plugin off, or with `autoLimit` off and no hold, the
+subthread limit stays where it was and only the host's ceiling applies.
+
+After every stored sample, with `autoLimit` on, the plugin moves its limit:
 
 | Reading | Change |
 | --- | --- |
@@ -101,21 +118,28 @@ third sample. The limit stays within `limitMin`–`limitMax` and never above the
 host's own automatic limit; a limit found outside the bounds is brought back
 first. Load or heat while BB causes less than `foreignSharePercent` of the
 machine's CPU use does not lower it; memory pressure always does, including
-a warning that comes with such load. Only the
-host's override changes: the overall limit is never touched, and a running
-thread is never stopped.
+a warning that comes with such load. A running thread is never stopped.
 
-A change made outside the plugin is journalled as such and becomes the new
-starting point. The user can pin a limit for 1, 2, 4 or 8 hours from the
-popover (Hold…), or switch Auto off. When the limit has sat at its minimum
-for three samples that still ask for less, BB shows a toast naming the
+The user can pin the limit for 1, 2, 4 or 8 hours from the popover (Hold…),
+or switch Auto off. A number put into the host's built-in limit by someone
+else is left alone: it becomes the ceiling. When the limit has sat at its
+minimum for three samples that still ask for less, BB shows a toast naming the
 busiest thread, at most once in 30 minutes.
 
-`pepel_limit_status` and `bb makosh-pepel limit` print the limit, the host's
-automatic limit, whether Auto is on, a hold, and the latest changes with
-their reasons (`−2 at 18:40: load 2.34× cores`). Both only read. There is no
-agent tool that changes the limit, sets a hold or flips Auto; to change it,
-point the user to the popover.
+`pepel_limit_status` and `bb makosh-pepel limit` print the subthread limit,
+the host's overall ceiling, whether Auto is on, a hold, and the latest
+changes with their reasons (`−2 at 18:40: load 2.34× cores`; the first row
+reads `taken over from the host limit`). Both only read. There is no agent
+tool that changes the limit, sets a hold or flips Auto; to change it, point
+the user to the popover. Before fanning out several subthreads, call
+`pepel_limit_status` and size the batch to the free places.
+
+With the `agentInstructions` setting on (the default), the plugin adds a short
+section to every thread's instructions saying all this: a subthread may queue,
+which Pepel tools exist, and that only the user changes the limit. A thread
+keeps the text it started with, so the section holds no numbers; use
+`pepel_limit_status` for them. `bb plugin config makosh-pepel set
+agentInstructions false` turns it off for threads started afterwards.
 
 ## Usage: who uses what in BB
 
@@ -209,19 +233,19 @@ counts (`bb plugin logs makosh-pepel`).
 
 ## In the BB window
 
-The sidebar footer shows a two-line readout: how many threads run a turn
-against the host's limit (`2/4`, with one pip per place), then `CPU` and
+The sidebar footer shows a two-line readout: how many subthreads run a turn
+against the subthread limit (`2/4`, with one pip per place), then `CPU` and
 `MEM`, each a labelled number over a thin bar. The flame beside it is grey
 while calm, amber when warm or busy, red when hot. A number is coloured only
 when it crossed a line: CPU at the threshold, memory under kernel pressure,
-the thread count when every place is taken. When the row is too narrow the
+the subthread count when every place is taken. When the row is too narrow the
 flame goes and the readout's left edge takes its colour; narrower still, it
 falls back to the one-line text (`CPU 16% · MEM 62%`), which sheds the
 thread title, then stacks, then drops MEM. A figure never shows without its
-label. Hovering shows the full line, with the thread count.
+label. Hovering shows the full line, with the subthread count.
 
-Clicking opens a popover. It leads with the thread limit: `2 of 4 threads
-running`, the limit with − and + buttons, the Auto switch, a scale that
+Clicking opens a popover. It leads with the subthread limit: `2 of 4
+subthreads running` (main threads outside the limit are counted beside it), the limit with − and + buttons, the Auto switch, a scale that
 places the limit between the rule's bounds and the host's automatic limit,
 and a sentence on the last change (`Auto lowered the limit by 1 at 19:59:
 thermal pressure heavy.`). − and + set the limit and hold it for 2 hours;
@@ -256,13 +280,14 @@ Set with `bb plugin config makosh-pepel set <key> <value>`:
 | `retentionDays` | 7 | 1–30 |
 | `cpuThreshold` | 80 (% of all cores) | 10–100 |
 | `toast` | true | show a toast in BB when an episode opens |
-| `autoLimit` | true | move the host's thread limit with the load |
+| `autoLimit` | true | move the subthread limit with the load |
 | `limitMin` | 2 | 0–64, the lowest limit the rule sets |
 | `limitMax` | 12 | 1–64, the highest limit the rule sets |
 | `foreignSharePercent` | 30 | 0–100 |
-| `limitHostId` | empty | the host to adjust, needed only with several hosts |
+| `limitHostId` | empty | the host whose limit is kept, needed only with several hosts |
 | `idleMinutes` | 60 | 5–1440, when a thread counts as idle for cleanup |
 | `dockerUnusedDays` | 7 | 0–365; 0 removes all unused build cache |
+| `agentInstructions` | true | add the subthread-limit section to every thread's instructions |
 | `allowKill` | true | offer Kill processes and the drill-down's per-process kill; `false` hides both and refuses `bb makosh-pepel kill` |
 
 ## Limits
@@ -292,6 +317,7 @@ Set with `bb plugin config makosh-pepel set <key> <value>`:
 - Thread titles are looked up when shown, so a renamed thread shows its
   current title everywhere, and an id BB no longer knows is left out.
 - Only the machine the BB server runs on is sampled, never remote hosts.
+- The subthread limit applies to the one host it is kept for (`limitHostId`); a subthread on another host, or a message while the limit is unknown, is not held.
 - Nothing is sampled while the Mac sleeps or the plugin is off; a gap longer
   than three intervals (the larger of the old and new interval, if the
   setting changed) ends an open episode.

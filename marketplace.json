@@ -860,7 +860,7 @@
     {
       "id": "makosh-pepel",
       "displayName": "Makosh Pepel",
-      "description": "Shows what loads your Mac, which BB thread causes it and what BB itself uses; adjusts the thread limit to load; frees resources on request.",
+      "description": "Shows what loads your Mac and which BB thread causes it; limits subthreads running at once by the load; frees resources on request.",
       "icon": {
         "url": "./plugins/pepel/assets/icon.svg"
       },

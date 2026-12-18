@@ -1,19 +1,33 @@
 # Makosh Pepel
 
 Shows what loads your Mac and which BB thread causes it, keeps the limit on
-threads running at once in step with the load, and lists what a cleanup could
-remove.
+subthreads running at once in step with the load, and lists what a cleanup
+could remove.
 
 Makosh Pepel continues [Hotspot](https://github.com/Hazihell/bb-plugin-hotspot)
 by Roger Serra (MIT) as an owned package; see `LOCAL_FORK.md`, `LICENSE` and
 `NOTICE`. The readout and history below are Hotspot's and keep its name in
 the interface. The thread limit and the cleanup are new.
 
-## Thread limit
+## Subthread limit
 
-After every stored sample the plugin reads the limit of the machine BB's
-server runs on with `bb concurrency-limit status --json` and, while Auto is
-on, sets the host's override with `bb concurrency-limit host <id> <n>`:
+The limit counts only subthreads, threads that have a parent. A main thread
+is never held, and a message from a subthread to its parent starts the
+parent's turn without waiting. A message that would start a subthread's turn
+while the limit is full waits in BB's queue (`N of N subthreads running`)
+until a place frees. The decision is made in the `message.dispatch` hook
+(`src/core/admission.ts`, wired in `src/adapters/bb/admission-gate.ts` and
+`dispatch-wiring.ts`); on any failure it answers proceed, so it never blocks
+sending.
+
+The plugin keeps the limit itself (`src/adapters/bb/limiter.ts`). On the
+first sample it takes over the host's override, or the host's limit capped by
+`limitMax`, and sets BB's built-in host limit back to `auto` with
+`bb concurrency-limit host <id> auto`. That built-in limit stays the overall
+ceiling for all threads, main ones included, and is only read from then on
+(`bb concurrency-limit status --json`). With Pepel off or `autoLimit` false
+only that ceiling applies. After every stored sample, while Auto is on, the
+plugin moves its own limit:
 
 | Reading | Change |
 | --- | --- |
@@ -27,11 +41,19 @@ on, sets the host's override with `bb concurrency-limit host <id> <n>`:
 The strongest reading decides, a lowering is followed by a two-sample pause,
 and the limit stays within `limitMin`–`limitMax` (2–12) and under the host's
 automatic limit. Load and heat that BB did not cause (BB under
-`foreignSharePercent` of the CPU use) do not lower it. The overall limit is
-never changed and running threads are never stopped. Every change is
-journalled with the sample's numbers and drawn on the timeline; the popover
-shows the limit, the last change, an Auto switch and a hold for 1–8 hours.
-The rule is a pure function in `src/core/limit-rule.ts`.
+`foreignSharePercent` of the CPU use) do not lower it. Running threads are
+never stopped. Every change is journalled with the sample's numbers and drawn
+on the timeline; the takeover is the first row (`taken over from the host
+limit`). The popover shows the subthread limit, the last change, an Auto
+switch and a hold for 1–8 hours. The rule is a pure function in
+`src/core/limit-rule.ts`; the wording is in `src/core/limit-text.ts`.
+
+With the `agentInstructions` setting on (the default), the plugin adds a short
+section to every thread's instructions: a subthread may queue, which Pepel
+tools exist, and that only the user changes the limit
+(`src/core/agent-instructions.ts`, `src/adapters/bb/agent-instructions.ts`).
+A thread keeps the text it started with, so the section holds no numbers;
+`pepel_limit_status` does. Agents still have no tool that changes the limit.
 
 ## Cleanup
 
