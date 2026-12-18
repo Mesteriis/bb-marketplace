@@ -87,6 +87,7 @@ import {
 import { DAY_MS, MIGRATIONS, createStore } from "./lib/store";
 import { isIdleThread } from "./src/core/cleanup-plan";
 import { describeLimit } from "./src/core/limit-text";
+import { createLimitWiring } from "./src/adapters/bb/limit-wiring";
 import { createKillWiring } from "./src/adapters/bb/kill-wiring";
 import { RUNNING } from "./src/adapters/bb/running-status";
 import { defineSettings } from "./src/adapters/bb/settings";
@@ -410,175 +411,18 @@ export async function createHotspot(bb: BbPluginApi, deps: HotspotDeps = {}): Pr
   const { killDeps, planContext, makePlan, killTargets, applyPlan, isRunning, threadTitle } = kill;
   const cores = Math.max(1, os.cpus().length);
 
-  // Who is a subthread: thread → parent, from the thread list and lifecycle events.
-  const parents = createThreadParents({
-    list: async () =>
-      (await bb.sdk.threads.list({ archived: false, limit: 200 })).map((thread) => ({
-        id: thread.id,
-        parentThreadId: thread.parentThreadId,
-      })),
-    warn: (message) => bb.log.warn(message),
-  });
-
-  // The rules text for threads reads this memory copy of the setting: it is
-  // refreshed once at load and on every settings change, never on the thread-start path.
-  // A change that arrives before the first read finishes wins over that older read.
-  let agentInstructionsOn = true;
-  let agentInstructionsChanged = false;
-  void settings.get().then(
-    (values) => {
-      if (!agentInstructionsChanged) agentInstructionsOn = values.agentInstructions;
-    },
-    (error: unknown) => {
-      bb.log.warn(`cannot read the agentInstructions setting: ${error instanceof Error ? error.message : String(error)}`);
-    },
-  );
-  settings.onChange((next) => {
-    agentInstructionsChanged = true;
-    agentInstructionsOn = next.agentInstructions;
-  });
-  registerAgentInstructions({
-    contribute: (provider) => bb.agents.contributeInstructions(provider),
-    enabled: () => agentInstructionsOn,
-    parentOf: (id) => parents.parentOf(id),
-  });
-  // The priorities the owner set, and the threads whose queued messages this plugin holds.
-  const families = createFamilies({
-    parents,
-    priorities: createPriorityStore(db),
-    waiting: createWaiting(bb.pluginId),
-  });
-  const recheckQueue = createRecheck(() => bb.experimental_hooks.recheck("message.dispatch"), (message) => bb.log.warn(message));
-  // Until the seed settles, running main threads unknown to the directory count as subthreads,
-  // and events missed while the plugin was down may have left queued messages waiting: ask BB to recheck.
-  void parents.seed().finally(() => recheckQueue());
-
-  // The thread limit follows the load (src/adapters/bb/limiter.ts).
+  // The subthread limit: who is a subthread, the limiter and its events (src/adapters/bb/limit-wiring.ts).
   const run = deps.run ?? null;
-  const limiter = createLimiter({
-    cli:
-      deps.limitCli ??
-      (run === null
-        ? { read: async () => null, set: async () => false, setAuto: async () => false }
-        : createLimitCli(run, resolveBb(process.env, os.homedir()), async () => (await settings.get()).limitHostId)),
-    store: limitStore,
-    settings: () => settings.get(),
-    load5: deps.load5 ?? (() => Math.round((os.loadavg()[1] / cores) * 100) / 100),
-    now: () => Date.now(),
-    warn: (message) => bb.log.warn(message),
-    info: (message) => bb.log.info(message),
-    onChanged: () => bb.realtime.publish(LIMIT_CHANGED, null),
-    onRaised: () => recheckQueue(),
-    async onStuck() {
-      const latest = latestSample();
-      const [top] = latest === null ? [] : (await view(latest)).threads;
-      const signal: LimitStuckSignal = {
-        limit: (await settings.get()).limitMin,
-        top: top === undefined ? null : { threadId: top.threadId, title: top.title },
-      };
-      bb.log.info(`thread limit is at its minimum and the load stays; top thread ${signal.top?.threadId ?? "none"}`);
-      bb.realtime.publish(LIMIT_STUCK, signal);
-    },
+  const { parents, families, limiter, recheckQueue, limitView, limitCall, limitText } = createLimitWiring({
+    bb,
+    settings,
+    db,
+    limitStore,
+    deps,
+    latestSample,
+    view,
   });
-  bb.experimental_hooks.on(
-    "message.dispatch",
-    createDispatchHandler(
-      createAdmissionGate({
-        parents,
-        families: families.forGate,
-        limit: () => limiter.current(),
-        listRunning: (options) => bb.sdk.threads.listRunning(options),
-        timeoutMs: deps.listRunningTimeoutMs,
-        warn: (message) => bb.log.warn(message),
-      }),
-      (message) => bb.log.warn(message),
-    ),
-  );
-  // The directory follows each thread's parent; a place freed asks BB to re-ask the queue.
-  for (const name of ["thread.active", "thread.idle", "thread.failed", "experimental_thread.parentChanged"] as const) {
-    bb.events.on(name, ({ thread }) => parents.note(thread));
-  }
-  for (const name of ["thread.archived", "thread.deleted"] as const) {
-    bb.events.on(name, ({ thread }) => {
-      parents.forget(thread.id);
-      try {
-        families.forget(thread.id);
-      } catch (error) {
-        bb.log.warn(`cannot forget thread ${thread.id}: ${error instanceof Error ? error.message : String(error)}`);
-      }
-    });
-  }
-  // BB tells every plugin about every queued row; the set keeps only the rows this plugin holds.
-  // A row Pepel keeps is not rechecked when it is queued: a recheck re-queues the waiting rows and would loop.
-  // A row Pepel held that moved to another plugin is rechecked once: its place may have freed for others,
-  // and it cannot loop, because a released row is never released twice.
-  bb.events.on("message.queued", ({ entry }) => {
-    if (families.queued(entry)) recheckQueue();
-  });
-  for (const name of ["message.dispatched", "message.cancelled"] as const) {
-    bb.events.on(name, ({ entry }) => {
-      // Only a row Pepel held can free a place for another; BB reports every plugin's rows.
-      if (families.gone(entry)) recheckQueue();
-    });
-  }
-  for (const name of ["thread.idle", "thread.failed", "thread.archived", "thread.deleted", "experimental_thread.parentChanged"] as const) {
-    bb.events.on(name, () => recheckQueue());
-  }
-  /** Subthreads (what the limit counts) and main threads that run a turn; null when BB's threads cannot be listed. */
-  async function runningThreads() {
-    try {
-      const threads = await bb.sdk.threads.list({ archived: false, limit: 200 });
-      const active = threads
-        .filter((thread) => RUNNING.has(thread.status))
-        .map((thread) => ({ threadId: thread.id, title: thread.title ?? null }));
-      // Like the gate, count only the subthreads that run on the limit's host; with the host unknown, all of them.
-      const limitHostId = limiter.current().hostId;
-      const hosts = new Map<string, string | null>();
-      if (limitHostId !== null) {
-        try {
-          const listed = await withTimeout((signal) => bb.sdk.threads.listRunning({ signal }), deps.listRunningTimeoutMs ?? DEFAULT_TIMEOUT_MS);
-          for (const entry of listed) hosts.set(entry.id, entry.hostId);
-        } catch {
-          // The hosts are unknown: show every running subthread rather than none.
-        }
-      }
-      const split = splitRunning(active, (id) => parents.parentOf(id), {
-        limitHostId: hosts.size === 0 ? null : limitHostId,
-        hostOf: (id) => hosts.get(id),
-      });
-      const titles = new Map(threads.map((thread) => [thread.id, thread.title ?? null]));
-      const rows = families.status({
-        limit: limiter.current().limit,
-        running: split.running.map((entry) => ({ id: entry.threadId })),
-        mains: split.mains.map((entry) => ({ id: entry.threadId })),
-        runningIds: new Set(active.map((entry) => entry.threadId)),
-        titleOf: (id) => titles.get(id) ?? null,
-      });
-      return { running: split.running.slice(0, 50), families: rows.slice(0, 50) };
-    } catch {
-      return null;
-    }
-  }
-  /** The limit as the app shows it: the limiter's status plus who holds the places. */
-  const limitView = async (status: LimitStatus) => {
-    const threads = await runningThreads();
-    return { ...status, running: threads?.running ?? null, families: threads?.families ?? null };
-  };
-  /** A refused hold is the user's input, not a server fault. */
-  async function limitCall<T>(work: () => Promise<T>): Promise<T> {
-    try {
-      return await work();
-    } catch (error) {
-      if (error instanceof LimitRefused) throw new PluginCliError(error.message, { code: "limit_refused" });
-      throw error;
-    }
-  }
-  const clockText = (at: number) => formatWhen(at);
-  async function limitText(): Promise<string> {
-    const status = await limiter.status();
-    const { families: listed } = await limitView(status);
-    return describeLimit(status, limitStore.changes(0, Date.now(), 5), clockText, listed).join("\n");
-  }
+
   // Which monitor exists does not change while the plugin is loaded: look once.
   const monitorRunner = deps.monitor ?? systemMonitorRunner;
   const monitor = findMonitor(monitorRunner).catch(() => null);
