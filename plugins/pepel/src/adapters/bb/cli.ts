@@ -133,7 +133,7 @@ export function registerCli(args: {
           },
         }),
         limit: cliCommand({
-          summary: "The subthread limit, the host's overall ceiling, whether the limit follows the load, its latest changes, and each main thread's priority and share",
+          summary: "The subthread limit, the host's overall ceiling, whether the limit follows the load, its latest changes, each main thread's priority and share, and the threads waiting for a place",
           options: { json: { type: "boolean", description: "Emit JSON" } },
           async run(input) {
             if (input.options.json) {

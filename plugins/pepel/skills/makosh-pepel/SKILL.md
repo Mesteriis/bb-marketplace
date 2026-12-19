@@ -124,21 +124,30 @@ first. Load or heat while BB causes less than `foreignSharePercent` of the
 machine's CPU use does not lower it; memory pressure always does, including
 a warning that comes with such load. A running thread is never stopped.
 
-The user can pin the limit for 1, 2, 4 or 8 hours from the popover (Hold…),
-or switch Auto off. A number put into the host's built-in limit by someone
+The user can pin the limit: the popover's − and + and a number typed into the
+limit (click it, Enter holds it, Escape cancels; whole numbers from 0 up to
+the host's automatic limit) hold it for 2 hours, and the page's Hold… offers
+1, 2, 4 or 8. A hold of 0 means no subthread starts until it ends; the
+popover says so. When a hold ends, released or expired, the limit goes back
+to what it was before the hold (capped by the host's ceiling now) and the
+journal says `hold ended, back to N`; pressing − or + during a hold does not
+replace that earlier value. Auto can also be switched off. A number put into the host's built-in limit by someone
 else is left alone: it becomes the ceiling. When the limit has sat at its
 minimum for three samples that still ask for less, BB shows a toast naming the
 busiest thread, at most once in 30 minutes.
 
 `pepel_limit_status` and `bb makosh-pepel limit` print (as text; `--json` carries
-the limit status and changes, not the families) the subthread limit,
+the limit status, with its `queue`, and changes, not the families) the subthread limit,
 the host's overall ceiling, whether Auto is on, a hold, and the latest
 changes with their reasons (`−2 at 18:40: load 2.34× cores`; the first row
 reads `taken over from the host limit`). They also list the main threads, one
 line each: priority, places used of the share, and waiting subthreads
 (`high        2 of 3  Title (thr_m1), 1 waiting`; a background family shows
-`0 of 0`). To list them they read BB's thread list as well, so they take a
-moment longer than before. Both only read. There is no agent tool that
+`0 of 0`). Below them comes `Waiting, longest first:` with one line per
+waiting thread: how long, why (`limit full` or `place kept for another main
+thread`) and who (`4 min  limit full  Title (thr_b1)`). To list the main
+threads they read all pages of BB's thread list as well, so they take a
+moment longer. Both only read. There is no agent tool that
 changes the limit, a priority, a hold or Auto; to change them, point the user
 to the popover. Before fanning out several subthreads, call
 `pepel_limit_status` and size the batch to the free places.
@@ -177,8 +186,30 @@ Only the user changes a priority, with the High / Normal / Background switch
 beside a main thread in the popover. There is no agent tool or CLI command for
 it. A priority is forgotten when the main thread is archived or deleted. The
 set of threads Pepel is holding is kept in memory, fed by BB's queue events;
-after a plugin restart it rebuilds itself as rows queue again, and until it
-does lending is briefly more generous than the shares say.
+after a plugin restart it is rebuilt at once from BB's own queue
+(`threads.queue.list`, the rows this plugin holds), so the Waiting list and
+the shares survive a restart. Until that read answers, lending is briefly
+more generous than the shares say.
+
+## Waiting list
+
+Under the places the popover can unfold a **Waiting** list of the threads
+Pepel holds for a place: the thread's title (it opens the thread), why
+(`limit full`, or `place kept for another main thread`) and how long
+(`waited 4 min`), longest first, one row per thread. It is empty, and hidden,
+when nobody waits; the same lines are in `pepel_limit_status` and
+`bb makosh-pepel limit`. Waiting is normal: do not respawn or resend.
+
+## Heavy subthreads
+
+A subthread that keeps a whole core busy (a build, a test run) takes two
+places when Pepel admits new threads. It turns heavy after two stored
+samples in a row at one core or more, and stops being heavy after two in a
+row under half a core; in between it keeps its state. The popover marks
+such a thread `×2` and counts places (`3 of 4 places · 2 subthreads`). It
+affects only whether a new subthread may start: nothing is stopped, and a
+reading older than three sample intervals counts every thread as one place.
+The `heavyWeight` setting turns it off.
 
 ## Usage: who uses what in BB
 
@@ -219,6 +250,18 @@ server reads everything again and leaves alone any ticked row that changed.
 - **Work processes of idle threads**, by the kill rules below.
 - **Agent runtimes of idle threads**, through PEPEL, which asks macOS to
   confirm each one. Listed only where PEPEL is installed.
+- **Finished subthreads**: subthreads (threads with a parent) that are at
+  rest (idle or failed), with nothing queued for them, no open question to
+  the user, no background agent, command, plan mode or workflow running, not
+  pinned, no unarchived child, and no activity for `finishedSubthreadMinutes`.
+  The oldest come first, at most 100. The row says which main thread it is
+  under and how long it has idled, and is marked `failed` (it ended with an
+  error) or `unread` (it has something the user has not read). Nothing here is
+  ticked by default. A ticked row is archived, not deleted: `bb thread
+  unarchive <id>` brings it back, and the thread's worktree is not touched.
+  The thread list is read fresh when the list is built and again before
+  applying; a thread that ran in between is left alone. If the list cannot be
+  read completely, the section says so and lists nothing.
 - **BB storage**: orphaned storage and the files of archived threads, listed
   from BB's last storage scan (`bb storage remove-orphans`,
   `bb storage clear-archived-files`). Before removing, the plugin asks BB for
@@ -287,8 +330,11 @@ Clicking opens a popover. It leads with the subthread limit: `2 of 4
 subthreads running` (main threads outside the limit are counted beside it), the limit with − and + buttons, the Auto switch, a scale that
 places the limit between the rule's bounds and the host's automatic limit,
 and a sentence on the last change (`Auto lowered the limit by 1 at 19:59:
-thermal pressure heavy.`). − and + set the limit and hold it for 2 hours;
-the popover then says `Held at 6 until 21:59` with Release. An action that
+thermal pressure heavy.`). − and +, and a number typed into the limit, set
+it and hold it for 2 hours; the popover then says `Held at 6 until 21:59`
+with Release (`Held at 0 until 21:59: no subthread starts` for 0). A typed
+number the field cannot accept (not whole, above the host's automatic limit)
+is not sent. An action that
 gets no answer within 15 seconds re-enables the controls and says so.
 
 Under the places, a **Main threads · share of the limit** block lists the main
@@ -300,8 +346,9 @@ marks a main thread running a turn; one that is only a family root with
 running subthreads is not counted as running outside the limit. The switch
 asks and the row changes when the answer arrives.
 
-Below, the threads that run a turn are listed first, each with the number
-of the place it holds (amber when the limit dropped below it), then up to
+Then the **Waiting** list (see above). Below, the threads that run a turn are listed first, each with the number
+of the place it holds (amber when the limit dropped below it; a heavy thread
+shows `1–2` and `×2`), then up to
 two free places and a count of the rest, then threads that have processes
 but no turn, and the fold of idle ones (under 1% CPU and 1 GB). The header
 row carries BB's total CPU and memory. A row's title opens the thread; "…"
@@ -335,7 +382,9 @@ Set with `bb plugin config makosh-pepel set <key> <value>`:
 | `foreignSharePercent` | 30 | 0–100 |
 | `limitHostId` | empty | the host whose running subthreads the limit counts and whose built-in limit is the ceiling; needed only with several hosts |
 | `idleMinutes` | 60 | 5–1440, when a thread counts as idle for cleanup |
+| `finishedSubthreadMinutes` | 30 | 5–10080, how long a subthread must be idle before cleanup lists it as finished |
 | `dockerUnusedDays` | 7 | 0–365; 0 removes all unused build cache |
+| `heavyWeight` | true | count a subthread that keeps a whole core busy as two places |
 | `agentInstructions` | true | add the subthread-limit section to every thread's instructions |
 | `allowKill` | true | offer Kill processes and the drill-down's per-process kill; `false` hides both and refuses `bb makosh-pepel kill` |
 

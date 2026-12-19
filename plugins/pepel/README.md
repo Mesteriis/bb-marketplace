@@ -46,8 +46,16 @@ automatic limit. Load and heat that BB did not cause (BB under
 `foreignSharePercent` of the CPU use) do not lower it. Running threads are
 never stopped. Every change is journalled with the sample's numbers and drawn
 on the timeline; the takeover is the first row (`taken over from the host
-limit`). The popover shows the subthread limit, the last change, an Auto
-switch and a hold for 1–8 hours. The rule is a pure function in
+limit`). The popover shows the subthread limit, the last change and an Auto
+switch. Its − and + buttons and a number typed into the limit
+(`components/limit-hero.tsx`, parsed by `parseLimitDraft` in
+`src/core/slots.ts`: whole numbers from 0 to the host's automatic limit) hold
+the limit for 2 hours; the page's Hold… offers 1, 2, 4 or 8. A hold of 0
+means no subthread starts. The limit in force before a hold is kept
+(`previousLimit`); when the hold ends, released or expired, the limit goes
+back to it, capped by the host's ceiling now, and the journal records a
+`release` row (`hold ended, back to N`). A hold saved by 0.3.0 has no earlier
+value and leaves the limit as it is. The rule is a pure function in
 `src/core/limit-rule.ts`; the wording is in `src/core/limit-text.ts`.
 
 With the `agentInstructions` setting on (the default), the plugin adds a short
@@ -74,8 +82,28 @@ A background family has no share and runs on spare places.
 
 The threads the plugin holds are tracked from BB's queue events
 (`src/adapters/bb/waiting.ts`, bound to the parent directory and the stored
-priorities in `src/adapters/bb/families.ts`). The set is in memory: after a
-restart it rebuilds as rows queue again, and lending is briefly more generous.
+priorities in `src/adapters/bb/families.ts`). The set is in memory, but at
+start it is seeded from BB's own queue (`threads.queue.list` for this plugin's
+rows), so a restart keeps it; until that read answers, lending is briefly more
+generous. The rows (thread, reason, since when) are the `queue` of the limit
+status: the popover's Waiting list (`components/waiting-list.tsx`) and the
+`Waiting, longest first:` lines of `bb makosh-pepel limit` and
+`pepel_limit_status` show them with the cause, `limit full` or `place kept for
+another main thread` (`src/core/wait-cause.ts`). The thread list those reads
+need comes from `src/adapters/bb/thread-pages.ts`: every page, one read shared
+by concurrent callers, with a deadline.
+
+### Heavy subthreads
+
+A running subthread that keeps a whole core busy takes two places when new
+threads are admitted (`weightOf` in `src/core/admission.ts`). The rule is
+`src/core/heavy.ts`: heavy after two stored samples in a row at one core or
+more, no longer heavy after two in a row under half a core, otherwise
+unchanged. `src/adapters/bb/heavy-tracker.ts` keeps the states from the
+stored samples; a reading older than three sample intervals counts every
+thread as one. The popover marks such a thread `×2` and counts places
+(`placesWord`). Nothing running is stopped. The `heavyWeight` setting turns it
+off.
 Priorities are stored in the plugin's `state` table
 (`src/adapters/bb/priority-store.ts`) and forgotten when the main thread is
 archived or deleted. Only the user changes one, through the `prioritySet` RPC
@@ -91,11 +119,16 @@ re-enables the controls and says so.
 
 The page's Cleanup section lists Docker's build cache, Docker images no
 container uses, the terminals, work processes and agent runtimes of idle
-threads, storage BB's own scan found removable, and finished subthreads
-(no turn, no queue, no open question, no child, not pinned, idle for
-`finishedSubthreadMinutes`; failed or unread ones are marked). A ticked
-finished subthread is archived, which `bb thread unarchive` undoes; its
-worktree is left alone. Nothing is removed
+threads, storage BB's own scan found removable, and finished subthreads:
+threads with a parent that are idle or failed, with nothing queued, no open
+question, no background agent, command, plan mode or workflow, no unarchived
+child, not pinned, and untouched for `finishedSubthreadMinutes` (default 30),
+oldest first, at most 100 (`src/core/finished-subthreads.ts`,
+`src/adapters/bb/cleanup/finished-subthreads.ts`). A row says which main
+thread it is under and is marked `failed` or `unread`; none is ticked by
+default. A ticked one is archived, which `bb thread unarchive` undoes; its
+worktree is left alone. The thread list is read fresh for each plan and
+apply, and an incomplete read lists nothing. Nothing is removed
 without the list on screen: tick rows, confirm, and the server removes a
 ticked row only if it is still the one listed (`src/core/cleanup-plan.ts`).
 Docker images are never forced and volumes are never listed. Agent runtimes
@@ -248,7 +281,9 @@ refuses `--yes` without a terminal or from under a provider bridge. That
 guards against an agent applying a kill by accident, not against one set on
 signalling processes itself. Set `allowKill` to `false` to remove the action.
 
-`server.ts` is the sampler loop, RPC, tool and CLI; `lib/` holds the pieces
+`server.ts` is the sampler loop; the wiring is split by concern in
+`src/adapters/bb/*-wiring.ts`, with the RPC table (`rpc-table.ts`), the CLI
+(`cli.ts`) and the agent tools (`agent-tools.ts`) beside them; `lib/` holds the pieces
 with tests: `procs.ts` (process table and thread attribution), `thermal.ts`,
 `memory.ts` (memory and swap),
 `sample.ts` (one reading over the live and stored windows), `episodes.ts` (the detector, a pure state machine), `store.ts`
@@ -270,7 +305,9 @@ shared verdict block and heat colours.
 ## Popover stand
 
 `stand/` renders the popover in named states in headless Chromium, for UI checks and
-pixel comparisons; see `stand/README.md`. It is not part of the plugin build or `tsconfig`.
+pixel comparisons: `stand/build.sh <dir>` builds a copy, `stand/shoot.sh <dir> <shots dir>`
+takes the screenshots. See `stand/README.md` for the states, the layout check and what is stubbed.
+It is not part of the plugin build or `tsconfig`. The plugin is built against Plugin SDK 0.6.255.
 
 ## Install
 

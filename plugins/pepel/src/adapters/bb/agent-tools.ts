@@ -55,8 +55,8 @@ export function registerAgentTools(args: {
       "(it counts only threads that have a parent; main threads are never held), the host's own overall " +
       "ceiling, whether Makosh Pepel adjusts the limit to the load, a hold the user set, the latest " +
       "changes with their reasons, and the main threads (a main thread with all its subthreads) with " +
-      "their priority, share of the limit, places used and threads waiting. Read-only: it cannot change " +
-      "the limit or a priority.",
+      "their priority, share of the limit, places used and threads waiting, and the threads waiting for a " +
+      "place with the reason and how long. Read-only: it cannot change the limit or a priority, or archive a thread.",
     instructions:
       "Call pepel_limit_status when asked how many threads may run at once, why threads are queued, or why " +
       "the limit changed. To change the limit the user uses the Makosh Pepel popover.",
