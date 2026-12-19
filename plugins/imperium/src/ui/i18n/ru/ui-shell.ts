@@ -1,0 +1,31 @@
+import type { UiShellKey } from "../../../core/i18n/keys/ui-shell.ts";
+
+// Message syntax: {name} — parameter. Wording follows docs/glossary.md §12 (conn.lost).
+export const UI_SHELL_RU: Record<UiShellKey, string> = {
+  "shell.title": "Империум",
+  "shell.region.projects": "Список проектов",
+  "shell.region.board": "Центральная область",
+  "shell.region.right": "Правая панель",
+  "shell.collapse.projects": "Свернуть список проектов",
+  "shell.expand.projects": "Развернуть список проектов",
+  "shell.collapse.right": "Свернуть правую панель",
+  "shell.expand.right": "Развернуть правую панель",
+  "shell.regions.hint": "F6 — переход между областями",
+  "shell.section.board": "Доска",
+  "shell.strip.projects": "Проекты",
+  "shell.strip.right": "Панель",
+  "shell.unconnected": "Данные ещё не подключены в этой версии.",
+  "shell.empty.projects": "Проектов пока нет. Добавьте проект, чтобы начать.",
+  "shell.empty.board": "Нет задач для показа. Создайте задачу.",
+  "shell.empty.right": "Выберите задачу, чтобы увидеть подробности.",
+  "shell.empty.unconfirmed": "Пустота не подтверждена: нет свежих данных.",
+  "shell.error.load": "Не удалось загрузить данные.",
+  "shell.error.details": "Технические подробности",
+  "shell.right.limited": "Правая панель ограничена: она показана внутри вкладки, а не в оболочке BB. Решение владельца по этой раскладке ещё не принято.",
+  "shell.conn.label": "Состояние связи",
+  "shell.conn.live": "На связи",
+  "shell.conn.stale": "Данные устарели",
+  "shell.conn.lost": "Нет связи",
+  "shell.conn.lost.banner": "Связь потеряна. Показано последнее подтверждённое состояние от {time}.",
+  "shell.conn.lost.banner.unconfirmed": "Связь потеряна. Подтверждённого состояния ещё нет.",
+};

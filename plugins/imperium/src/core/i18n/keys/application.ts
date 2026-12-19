@@ -1,0 +1,35 @@
+// i18n area `application` (owner: P3B). Keys only; Russian strings live in src/ui/i18n/ru/application.ts.
+// Unprefixed by area on purpose: `status.*` and `error.*` are the closed vocabulary of C-CMD-1 results.
+export const APPLICATION_KEYS = [
+  "status.ok",
+  "status.pending",
+  "status.outcome_unknown",
+  "error.invalid_envelope",
+  "error.unknown_operation",
+  "error.permission_denied",
+  "error.rev_conflict",
+  "error.adapter_rejected",
+  "error.invalid_argument",
+  "error.constraint_violation",
+  "error.safe_mode",
+  "error.transaction_aborted",
+  "error.internal_error",
+  "error.command_id_reused",
+  "error.operation_failed",
+  "error.rev_unchecked",
+  "permission.reason.unknown_action",
+  "permission.reason.unknown_action_for_subject",
+  "permission.reason.assurance_too_low",
+  "permission.reason.claimed_closed_set",
+  "permission.reason.explicit_deny",
+  "permission.reason.not_granted",
+  "permission.reason.expired",
+  "permission.reason.separation_violation",
+  "permission.reason.env_mode_required",
+  "permission.reason.pause_owned_by_owner",
+  "permission.reason.snapshot_unavailable",
+  "permission.reason.approval_required",
+  "permission.reason.guard_invalid",
+] as const;
+
+export type ApplicationKey = (typeof APPLICATION_KEYS)[number];

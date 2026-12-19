@@ -1,0 +1,3 @@
+# migrations.lock — выпущенные миграции в порядке выпуска. Только дописывать в конец; правка записи = правка выпущенного оператора.
+0001 version=1 statements=85 fingerprint=5a4eee91101c155d
+0101 version=2 statements=3 fingerprint=d3f863ae9c2dc7b3
