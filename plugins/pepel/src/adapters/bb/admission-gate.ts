@@ -40,13 +40,13 @@ export interface AdmissionGateDeps {
 export const DEFAULT_TIMEOUT_MS = 3000;
 
 /** Runs `work` with an abort signal and rejects when it takes longer than `ms`; the timer is always cleared. */
-export async function withTimeout<T>(work: (signal: AbortSignal) => Promise<T>, ms: number): Promise<T> {
+export async function withTimeout<T>(work: (signal: AbortSignal) => Promise<T>, ms: number, label = "listRunning"): Promise<T> {
   const controller = new AbortController();
   let timer: ReturnType<typeof setTimeout> | undefined;
   const timeout = new Promise<never>((_, reject) => {
     timer = setTimeout(() => {
       controller.abort();
-      reject(new Error(`listRunning took longer than ${ms} ms`));
+      reject(new Error(`${label} took longer than ${ms} ms`));
     }, ms);
   });
   try {

@@ -37,11 +37,17 @@ export function WaitingList({ queue, onOpen }: { queue: LimitStatusView["queue"]
   const [open, setOpen] = useState(false);
   // The waited times are plain texts of the clock: re-render once a minute while the list is unfolded.
   const [, setMinute] = useState(0);
+  const empty = queue === null || queue.length === 0;
+  // An emptied queue folds the list, so the next queue starts folded again; an unreadable one keeps it as it is.
+  const emptied = queue !== null && queue.length === 0;
   useEffect(() => {
-    if (!open) return;
+    if (emptied) setOpen(false);
+  }, [emptied]);
+  useEffect(() => {
+    if (!open || empty) return;
     const timer = setInterval(() => setMinute((count) => count + 1), 60_000);
     return () => clearInterval(timer);
-  }, [open]);
+  }, [open, empty]);
   if (queue === null || queue.length === 0) return null;
   const now = Date.now();
   const panelId = "pepel-waiting-list";

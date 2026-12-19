@@ -30,6 +30,8 @@ import { createThreadParents } from "./thread-parents";
 import { createRecentRead, listAllPages } from "./thread-pages";
 import { createWaiting } from "./waiting";
 
+const QUEUE_READ_TIMEOUT_MS = 10_000;
+
 /** The injection points of HotspotDeps that the limit wiring reads. */
 export interface LimitDeps {
   run?: RunCommand;
@@ -39,6 +41,8 @@ export interface LimitDeps {
   /** How long one read of the thread list answers the status; default 2000. */
   threadsReadWindowMs?: number;
   now?: () => number;
+  /** How long the start-up read of the queue may take; default 10000. */
+  queueReadTimeoutMs?: number;
 }
 
 export function createLimitWiring(args: {
@@ -85,18 +89,34 @@ export function createLimitWiring(args: {
     enabled: () => agentInstructionsOn,
     parentOf: (id) => parents.parentOf(id),
   });
+  // The status reads every thread; callers inside the window (popover refetches, the tool, the CLI) share one read.
+  // Anything that changes the thread list or the queue drops it, so only requests with nothing in between share.
+  const listThreads = createRecentRead(
+    () => listAllPages((offset, limit) => bb.sdk.threads.list({ archived: false, limit, offset })),
+    deps.now ?? (() => Date.now()),
+    deps.threadsReadWindowMs ?? 2000,
+  );
   // The priorities the owner set, and the threads whose queued messages this plugin holds.
   const families = createFamilies({
     parents,
     priorities: createPriorityStore(db),
-    waiting: createWaiting(bb.pluginId, Date.now, () => bb.realtime.publish(LIMIT_CHANGED, null)),
+    waiting: createWaiting(bb.pluginId, Date.now, () => {
+      listThreads.invalidate();
+      bb.realtime.publish(LIMIT_CHANGED, null);
+    }),
   });
   // The rows BB already holds for this plugin (a restart empties the set). Not awaited: start-up does not
   // wait for it, and a row an event delivers meanwhile is kept as it is.
   void (async () => {
     const seed = families.beginWaitingSeed();
     try {
-      seed.apply(await bb.sdk.threads.queue.list({ waitHolder: `plugin:${bb.pluginId}` }));
+      seed.apply(
+        await withTimeout(
+          () => bb.sdk.threads.queue.list({ waitHolder: `plugin:${bb.pluginId}` }),
+          deps.queueReadTimeoutMs ?? QUEUE_READ_TIMEOUT_MS,
+          "queue read",
+        ),
+      );
     } catch (error) {
       seed.abandon();
       bb.log.warn(`cannot read the queue at start: ${error instanceof Error ? error.message : String(error)}`);
@@ -150,10 +170,14 @@ export function createLimitWiring(args: {
   );
   // The directory follows each thread's parent; a place freed asks BB to re-ask the queue.
   for (const name of ["thread.active", "thread.idle", "thread.failed", "experimental_thread.parentChanged"] as const) {
-    bb.events.on(name, ({ thread }) => parents.note(thread));
+    bb.events.on(name, ({ thread }) => {
+      listThreads.invalidate();
+      parents.note(thread);
+    });
   }
   for (const name of ["thread.archived", "thread.deleted"] as const) {
     bb.events.on(name, ({ thread }) => {
+      listThreads.invalidate();
       parents.forget(thread.id);
       try {
         families.forget(thread.id);
@@ -178,12 +202,6 @@ export function createLimitWiring(args: {
   for (const name of ["thread.idle", "thread.failed", "thread.archived", "thread.deleted", "experimental_thread.parentChanged"] as const) {
     bb.events.on(name, () => recheckQueue());
   }
-  // The status reads every thread; callers inside the window (popover refetches, the tool, the CLI) share one read.
-  const listThreads = createRecentRead(
-    () => listAllPages((offset, limit) => bb.sdk.threads.list({ archived: false, limit, offset })),
-    deps.now ?? (() => Date.now()),
-    deps.threadsReadWindowMs ?? 2000,
-  );
   /** Subthreads (what the limit counts) and main threads that run a turn; null when BB's threads cannot be listed. */
   async function runningThreads() {
     try {

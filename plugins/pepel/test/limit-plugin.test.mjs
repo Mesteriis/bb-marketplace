@@ -678,3 +678,41 @@ test("the thread list is read at most once per window for the status", async () 
   await harness.callRpc("limitStatus", null);
   assert.equal(lists - base, 2);
 });
+
+test("a thread event between two status calls inside the window makes the second list again", async () => {
+  let lists = 0;
+  const { harness } = await load({
+    extra: { threadsReadWindowMs: 2000, now: () => 50_000 },
+    before: (h) => {
+      h.sdk.stub("threads.list", async () => { lists += 1; return FAMILY; });
+      h.sdk.stub("threads.listRunning", async () => []);
+      h.sdk.stub("threads.queue.list", async () => []);
+    },
+  });
+  await tick();
+  await harness.callRpc("limitStatus", null);
+  const base = lists;
+  await harness.callRpc("limitStatus", null);
+  assert.equal(lists - base, 0, "nothing in between: the read is reused");
+  await harness.emitThreadEvent("thread.idle", { thread: child("thr_b1", "B1", "thr_m2") });
+  await harness.callRpc("limitStatus", null);
+  assert.equal(lists - base, 1);
+  await harness.emitThreadEvent("message.queued", { entry: ourRow("q1", "thr_b1", 1000) });
+  await harness.callRpc("limitStatus", null);
+  assert.equal(lists - base, 2, "a change of the waiting set also drops the read");
+});
+
+test("a start-up queue read that never answers is abandoned with one warning", async () => {
+  const { harness } = await load({
+    extra: { queueReadTimeoutMs: 20 },
+    before: (h) => {
+      h.sdk.stub("threads.list", async () => FAMILY);
+      h.sdk.stub("threads.listRunning", async () => []);
+      h.sdk.stub("threads.queue.list", () => new Promise(() => {}));
+    },
+  });
+  await tick(100);
+  const warnings = harness.inspection.logEntries.filter((entry) => entry.level === "warn" && /queue/.test(entry.message));
+  assert.equal(warnings.length, 1);
+  assert.deepEqual((await harness.callRpc("limitStatus", null)).queue, []);
+});

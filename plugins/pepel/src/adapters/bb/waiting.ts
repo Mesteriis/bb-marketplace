@@ -97,6 +97,26 @@ export function createWaiting(pluginId: string, now: () => number = Date.now, on
     return true;
   }
 
+  function beginSeed(): { apply(entries: readonly QueuedEntry[] | null | undefined): void; abandon(): void } {
+    const departed: Departed = { rows: new Set(), threads: new Set() };
+    inFlight.add(departed);
+    return {
+      apply(entries) {
+        inFlight.delete(departed);
+        if (!Array.isArray(entries)) return;
+        changedSet = false;
+        for (const entry of entries) {
+          const key = ids(entry);
+          if (key && !departed.rows.has(key.id) && !departed.threads.has(key.threadId)) hold(entry, key, false);
+        }
+        if (changedSet) changed();
+      },
+      abandon() {
+        inFlight.delete(departed);
+      },
+    };
+  }
+
   return {
     queued(entry) {
       const key = ids(entry);
@@ -129,26 +149,8 @@ export function createWaiting(pluginId: string, now: () => number = Date.now, on
       return out.sort((a, b) => a.since - b.since);
     },
     seed(entries) {
-      this.beginSeed().apply(entries);
+      beginSeed().apply(entries);
     },
-    beginSeed() {
-      const departed: Departed = { rows: new Set(), threads: new Set() };
-      inFlight.add(departed);
-      return {
-        apply(entries) {
-          inFlight.delete(departed);
-          if (!Array.isArray(entries)) return;
-          changedSet = false;
-          for (const entry of entries) {
-            const key = ids(entry);
-            if (key && !departed.rows.has(key.id) && !departed.threads.has(key.threadId)) hold(entry, key, false);
-          }
-          if (changedSet) changed();
-        },
-        abandon() {
-          inFlight.delete(departed);
-        },
-      };
-    },
+    beginSeed,
   };
 }

@@ -306,9 +306,11 @@ export function HotspotPopover({ state, limit, close }: { state: StatusState; li
   });
   // The main threads block keeps the most rows it has shown, so the popover does not jump when a main thread ends its turn.
   const mainRows = Math.min(part.mains?.length ?? 0, 3);
-  const heldRows = useRef(0);
-  heldRows.current = Math.max(heldRows.current, mainRows);
-  const heldMainRows = heldRows.current;
+  const [heldRows, setHeldRows] = useState(0);
+  const heldMainRows = Math.max(heldRows, mainRows);
+  useEffect(() => {
+    setHeldRows((held) => Math.max(held, mainRows));
+  }, [mainRows]);
   const { sampledRunning, quietRunning, restBusy, restIdle } = part;
   const slots = buildSlots(limit.status?.available === true ? limit.status.limit : null, [
     ...sampledRunning.map((row) => ({ threadId: row.thread.threadId, title: row.thread.title })),

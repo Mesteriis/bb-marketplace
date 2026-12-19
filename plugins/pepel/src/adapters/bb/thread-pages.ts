@@ -2,6 +2,7 @@
  * Reading BB's thread list, which pages by `offset` with a required `limit` and no cursor:
  * every page in one call, and a wrapper that lets callers inside a short window share one read.
  */
+import { withTimeout } from "./admission-gate";
 
 export const PAGE_SIZE = 200;
 export const MAX_PAGES = 50;
@@ -21,15 +22,34 @@ export async function listAllPages<T>(page: (offset: number, limit: number) => P
   return all;
 }
 
+/** How long one shared read may take before it fails. */
+export const READ_TIMEOUT_MS = 5000;
+
+/** A shared read: call it for the answer; `invalidate` drops what it holds, so the next call reads again. */
+export interface RecentRead<T> {
+  (): Promise<T>;
+  invalidate(): void;
+}
+
 /**
  * A read that callers share: one in flight, or one that finished less than `windowMs` ago, answers
- * every caller. A failed read is not kept, so the next caller reads again.
+ * every caller. The read has `timeoutMs` to answer; a read that fails or times out is not kept, its
+ * callers get the error, and the next caller reads again. `invalidate` is for a change that makes
+ * the answer stale: a read in flight before it is not handed to callers that arrive after it.
  */
-export function createRecentRead<T>(read: () => Promise<T>, now: () => number, windowMs: number): () => Promise<T> {
+export function createRecentRead<T>(
+  read: () => Promise<T>,
+  now: () => number,
+  windowMs: number,
+  timeoutMs: number = READ_TIMEOUT_MS,
+): RecentRead<T> {
   let current: { promise: Promise<T>; doneAt: number | null } | null = null;
-  return () => {
+  const get = (): Promise<T> => {
     if (current !== null && (current.doneAt === null || now() - current.doneAt < windowMs)) return current.promise;
-    const entry: { promise: Promise<T>; doneAt: number | null } = { promise: read(), doneAt: null };
+    const entry: { promise: Promise<T>; doneAt: number | null } = {
+      promise: withTimeout(() => read(), timeoutMs, "thread list read"),
+      doneAt: null,
+    };
     current = entry;
     entry.promise.then(
       () => {
@@ -41,4 +61,9 @@ export function createRecentRead<T>(read: () => Promise<T>, now: () => number, w
     );
     return entry.promise;
   };
+  return Object.assign(get, {
+    invalidate: () => {
+      current = null;
+    },
+  });
 }
