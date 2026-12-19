@@ -1,0 +1,923 @@
+// P3C-02: адаптер потоков поверх `bb.sdk.threads.*` на двойнике SDK. Живая проверка (ADR4:A-1, A-3, A-5) — P3C-07, `blocked_provider`.
+// Ожидаемые значения — литералы из карточки P3C-02 и ADR-0004 §2а, не вычисляются тем же кодом.
+import { describe, expect, it, vi } from "vitest";
+import {
+  ThreadSnapshotSchema,
+  type AdapterResult,
+  type SpawnThreadRequest,
+  type ThreadSnapshot,
+  type ThreadsPort,
+} from "../../core/ports/index.ts";
+import { createFakeBb, FakeBbHttpError, type FakeBb } from "../../../tests/support/fake-bb.ts";
+import { MIN_MUTATING_REMAINING_MS, createThreadsAdapter, type ThreadsSdk } from "./threads.ts";
+
+const METADATA = { clusterId: "c1", dispatchId: "d1", assignmentId: "a1", attemptId: "t1", epoch: 3, fence: 1, payloadHash: "h1" };
+
+const REQUEST = {
+  projectId: "p1",
+  prompt: "do it",
+  providerId: "claude-code",
+  model: "claude-sonnet-5-5",
+  environment: { type: "project-default" },
+  title: "task",
+  metadata: METADATA,
+} satisfies SpawnThreadRequest;
+
+function setup(overrides: Partial<ThreadsSdk> = {}, timeoutMs = 20): { fake: FakeBb; port: ThreadsPort } {
+  const fake = createFakeBb();
+  const port = createThreadsAdapter({ threads: { ...fake.sdk.threads, ...overrides }, defaultTimeoutMs: timeoutMs });
+  return { fake, port };
+}
+
+function value<T>(res: AdapterResult<T>): T {
+  if (!res.ok) throw new Error(`expected ok, got ${JSON.stringify(res.error)}`);
+  return res.value;
+}
+
+/** Сигнал отмены — служебная часть вызова, в сравнения литералов не входит. */
+const withoutSignal = (args: unknown): unknown => {
+  const { signal: _signal, ...rest } = args as Record<string, unknown>;
+  return rest;
+};
+const spawnCalls = (fake: FakeBb) => fake.calls.filter((c) => c.method === "threads.spawn");
+const never = <T>(): Promise<T> => new Promise<T>(() => undefined);
+
+describe("spawnThread: аргументы хоста (проверки (1), (2), (10))", () => {
+  it("(1) хост получает ровно объект из карточки", async () => {
+    const { fake, port } = setup();
+    value(await port.spawnThread(REQUEST));
+    expect(spawnCalls(fake).map((c) => c.args)).toEqual([
+      {
+        projectId: "p1",
+        prompt: "do it",
+        providerId: "claude-code",
+        model: "claude-sonnet-5-5",
+        environment: { type: "project-default" },
+        title: "[Империум] task",
+        pluginMetadata: { imperium: METADATA },
+      },
+    ]);
+  });
+  it("(1) agentContextSeed не передаётся; необязательные поля — только заданные", async () => {
+    const { fake, port } = setup();
+    value(await port.spawnThread({ ...REQUEST, reasoningLevel: "high", permissionMode: "auto" }));
+    const args = spawnCalls(fake)[0]?.args as Record<string, unknown>;
+    expect(Object.keys(args).sort()).toEqual([
+      "environment", "model", "permissionMode", "pluginMetadata", "projectId", "prompt", "providerId", "reasoningLevel", "title",
+    ]);
+  });
+  it("(2) модель снимка — наблюдаемая (defaultExecutionOptions), отдельного поля modelObserved нет", async () => {
+    const { fake, port } = setup();
+    const snap = value(await port.spawnThread(REQUEST));
+    expect(snap.model).toBe("claude-sonnet-5-5");
+    expect(snap).not.toHaveProperty("modelObserved");
+    expect(fake.calls.map((c) => c.method)).toContain("threads.defaultExecutionOptions");
+  });
+  it("(10) пара nodeId+hostId → environment host с managed-worktree от именованной ветки", async () => {
+    const { fake, port } = setup();
+    value(
+      await port.spawnThread({
+        ...REQUEST,
+        environment: { type: "host", hostId: "h7", workspace: { type: "managed-worktree", baseBranch: { kind: "named", name: "main" } } },
+      }),
+    );
+    expect((spawnCalls(fake)[0]?.args as { environment: unknown }).environment).toEqual({
+      type: "host", hostId: "h7", workspace: { type: "managed-worktree", baseBranch: { kind: "named", name: "main" } },
+    });
+  });
+  it("(3) без environment (обход типов) — локальный отказ invalid_request, хост не вызывался", async () => {
+    const { fake, port } = setup();
+    const { environment: _omitted, ...rest } = REQUEST;
+    const res = await port.spawnThread(rest as unknown as SpawnThreadRequest);
+    expect(res).toEqual({
+      ok: false,
+      error: { code: "AdapterRejected", message: "invalid spawn request: environment", beforeCreation: true, reason: "invalid_request" },
+    });
+    expect(spawnCalls(fake)).toEqual([]);
+  });
+  it("(3) HTTP 400 invalid_request хоста сохраняет оригинал тела", async () => {
+    const { port } = setup({ spawn: async () => { throw new FakeBbHttpError(400, "invalid_request", "environment is required"); } });
+    expect(await port.spawnThread(REQUEST)).toEqual({
+      ok: false,
+      error: {
+        code: "AdapterRejected",
+        message: "host rejected the request: 400 invalid_request",
+        originalDetail: '{"status":400,"code":"invalid_request","message":"environment is required"}',
+        reason: "invalid_request",
+      },
+    });
+  });
+  it("недопустимый permissionMode → локальный отказ invalid_request, хост не вызывался", async () => {
+    const { fake, port } = setup();
+    const res = await port.spawnThread({ ...REQUEST, permissionMode: "yolo" });
+    expect(res).toMatchObject({ ok: false, error: { code: "AdapterRejected", reason: "invalid_request", beforeCreation: true } });
+    expect(spawnCalls(fake)).toEqual([]);
+  });
+});
+
+describe("spawnThread: родитель только локальный (инвариант 5)", () => {
+  it("существующий родитель передаётся хосту", async () => {
+    const { fake, port } = setup({}, 5_000);
+    const parent = fake.controls.seedForeignThread({ projectId: "p1", originPluginId: null });
+    const snap = value(await port.spawnThread({ ...REQUEST, parentThreadId: parent, lifecycleOwnerThreadId: parent }));
+    expect(snap.parentThreadId).toBe(parent);
+    expect(spawnCalls(fake)[0]?.args).toMatchObject({ parentThreadId: parent, lifecycleOwnerThreadId: parent });
+  });
+  it("родитель с другого сервера (на этом хосте его нет) → AdapterRejected local_parent_only, до создания", async () => {
+    const { fake, port } = setup();
+    expect(await port.spawnThread({ ...REQUEST, parentThreadId: "thr_remote_9" })).toEqual({
+      ok: false,
+      error: { code: "AdapterRejected", message: "parentThreadId is not a thread of this server", beforeCreation: true, reason: "local_parent_only" },
+    });
+    expect(spawnCalls(fake)).toEqual([]);
+  });
+  it("то же правило для lifecycleOwnerThreadId", async () => {
+    const { port } = setup();
+    expect(await port.spawnThread({ ...REQUEST, lifecycleOwnerThreadId: "thr_remote_9" })).toMatchObject({
+      ok: false, error: { code: "AdapterRejected", reason: "local_parent_only", beforeCreation: true },
+    });
+  });
+});
+
+describe("spawnThread: отказные пути (проверка (7))", () => {
+  it("потеря ответа после создания → AdapterUnknownOutcome; тред виден в list; повторов нет", async () => {
+    const { fake, port } = setup();
+    fake.faults.nextSpawn("lose-response");
+    const res = await port.spawnThread(REQUEST);
+    expect(res).toEqual({
+      ok: false,
+      error: {
+        code: "AdapterUnknownOutcome",
+        message: "outcome of the host call is unknown: connection lost: ECONNRESET",
+        originalDetail: "connection lost: ECONNRESET",
+      },
+    });
+    expect(spawnCalls(fake)).toHaveLength(1);
+    const listed = value(await port.listThreads({ projectId: "p1" }));
+    expect(listed.map((t) => t.imperium)).toEqual([{ state: "dispatch", value: METADATA }]);
+  });
+  it("зависание после создания + таймаут адаптера → AdapterUnknownOutcome, не AdapterTimeout", async () => {
+    const { fake, port } = setup();
+    fake.faults.nextSpawn("hang-after-create");
+    const res = await port.spawnThread(REQUEST);
+    expect(res).toMatchObject({ ok: false, error: { code: "AdapterUnknownOutcome" } });
+    expect(spawnCalls(fake)).toHaveLength(1);
+    expect(value(await port.listThreads({ projectId: "p1" }))).toHaveLength(1);
+  });
+  it("зависание до создания + таймаут → тоже AdapterUnknownOutcome (адаптер не знает, создан ли тред)", async () => {
+    const { fake, port } = setup();
+    fake.faults.nextSpawn("hang");
+    expect(await port.spawnThread(REQUEST)).toMatchObject({ ok: false, error: { code: "AdapterUnknownOutcome" } });
+    expect(value(await port.listThreads({ projectId: "p1" }))).toEqual([]);
+  });
+  it("таймаут из options.timeoutMs перекрывает умолчание адаптера", async () => {
+    const { fake, port } = setup({}, 60_000);
+    fake.faults.nextSpawn("hang");
+    const started = Date.now();
+    expect(await port.spawnThread(REQUEST, { timeoutMs: 15 })).toMatchObject({ ok: false, error: { code: "AdapterUnknownOutcome" } });
+    expect(Date.now() - started).toBeLessThan(5_000);
+  });
+  it("отмена сигналом во время вызова → AdapterUnknownOutcome", async () => {
+    const { fake, port } = setup({}, 60_000);
+    fake.faults.nextSpawn("hang");
+    const ctl = new AbortController();
+    setTimeout(() => ctl.abort(), 10);
+    expect(await port.spawnThread(REQUEST, { signal: ctl.signal })).toMatchObject({ ok: false, error: { code: "AdapterUnknownOutcome" } });
+  });
+  it("сигнал, отменённый до вызова → хост не вызывается; отказ отличим от неопределённости (AdapterUnavailable)", async () => {
+    const { fake, port } = setup();
+    const ctl = new AbortController();
+    ctl.abort();
+    expect(await port.spawnThread(REQUEST, { signal: ctl.signal })).toMatchObject({ ok: false, error: { code: "AdapterUnavailable", beforeCreation: true } });
+    expect(spawnCalls(fake)).toEqual([]);
+  });
+  it("502 dispatch_hook_failed → AdapterRejected, beforeCreation=true, reason=dispatch_hook_failed, оригинал тела", async () => {
+    const { fake, port } = setup();
+    fake.faults.nextSpawn("hook-failed");
+    expect(await port.spawnThread(REQUEST)).toEqual({
+      ok: false,
+      error: {
+        code: "AdapterRejected",
+        message: "host rejected the request: 502 dispatch_hook_failed",
+        originalDetail: '{"status":502,"code":"dispatch_hook_failed","message":"message.dispatch hook returned an invalid decision"}',
+        beforeCreation: true,
+        reason: "dispatch_hook_failed",
+      },
+    });
+    // «фантомный» тред created+deleted в list не виден
+    expect(value(await port.listThreads({ projectId: "p1" }))).toEqual([]);
+  });
+  it("сбой чтения после успешного spawn — AdapterUnknownOutcome (тред уже создан), а не успех и не отказ", async () => {
+    const { fake, port } = setup({ getPluginMetadata: async () => { throw new Error("socket hang up"); } });
+    const res = await port.spawnThread(REQUEST);
+    expect(res).toMatchObject({ ok: false, error: { code: "AdapterUnknownOutcome", originalDetail: "socket hang up" } });
+    expect(spawnCalls(fake)).toHaveLength(1);
+  });
+});
+
+describe("getThread / listThreads (проверки (4), (7), (8))", () => {
+  it("(7) таймаут getThread → AdapterTimeout", async () => {
+    const { port } = setup({ get: () => never() });
+    expect(await port.getThread({ threadId: "thr_fake_1" })).toEqual({
+      ok: false,
+      error: { code: "AdapterTimeout", message: "host call timed out after 20 ms" },
+    });
+  });
+  it("404 → AdapterRejected thread_not_found", async () => {
+    const { port } = setup();
+    expect(await port.getThread({ threadId: "thr_none" })).toMatchObject({ ok: false, error: { code: "AdapterRejected", reason: "thread_not_found" } });
+  });
+  it("(8) четыре состояния imperium: снимок проходит ThreadSnapshotSchema, повторный разбор равен, ключи — литеральный список", async () => {
+    const { fake, port } = setup();
+    const dispatch = value(await port.spawnThread(REQUEST));
+    const absent = fake.controls.seedForeignThread({ projectId: "p1", originPluginId: null });
+    const mirror = fake.controls.seedForeignThread({ projectId: "p1", originPluginId: "imperium", providerId: "imperium-mirror" });
+    fake.controls.setPluginMetadata(mirror, { imperium: { kind: "mirror" } });
+    const invalid = fake.controls.seedForeignThread({ projectId: "p1", originPluginId: "imperium" });
+    fake.controls.setPluginMetadata(invalid, { imperium: { dispatchId: 7 } });
+    const snaps: ThreadSnapshot[] = [dispatch, value(await port.getThread({ threadId: absent })), value(await port.getThread({ threadId: mirror })), value(await port.getThread({ threadId: invalid }))];
+    expect(snaps.map((s) => s.imperium)).toEqual([
+      { state: "dispatch", value: METADATA },
+      { state: "absent" },
+      { state: "mirror" },
+      { state: "invalid", raw: { dispatchId: 7 } },
+    ]);
+    for (const s of snaps) {
+      expect(ThreadSnapshotSchema.parse(s)).toEqual(s);
+      expect(Object.keys(s).sort()).toEqual([
+        "archivedAt", "deletedAt", "environmentId", "failedTurn", "id", "imperium", "lifecycleOwnerThreadId", "model", "parentThreadId",
+        "projectId", "providerId", "status", "title", "visibility",
+      ]);
+    }
+  });
+  it("(8) неизвестный статус хоста → unknown, без исключения", async () => {
+    const fake = createFakeBb();
+    const id = fake.controls.seedForeignThread({ projectId: "p1", originPluginId: null });
+    const port = createThreadsAdapter({
+      threads: { ...fake.sdk.threads, get: async (a) => ({ ...(await fake.sdk.threads.get(a)), status: "levitating" as never }) },
+    });
+    expect(value(await port.getThread({ threadId: id })).status).toBe("unknown");
+  });
+  it("(8) error + failedTurn → ThreadSnapshot.failedTurn; причина отказа хода — в событиях (detail)", async () => {
+    const fake = createFakeBb({ unlaunchableProviders: ["claude-code"] });
+    const port = createThreadsAdapter({ threads: fake.sdk.threads, defaultTimeoutMs: 50 });
+    const snap = value(await port.spawnThread(REQUEST));
+    expect(snap.status).toBe("starting");
+    fake.controls.settleTurns();
+    const after = value(await port.getThread({ threadId: snap.id }));
+    expect(after.status).toBe("error");
+    expect(after.failedTurn).toEqual({ inputAccepted: false, retryQueued: false, turnRequestId: "req_thr_fake_1" });
+    const page = value(await port.listThreadEvents({ threadId: snap.id }));
+    expect(page.events.at(-1)).toEqual({
+      seq: 3, type: "client/turn/rejected", at: 0, text: null, detail: "command_failed: bb could not find the Claude Code CLI",
+    });
+  });
+  it("(4) includeHidden + originPluginId: все три страницы по 50, всего 120", async () => {
+    const { fake, port } = setup();
+    for (let i = 0; i < 120; i++) {
+      const id = fake.controls.seedForeignThread({ projectId: "p1", originPluginId: "imperium" });
+      if (i % 10 === 0) fake.controls.hideThread(id);
+    }
+    fake.controls.seedForeignThread({ projectId: "p1", originPluginId: "other" });
+    const res = value(await port.listThreads({ projectId: "p1", originPluginId: "imperium", includeHidden: true }));
+    expect(res).toHaveLength(120);
+    expect(new Set(res.map((t) => t.id)).size).toBe(120);
+    expect(fake.calls.filter((c) => c.method === "threads.list").map((c) => withoutSignal(c.args))).toEqual([
+      { projectId: "p1", originPluginId: "imperium", includeHidden: true, limit: 50, offset: 0 },
+      { projectId: "p1", originPluginId: "imperium", includeHidden: true, limit: 50, offset: 50 },
+      { projectId: "p1", originPluginId: "imperium", includeHidden: true, limit: 50, offset: 100 },
+    ]);
+  });
+  it("list по hostId: фильтр передаётся хосту; hostId в снимок не входит", async () => {
+    const { fake, port } = setup();
+    fake.controls.seedForeignThread({ projectId: "p1", originPluginId: null });
+    expect(value(await port.listThreads({ hostId: "host_fake" }))).toHaveLength(1);
+    expect(value(await port.listThreads({ hostId: "host_other" }))).toEqual([]);
+  });
+  it("threadIds больше 200 → AdapterRejected invalid_request (отказ хоста), страницы не листаются", async () => {
+    const { port } = setup();
+    const ids = Array.from({ length: 201 }, (_, i) => `thr_${i}`);
+    expect(await port.listThreads({ threadIds: ids })).toMatchObject({ ok: false, error: { code: "AdapterRejected", reason: "invalid_request" } });
+  });
+});
+
+describe("events, queue, metadata", () => {
+  it("(9) маркер сообщения находится на второй странице событий (nextAfterSeq) и в очереди", async () => {
+    const { fake, port } = setup();
+    const snap = value(await port.spawnThread(REQUEST));
+    for (let i = 0; i < 99; i++) value(await port.sendToThread({ threadId: snap.id, text: `m${i} ⟦imperium:msg:m${i}⟧` }));
+    const first = value(await port.listThreadEvents({ threadId: snap.id }));
+    expect(first.events).toHaveLength(100);
+    expect(first.nextAfterSeq).toBe(100);
+    expect(first.events.some((e) => e.text?.includes("⟦imperium:msg:m98⟧"))).toBe(false);
+    const second = value(await port.listThreadEvents({ threadId: snap.id, afterSeq: 100 }));
+    expect(second.events.map((e) => e.text)).toEqual(["m98 ⟦imperium:msg:m98⟧"]);
+    expect(second.nextAfterSeq).toBeNull();
+    fake.faults.queueSends(true);
+    expect(value(await port.sendToThread({ threadId: snap.id, text: "q ⟦imperium:msg:mq⟧" }))).toEqual({ delivery: "queued", queuedMessageId: "q_fake_1" });
+    expect(value(await port.listQueuedMessages({ threadId: snap.id }))).toEqual([{ id: "q_fake_1", text: "q ⟦imperium:msg:mq⟧", state: "queued" }]);
+  });
+  it("фильтр types и пределы страницы передаются хосту; limit вне 1…100 → отказ invalid_request", async () => {
+    const { fake, port } = setup();
+    const snap = value(await port.spawnThread(REQUEST));
+    const page = value(await port.listThreadEvents({ threadId: snap.id, limit: 1, types: ["client/turn/requested"] }));
+    expect(page.events.map((e) => e.type)).toEqual(["client/turn/requested"]);
+    expect(withoutSignal(fake.calls.filter((c) => c.method === "threads.events.list").at(-1)?.args)).toEqual({
+      threadId: snap.id, limit: 1, types: ["client/turn/requested"],
+    });
+    expect(await port.listThreadEvents({ threadId: snap.id, limit: 101 })).toMatchObject({ ok: false, error: { reason: "invalid_request" } });
+  });
+  it("пустой список types не передаётся (SDK требует непустой кортеж)", async () => {
+    const { fake, port } = setup();
+    const snap = value(await port.spawnThread(REQUEST));
+    value(await port.listThreadEvents({ threadId: snap.id, types: [] }));
+    expect(withoutSignal(fake.calls.filter((c) => c.method === "threads.events.list").at(-1)?.args)).toEqual({ threadId: snap.id, limit: 100 });
+  });
+  it("getThreadMetadata возвращает результат ImperiumMetadataFromHostSchema", async () => {
+    const { fake, port } = setup();
+    const snap = value(await port.spawnThread(REQUEST));
+    expect(value(await port.getThreadMetadata({ threadId: snap.id }))).toEqual({ state: "dispatch", value: METADATA });
+    const foreign = fake.controls.seedForeignThread({ projectId: "p1", originPluginId: null });
+    expect(value(await port.getThreadMetadata({ threadId: foreign }))).toEqual({ state: "absent" });
+  });
+});
+
+describe("sendToThread, stopThread, archiveThread (проверки (5), (6), (9))", () => {
+  it("(6) маркер ⟦imperium:msg:<id>⟧ уходит хосту ровно один раз; delivery=sent с messageSequence", async () => {
+    const { fake, port } = setup();
+    const snap = value(await port.spawnThread(REQUEST));
+    expect(value(await port.sendToThread({ threadId: snap.id, text: "next ⟦imperium:msg:m1⟧" }))).toEqual({ delivery: "sent", messageSequence: 3 });
+    expect(fake.controls.sentMessages(snap.id)).toEqual(["next ⟦imperium:msg:m1⟧"]);
+    const sent = fake.calls.filter((c) => c.method === "threads.send").map((c) => c.args);
+    expect(sent).toEqual([{ threadId: snap.id, input: [{ type: "text", text: "next ⟦imperium:msg:m1⟧", mentions: [] }], mode: "queue-if-active" }]);
+  });
+  it("(6) текст без маркера или с двумя маркерами не отправляется: AdapterRejected invalid_request", async () => {
+    const { fake, port } = setup();
+    const snap = value(await port.spawnThread(REQUEST));
+    for (const text of ["no marker", "a ⟦imperium:msg:m1⟧ b ⟦imperium:msg:m2⟧"]) {
+      expect(await port.sendToThread({ threadId: snap.id, text })).toEqual({
+        ok: false,
+        error: { code: "AdapterRejected", message: "message text must carry exactly one ⟦imperium:msg:<id>⟧ marker", beforeCreation: true, reason: "invalid_request" },
+      });
+    }
+    expect(fake.calls.filter((c) => c.method === "threads.send")).toEqual([]);
+  });
+  it("send: потеря ответа → AdapterUnknownOutcome (адаптер не повторяет)", async () => {
+    const calls: number[] = [];
+    const { port, fake } = setup({ send: async () => { calls.push(1); throw new Error("ECONNRESET"); } });
+    const snap = value(await port.spawnThread(REQUEST));
+    expect(await port.sendToThread({ threadId: snap.id, text: "x ⟦imperium:msg:m1⟧" })).toMatchObject({ ok: false, error: { code: "AdapterUnknownOutcome" } });
+    expect(calls).toHaveLength(1);
+    expect(fake.controls.sentMessages(snap.id)).toEqual([]);
+  });
+  it("send: таймаут → AdapterUnknownOutcome, не AdapterTimeout", async () => {
+    const { port } = setup({ send: () => never() });
+    expect(await port.sendToThread({ threadId: "thr_fake_1", text: "x ⟦imperium:msg:m1⟧" })).toMatchObject({ ok: false, error: { code: "AdapterUnknownOutcome" } });
+  });
+  it("(5) stop на двойнике без подтверждения возвращает stopping, а не подтверждение", async () => {
+    const { fake, port } = setup();
+    const snap = value(await port.spawnThread(REQUEST));
+    expect(value(await port.stopThread({ threadId: snap.id }))).toEqual({ status: "stopping" });
+    expect(value(await port.getThread({ threadId: snap.id })).status).toBe("stopping");
+    fake.controls.confirmStop(snap.id);
+    expect(value(await port.getThread({ threadId: snap.id })).status).toBe("idle");
+  });
+  it("stop: неизвестный статус в ответе хоста → unknown", async () => {
+    const { port } = setup({ stop: async () => ({ ok: true, progress: "in-progress", status: "hovering" as never }) });
+    expect(value(await port.stopThread({ threadId: "thr_fake_1" }))).toEqual({ status: "unknown" });
+  });
+  it("stop и archive: таймаут → AdapterUnknownOutcome", async () => {
+    const { port } = setup({ stop: () => never(), archive: () => never() });
+    expect(await port.stopThread({ threadId: "t" })).toMatchObject({ ok: false, error: { code: "AdapterUnknownOutcome" } });
+    expect(await port.archiveThread({ threadId: "t" })).toMatchObject({ ok: false, error: { code: "AdapterUnknownOutcome" } });
+  });
+  it("archive: {archived:true}, когда хост вернул этот тред среди архивированных", async () => {
+    const { port } = setup();
+    const snap = value(await port.spawnThread(REQUEST));
+    expect(value(await port.archiveThread({ threadId: snap.id }))).toEqual({ archived: true });
+    expect(value(await port.getThread({ threadId: snap.id })).archivedAt).toBe(0);
+  });
+  it("archive: хост ответил без этого треда → {archived:false}", async () => {
+    const { port } = setup({ archive: async () => ({ ok: true, archivedThreadIds: [] }) });
+    expect(value(await port.archiveThread({ threadId: "thr_fake_1" }))).toEqual({ archived: false });
+  });
+});
+
+const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
+
+describe("T107 R1/D-04: после возврата ответа хостовых вызовов нет (ADR-0004 §2а.5а, проверка (11))", () => {
+  it("медленный get предпроверки + короткий таймаут → определённый отказ до создания; после ожидания spawn = 0", async () => {
+    const fake = createFakeBb();
+    const parent = fake.controls.seedForeignThread({ projectId: "p1", originPluginId: null });
+    const slowGet: ThreadsSdk["get"] = async (a) => {
+      await sleep(60);
+      return fake.sdk.threads.get(a);
+    };
+    const port = createThreadsAdapter({ threads: { ...fake.sdk.threads, get: slowGet }, defaultTimeoutMs: 20 });
+    const res = await port.spawnThread({ ...REQUEST, parentThreadId: parent });
+    expect(res).toEqual({ ok: false, error: { code: "AdapterTimeout", message: "host call timed out after 20 ms", beforeCreation: true } });
+    expect(spawnCalls(fake)).toHaveLength(0);
+    await sleep(150);
+    expect(spawnCalls(fake)).toHaveLength(0);
+  });
+  it("отмена во время предпроверки → определённый отказ (AdapterUnavailable, beforeCreation); spawn не вызывается и позже", async () => {
+    const fake = createFakeBb();
+    const parent = fake.controls.seedForeignThread({ projectId: "p1", originPluginId: null });
+    const slowGet: ThreadsSdk["get"] = async (a) => {
+      await sleep(60);
+      return fake.sdk.threads.get(a);
+    };
+    const port = createThreadsAdapter({ threads: { ...fake.sdk.threads, get: slowGet }, defaultTimeoutMs: 60_000 });
+    const ctl = new AbortController();
+    setTimeout(() => ctl.abort(), 10);
+    const res = await port.spawnThread({ ...REQUEST, lifecycleOwnerThreadId: parent }, { signal: ctl.signal });
+    expect(res).toEqual({ ok: false, error: { code: "AdapterUnavailable", message: "host call aborted", beforeCreation: true } });
+    await sleep(150);
+    expect(spawnCalls(fake)).toHaveLength(0);
+  });
+  it("сбой get предпроверки (не 404) → AdapterUnavailable с beforeCreation=true, не UnknownOutcome", async () => {
+    const fake = createFakeBb();
+    const port = createThreadsAdapter({ threads: { ...fake.sdk.threads, get: async () => { throw new Error("socket hang up"); } }, defaultTimeoutMs: 50 });
+    expect(await port.spawnThread({ ...REQUEST, parentThreadId: "thr_x" })).toEqual({
+      ok: false,
+      error: { code: "AdapterUnavailable", message: "host call failed: socket hang up", originalDetail: "socket hang up", beforeCreation: true },
+    });
+    expect(spawnCalls(fake)).toHaveLength(0);
+  });
+  it("тайм-аут spawn после успешной предпроверки по-прежнему AdapterUnknownOutcome", async () => {
+    const { fake, port } = setup({}, MIN_MUTATING_REMAINING_MS + 50);
+    const parent = fake.controls.seedForeignThread({ projectId: "p1", originPluginId: null });
+    fake.faults.nextSpawn("hang");
+    expect(await port.spawnThread({ ...REQUEST, parentThreadId: parent })).toMatchObject({ ok: false, error: { code: "AdapterUnknownOutcome" } });
+    expect(spawnCalls(fake)).toHaveLength(1);
+  });
+});
+
+const notFound = (id: string) => new FakeBbHttpError(404, "not_found", `thread ${id} not found`);
+
+describe("T113 N1/N2: метаданные строки списка (ADR-0004 §2а.5а, условия 3–4)", () => {
+  /** Два треда на двойнике (свой или переданный, уже заселённый); подменяется только чтение метаданных. */
+  function twoThreads(meta: ThreadsSdk["getPluginMetadata"], existing?: FakeBb) {
+    const fake = existing ?? createFakeBb();
+    if (existing === undefined) {
+      fake.controls.seedForeignThread({ projectId: "p1", originPluginId: "imperium" });
+      fake.controls.seedForeignThread({ projectId: "p1", originPluginId: "imperium" });
+    }
+    return { port: createThreadsAdapter({ threads: { ...fake.sdk.threads, getPluginMetadata: meta }, defaultTimeoutMs: 200 }) };
+  }
+  it("404 метаданных + успешный get → строка остаётся, метаданные перечитаны; model=null, failedTurn=null", async () => {
+    let first = true;
+    const fake = createFakeBb();
+    const ida = fake.controls.seedForeignThread({ projectId: "p1", originPluginId: "imperium" });
+    const idb = fake.controls.seedForeignThread({ projectId: "p1", originPluginId: "imperium" });
+    // первый вызов по треду ida — 404, повторный — успех
+    const { port } = twoThreads(async (args) => {
+      if (args.threadId === ida && first) {
+        first = false;
+        throw notFound(ida);
+      }
+      return fake.sdk.threads.getPluginMetadata(args);
+    }, fake);
+    const res = value(await port.listThreads({ projectId: "p1" }));
+    expect(res.map((t) => [t.id, t.imperium, t.model, t.failedTurn])).toEqual([
+      [ida, { state: "absent" }, null, null],
+      [idb, { state: "absent" }, null, null],
+    ]);
+  });
+  it("404 метаданных у обоих (метаданные и get) → строка исключена, остальные возвращаются", async () => {
+    const fake = createFakeBb();
+    const a = fake.controls.seedForeignThread({ projectId: "p1", originPluginId: "imperium" });
+    const b = fake.controls.seedForeignThread({ projectId: "p1", originPluginId: "imperium" });
+    const port = createThreadsAdapter({
+      threads: {
+        ...fake.sdk.threads,
+        getPluginMetadata: async (args) => {
+          if (args.threadId === a) throw notFound(a);
+          return fake.sdk.threads.getPluginMetadata(args);
+        },
+        get: async (args) => {
+          if (args.threadId === a) throw notFound(a);
+          return fake.sdk.threads.get(args);
+        },
+      },
+      defaultTimeoutMs: 200,
+    });
+    expect(value(await port.listThreads({ projectId: "p1" })).map((t) => [t.id, t.imperium])).toEqual([[b, { state: "absent" }]]);
+  });
+  it("устойчивый 404 метаданных при живом треде → отказ всего списка (AdapterUnavailable), строка не пропадает молча", async () => {
+    const { port } = twoThreads(async (args) => { throw notFound(args.threadId); });
+    expect(await port.listThreads({ projectId: "p1" })).toMatchObject({ ok: false, error: { code: "AdapterUnavailable" } });
+  });
+  it("404 «маршрута» (route_not_found) на метаданных → AdapterUnsupported, не пустой успешный список", async () => {
+    const { port } = twoThreads(async () => { throw new FakeBbHttpError(404, "route_not_found", "no such route"); });
+    expect(await port.listThreads({ projectId: "p1" })).toEqual({
+      ok: false,
+      error: {
+        code: "AdapterUnsupported",
+        message: "host does not support the call: 404 route_not_found",
+        originalDetail: '{"status":404,"code":"route_not_found","message":"no such route"}',
+      },
+    });
+  });
+  it("(N2) сбой метаданных не 404 → отказ всего listThreads, литеральный код; invalid не создаётся", async () => {
+    const { port } = twoThreads(async () => { throw new Error("socket hang up"); });
+    expect(await port.listThreads({ projectId: "p1" })).toEqual({
+      ok: false,
+      error: { code: "AdapterUnavailable", message: "host call failed: socket hang up", originalDetail: "socket hang up" },
+    });
+  });
+  it("сбой подтверждающего get (не 404) → отказ всего списка с классифицированным кодом", async () => {
+    const fake = createFakeBb();
+    const a = fake.controls.seedForeignThread({ projectId: "p1", originPluginId: "imperium" });
+    const port = createThreadsAdapter({
+      threads: {
+        ...fake.sdk.threads,
+        getPluginMetadata: async () => { throw notFound(a); },
+        get: async () => { throw new Error("socket hang up"); },
+      },
+      defaultTimeoutMs: 200,
+    });
+    expect(await port.listThreads({ projectId: "p1" })).toMatchObject({ ok: false, error: { code: "AdapterUnavailable", originalDetail: "socket hang up" } });
+  });
+});
+
+describe("T113 N3: после результата хост не вызывается (условие 1)", () => {
+  function counters(fake: FakeBb, slowMs: number) {
+    const n = { list: 0, get: 0, meta: 0, model: 0, spawn: 0 };
+    const threads: ThreadsSdk = {
+      ...fake.sdk.threads,
+      list: async (a) => { n.list++; await sleep(slowMs); return fake.sdk.threads.list(a); },
+      get: async (a) => { n.get++; await sleep(slowMs); return fake.sdk.threads.get(a); },
+      getPluginMetadata: async (a) => { n.meta++; return fake.sdk.threads.getPluginMetadata(a); },
+      defaultExecutionOptions: async (a) => { n.model++; return fake.sdk.threads.defaultExecutionOptions(a); },
+      spawn: async (a) => { n.spawn++; await sleep(slowMs); return fake.sdk.threads.spawn(a); },
+    };
+    return { n, threads };
+  }
+  const total = (n: Record<string, number>) => Object.values(n).reduce((x, y) => x + y, 0);
+
+  it("listThreads: таймаут → страницы и метаданные дальше не читаются (хост игнорирует сигнал)", async () => {
+    const fake = createFakeBb();
+    for (let i = 0; i < 120; i++) fake.controls.seedForeignThread({ projectId: "p1", originPluginId: "imperium" });
+    const { n, threads } = counters(fake, 30);
+    const port = createThreadsAdapter({ threads, defaultTimeoutMs: 40 });
+    expect(await port.listThreads({ projectId: "p1" })).toMatchObject({ ok: false, error: { code: "AdapterTimeout" } });
+    const atReturn = { ...n };
+    await sleep(300);
+    expect(n).toEqual(atReturn);
+    expect(n.meta).toBe(0);
+  });
+  it("getThread: таймаут → метаданные и модель после позднего ответа не читаются", async () => {
+    const fake = createFakeBb();
+    const id = fake.controls.seedForeignThread({ projectId: "p1", originPluginId: "imperium" });
+    const { n, threads } = counters(fake, 60);
+    const port = createThreadsAdapter({ threads, defaultTimeoutMs: 20 });
+    expect(await port.getThread({ threadId: id })).toMatchObject({ ok: false, error: { code: "AdapterTimeout" } });
+    await sleep(200);
+    expect(total(n)).toBe(1);
+    expect(n.get).toBe(1);
+  });
+  it("spawnThread: поздний ответ spawn после UnknownOutcome не порождает getPluginMetadata/defaultExecutionOptions", async () => {
+    const fake = createFakeBb();
+    const { n, threads } = counters(fake, 60);
+    const port = createThreadsAdapter({ threads, defaultTimeoutMs: 20 });
+    expect(await port.spawnThread(REQUEST)).toMatchObject({ ok: false, error: { code: "AdapterUnknownOutcome" } });
+    await sleep(200);
+    expect(n).toEqual({ list: 0, get: 0, meta: 0, model: 0, spawn: 1 });
+  });
+  it("отмена сигналом во время listThreads прекращает чтения", async () => {
+    const fake = createFakeBb();
+    for (let i = 0; i < 120; i++) fake.controls.seedForeignThread({ projectId: "p1", originPluginId: "imperium" });
+    const { n, threads } = counters(fake, 30);
+    const port = createThreadsAdapter({ threads, defaultTimeoutMs: 60_000 });
+    const ctl = new AbortController();
+    setTimeout(() => ctl.abort(), 40);
+    expect(await port.listThreads({ projectId: "p1" }, { signal: ctl.signal })).toMatchObject({ ok: false, error: { code: "AdapterUnavailable" } });
+    const atReturn = { ...n };
+    await sleep(300);
+    expect(n).toEqual(atReturn);
+  });
+});
+
+describe("T113 N4, M10: бюджет времени предпроверки и spawn (условие 2)", () => {
+  it("литерал MIN_MUTATING_REMAINING_MS = 1000", () => {
+    expect(MIN_MUTATING_REMAINING_MS).toBe(1000);
+  });
+  function withSlowGet(fake: FakeBb, ms: number) {
+    return createThreadsAdapter({
+      threads: { ...fake.sdk.threads, get: async (a) => { await sleep(ms); return fake.sdk.threads.get(a); } },
+    });
+  }
+  it("остаток после предпроверки меньше минимума → AdapterTimeout, beforeCreation=true, spawn не вызывается", async () => {
+    vi.useFakeTimers();
+    try {
+      const fake = createFakeBb();
+      const parent = fake.controls.seedForeignThread({ projectId: "p1", originPluginId: null });
+      const port = withSlowGet(fake, 600);
+      const p = port.spawnThread({ ...REQUEST, parentThreadId: parent }, { timeoutMs: 1500 });
+      await vi.advanceTimersByTimeAsync(600);
+      expect(await p).toMatchObject({ ok: false, error: { code: "AdapterTimeout", beforeCreation: true } });
+      await vi.advanceTimersByTimeAsync(5_000);
+      expect(spawnCalls(fake)).toHaveLength(0);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+  it("остаток не меньше минимума → spawn выполняется", async () => {
+    vi.useFakeTimers();
+    try {
+      const fake = createFakeBb();
+      const parent = fake.controls.seedForeignThread({ projectId: "p1", originPluginId: null });
+      const port = withSlowGet(fake, 500);
+      const p = port.spawnThread({ ...REQUEST, parentThreadId: parent }, { timeoutMs: 1500 });
+      await vi.advanceTimersByTimeAsync(500);
+      expect((await p).ok).toBe(true);
+      expect(spawnCalls(fake)).toHaveLength(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+  it("M10: бюджет общий — spawn получает остаток (1300 мс), а не полный таймаут", async () => {
+    vi.useFakeTimers();
+    try {
+      const fake = createFakeBb();
+      const parent = fake.controls.seedForeignThread({ projectId: "p1", originPluginId: null });
+      const port = withSlowGet(fake, 200);
+      fake.faults.nextSpawn("hang");
+      let settled = false;
+      const p = port.spawnThread({ ...REQUEST, parentThreadId: parent }, { timeoutMs: 1500 }).then((r) => { settled = true; return r; });
+      await vi.advanceTimersByTimeAsync(200 + 1299);
+      expect(settled).toBe(false);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(await p).toMatchObject({ ok: false, error: { code: "AdapterUnknownOutcome" } });
+      expect(spawnCalls(fake)).toHaveLength(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+  it("без предпроверок весь таймаут принадлежит spawn (минимум не применяется)", async () => {
+    const { fake, port } = setup({}, 20);
+    expect((await port.spawnThread(REQUEST)).ok).toBe(true);
+    expect(spawnCalls(fake)).toHaveLength(1);
+  });
+});
+
+describe("T113 N5: по одному тесту на код отказа (ADR-0004 §2а.3)", () => {
+  it("AdapterUnsupported: вариант окружения provider и 501 хоста", async () => {
+    const { fake, port } = setup();
+    const env = { type: "provider", providerId: "x" } as unknown as SpawnThreadRequest["environment"];
+    expect(await port.spawnThread({ ...REQUEST, environment: env })).toEqual({
+      ok: false,
+      error: { code: "AdapterUnsupported", message: "environment variant is not supported: provider", beforeCreation: true },
+    });
+    expect(spawnCalls(fake)).toEqual([]);
+    const notImplemented = setup({ get: async () => { throw new FakeBbHttpError(501, "not_implemented", "no such method"); } });
+    expect(await notImplemented.port.getThread({ threadId: "t" })).toEqual({
+      ok: false,
+      error: {
+        code: "AdapterUnsupported",
+        message: "host does not support the call: 501",
+        originalDetail: '{"status":501,"code":"not_implemented","message":"no such method"}',
+      },
+    });
+  });
+  it("AdapterTimeout: таймаут чтения", async () => {
+    const { port } = setup({ get: () => never() });
+    expect(await port.getThread({ threadId: "t" })).toMatchObject({ ok: false, error: { code: "AdapterTimeout" } });
+  });
+  it("AdapterRejected: четыре причины", async () => {
+    const { fake, port } = setup();
+    fake.faults.nextSpawn("hook-failed");
+    expect(await port.spawnThread(REQUEST)).toMatchObject({ ok: false, error: { code: "AdapterRejected", reason: "dispatch_hook_failed" } });
+    expect(await port.spawnThread({ ...REQUEST, parentThreadId: "thr_remote" })).toMatchObject({ ok: false, error: { code: "AdapterRejected", reason: "local_parent_only" } });
+    expect(await port.getThread({ threadId: "thr_none" })).toMatchObject({ ok: false, error: { code: "AdapterRejected", reason: "thread_not_found" } });
+    const bad = setup({ spawn: async () => { throw new FakeBbHttpError(400, "invalid_request", "x"); } });
+    expect(await bad.port.spawnThread(REQUEST)).toMatchObject({ ok: false, error: { code: "AdapterRejected", reason: "invalid_request" } });
+  });
+  it("AdapterUnavailable: отмена до вызова и сбой связи при чтении", async () => {
+    const { port } = setup({ get: async () => { throw new Error("socket hang up"); } });
+    expect(await port.getThread({ threadId: "t" })).toMatchObject({ ok: false, error: { code: "AdapterUnavailable" } });
+    const ctl = new AbortController();
+    ctl.abort();
+    expect(await port.getThread({ threadId: "t" }, { signal: ctl.signal })).toMatchObject({ ok: false, error: { code: "AdapterUnavailable" } });
+  });
+  it("AdapterUnknownOutcome: потеря ответа после вызова изменяющего метода", async () => {
+    const { fake, port } = setup();
+    fake.faults.nextSpawn("lose-response");
+    expect(await port.spawnThread(REQUEST)).toMatchObject({ ok: false, error: { code: "AdapterUnknownOutcome" } });
+  });
+});
+
+describe("T107 D-03, D-01: заголовок и маркер", () => {
+  it("заголовок, уже начинающийся с «[Империум] », префикс не дублирует", async () => {
+    const { fake, port } = setup();
+    value(await port.spawnThread({ ...REQUEST, title: "[Империум] already" }));
+    expect((spawnCalls(fake)[0]?.args as { title: string }).title).toBe("[Империум] already");
+  });
+  it("маркер с пустым id не считается маркером: отказ, хост не вызывается", async () => {
+    const { fake, port } = setup();
+    const snap = value(await port.spawnThread(REQUEST));
+    expect(await port.sendToThread({ threadId: snap.id, text: "x ⟦imperium:msg:⟧" })).toMatchObject({
+      ok: false, error: { code: "AdapterRejected", reason: "invalid_request", beforeCreation: true },
+    });
+    expect(fake.calls.filter((c) => c.method === "threads.send")).toEqual([]);
+  });
+});
+
+describe("T121 S1: начатые чтения прерываются при возврате результата (ADR-0004 §2а.5а условие 1)", () => {
+  it("getThread: отказ чтения метаданных → сигнал висящего defaultExecutionOptions отменён", async () => {
+    const fake = createFakeBb();
+    const id = fake.controls.seedForeignThread({ projectId: "p1", originPluginId: "imperium" });
+    let seen: AbortSignal | undefined;
+    const port = createThreadsAdapter({
+      threads: {
+        ...fake.sdk.threads,
+        getPluginMetadata: async () => { throw new Error("socket hang up"); },
+        defaultExecutionOptions: (a) => {
+          seen = a.signal;
+          return never();
+        },
+      },
+      defaultTimeoutMs: 60_000,
+    });
+    expect(await port.getThread({ threadId: id })).toMatchObject({ ok: false, error: { code: "AdapterUnavailable", originalDetail: "socket hang up" } });
+    expect(seen).toBeDefined();
+    expect(seen?.aborted).toBe(true);
+  });
+  it("getThreadMetadata: отказ get → сигнал висящего getPluginMetadata отменён", async () => {
+    const fake = createFakeBb();
+    const id = fake.controls.seedForeignThread({ projectId: "p1", originPluginId: "imperium" });
+    let seen: AbortSignal | undefined;
+    const port = createThreadsAdapter({
+      threads: {
+        ...fake.sdk.threads,
+        get: async () => { throw new Error("socket hang up"); },
+        getPluginMetadata: (a) => {
+          seen = a.signal;
+          return never();
+        },
+      },
+      defaultTimeoutMs: 60_000,
+    });
+    expect(await port.getThreadMetadata({ threadId: id })).toMatchObject({ ok: false, error: { code: "AdapterUnavailable", originalDetail: "socket hang up" } });
+    expect(seen).toBeDefined();
+    expect(seen?.aborted).toBe(true);
+  });
+});
+
+describe("T121 D-1: подтверждающий get не стартует после возврата результата", () => {
+  it("listThreads: поздний 404 метаданных после таймаута не порождает подтверждающий get", async () => {
+    const fake = createFakeBb();
+    const id = fake.controls.seedForeignThread({ projectId: "p1", originPluginId: "imperium" });
+    let getCalls = 0;
+    const port = createThreadsAdapter({
+      threads: {
+        ...fake.sdk.threads,
+        getPluginMetadata: async () => { await sleep(60); throw notFound(id); },
+        get: async (a) => { getCalls++; return fake.sdk.threads.get(a); },
+      },
+      defaultTimeoutMs: 20,
+    });
+    expect(await port.listThreads({ projectId: "p1" })).toMatchObject({ ok: false, error: { code: "AdapterTimeout" } });
+    await sleep(200);
+    expect(getCalls).toBe(0);
+  });
+  it("listThreads: отмена сигналом до позднего 404 метаданных — подтверждающего get нет", async () => {
+    const fake = createFakeBb();
+    const id = fake.controls.seedForeignThread({ projectId: "p1", originPluginId: "imperium" });
+    let getCalls = 0;
+    const port = createThreadsAdapter({
+      threads: {
+        ...fake.sdk.threads,
+        getPluginMetadata: async () => { await sleep(60); throw notFound(id); },
+        get: async (a) => { getCalls++; return fake.sdk.threads.get(a); },
+      },
+      defaultTimeoutMs: 60_000,
+    });
+    const ctl = new AbortController();
+    setTimeout(() => ctl.abort(), 10);
+    expect(await port.listThreads({ projectId: "p1" }, { signal: ctl.signal })).toMatchObject({ ok: false, error: { code: "AdapterUnavailable" } });
+    await sleep(200);
+    expect(getCalls).toBe(0);
+  });
+});
+
+describe("T121 D-3: повторное чтение метаданных успешно — строка остаётся независимо от deletedAt", () => {
+  it("404 один раз, повтор успешен, get с deletedAt≠null → строка остаётся, deletedAt как есть", async () => {
+    const fake = createFakeBb();
+    const id = fake.controls.seedForeignThread({ projectId: "p1", originPluginId: "imperium" });
+    let first = true;
+    const port = createThreadsAdapter({
+      threads: {
+        ...fake.sdk.threads,
+        getPluginMetadata: async (a) => {
+          if (first) {
+            first = false;
+            throw notFound(id);
+          }
+          return fake.sdk.threads.getPluginMetadata(a);
+        },
+        // удаление помечено и в строке списка, и в ответе `get`: значение в обоих одно, источник снимка тестом не фиксируется
+        list: async (a) => (await fake.sdk.threads.list(a)).map((r) => ({ ...r, deletedAt: 1764547200000 })),
+        get: async (a) => ({ ...(await fake.sdk.threads.get(a)), deletedAt: 1764547200000 }),
+      },
+      defaultTimeoutMs: 200,
+    });
+    const res = value(await port.listThreads({ projectId: "p1" }));
+    expect(res.map((t) => [t.id, t.deletedAt, t.imperium, t.model, t.failedTurn])).toEqual([
+      [id, 1764547200000, { state: "absent" }, null, null],
+    ]);
+  });
+});
+
+describe("P3C-02d (2): источник deletedAt снимка списка — строка списка", () => {
+  it("строка списка deletedAt=null, get deletedAt≠null, перечитывание метаданных успешно → снимок deletedAt=null", async () => {
+    const fake = createFakeBb();
+    const id = fake.controls.seedForeignThread({ projectId: "p1", originPluginId: "imperium" });
+    let first = true;
+    const port = createThreadsAdapter({
+      threads: {
+        ...fake.sdk.threads,
+        getPluginMetadata: async (a) => {
+          if (first) {
+            first = false;
+            throw notFound(id);
+          }
+          return fake.sdk.threads.getPluginMetadata(a);
+        },
+        get: async (a) => ({ ...(await fake.sdk.threads.get(a)), deletedAt: 1764547200000 }),
+      },
+      defaultTimeoutMs: 200,
+    });
+    const res = value(await port.listThreads({ projectId: "p1" }));
+    expect(res.map((t) => [t.id, t.deletedAt])).toEqual([[id, null]]);
+  });
+});
+
+describe("T121 M3: route_not_found изменяющего вызова — определённый отказ до действия", () => {
+  const routeMissing = () => new FakeBbHttpError(404, "route_not_found", "no such route");
+  const expected = {
+    ok: false,
+    error: {
+      code: "AdapterUnsupported",
+      message: "host does not support the call: 404 route_not_found",
+      originalDetail: '{"status":404,"code":"route_not_found","message":"no such route"}',
+      beforeCreation: true,
+    },
+  };
+  it("spawn", async () => {
+    const { port } = setup({ spawn: async () => { throw routeMissing(); } });
+    expect(await port.spawnThread(REQUEST)).toEqual(expected);
+  });
+  it("send", async () => {
+    let sendCalls = 0;
+    const { port } = setup({ send: async () => { sendCalls++; throw routeMissing(); } });
+    const snap = value(await port.spawnThread(REQUEST));
+    expect(await port.sendToThread({ threadId: snap.id, text: "x ⟦imperium:msg:m1⟧" })).toEqual(expected);
+    expect(sendCalls).toBe(1); // адаптер ничего не повторяет
+  });
+  it("stop и archive", async () => {
+    const { port } = setup({ stop: async () => { throw routeMissing(); }, archive: async () => { throw routeMissing(); } });
+    expect(await port.stopThread({ threadId: "t" })).toEqual(expected);
+    expect(await port.archiveThread({ threadId: "t" })).toEqual(expected);
+  });
+  it("501 изменяющего вызова → AdapterUnsupported, beforeCreation=true (R157-01)", async () => {
+    const notImplemented = () => new FakeBbHttpError(501, "not_implemented", "no such method");
+    const detail = '{"status":501,"code":"not_implemented","message":"no such method"}';
+    const unsupported = { ok: false, error: { code: "AdapterUnsupported", message: "host does not support the call: 501", originalDetail: detail, beforeCreation: true } };
+    const { port } = setup({ spawn: async () => { throw notImplemented(); }, send: async () => { throw notImplemented(); }, stop: async () => { throw notImplemented(); }, archive: async () => { throw notImplemented(); } });
+    expect(await port.spawnThread(REQUEST)).toEqual(unsupported);
+    expect(await port.sendToThread({ threadId: "t", text: "x ⟦imperium:msg:m1⟧" })).toEqual(unsupported);
+    expect(await port.stopThread({ threadId: "t" })).toEqual(unsupported);
+    expect(await port.archiveThread({ threadId: "t" })).toEqual(unsupported);
+  });
+  it("чтение: beforeCreation не ставится (литерал прежнего теста)", async () => {
+    const { port } = setup({ get: async () => { throw routeMissing(); } });
+    expect(await port.getThread({ threadId: "t" })).toEqual({
+      ok: false,
+      error: { code: "AdapterUnsupported", message: "host does not support the call: 404 route_not_found", originalDetail: expected.error.originalDetail },
+    });
+  });
+});
+
+describe("T105 R4: источник модели снимка различим (defaultExecutionOptions, не запрос)", () => {
+  it("модель снимка — из defaultExecutionOptions хоста, а не из запроса spawn", async () => {
+    const fake = createFakeBb();
+    const port = createThreadsAdapter({
+      threads: { ...fake.sdk.threads, defaultExecutionOptions: async () => ({ model: "model-from-host", permissionMode: "auto", reasoningLevel: "high", serviceTier: "default", source: "client/turn/requested" }) },
+      defaultTimeoutMs: 200,
+    });
+    const snap = value(await port.spawnThread(REQUEST));
+    expect(snap.model).toBe("model-from-host");
+    expect(spawnCalls(fake)[0]?.args).toMatchObject({ model: "claude-sonnet-5-5" });
+  });
+  it("defaultExecutionOptions не прочитан → model=null, снимок не ломается", async () => {
+    const fake = createFakeBb();
+    const id = fake.controls.seedForeignThread({ projectId: "p1", originPluginId: "imperium" });
+    const port = createThreadsAdapter({
+      threads: { ...fake.sdk.threads, defaultExecutionOptions: async () => { throw new Error("boom"); } },
+      defaultTimeoutMs: 200,
+    });
+    expect(value(await port.getThread({ threadId: id })).model).toBeNull();
+  });
+});
