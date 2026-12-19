@@ -90,3 +90,43 @@ test("agents get three read-only tools and nothing that cleans, kills or frees",
   const { harness } = await load({ cleanupSources: [imageSource().source] });
   assert.deepEqual(harness.registrations.agentTools.map((tool) => tool.name).sort(), ["hotspot_history", "pepel_limit_status", "pepel_usage"]);
 });
+
+test("a subthread that starts a turn after the plan was shown is stale and is not archived", async () => {
+  const archived = [];
+  const { harness } = await load({ run: async () => ({ code: 1, stdout: "", stderr: "" }) });
+  const thread = (id, change) => ({
+    id, title: id, status: "idle", parentThreadId: null, updatedAt: 0, pinnedAt: null, queuedWork: "none",
+    hasPendingInteraction: false, lastReadAt: null, latestAttentionAt: 0,
+    activity: { activeBackgroundAgentCount: 0, activeBackgroundCommandCount: 0, activePlanModeCount: 0, activeWorkflowCount: 0 },
+    ...change,
+  });
+  let sub = thread("thr_s", { parentThreadId: "thr_m" });
+  harness.sdk.stub("threads.list", async () => [thread("thr_m", { updatedAt: Date.now() }), sub]);
+  harness.sdk.stub("threads.archive", async ({ threadId }) => (archived.push(threadId), { ok: true, archivedThreadIds: [threadId] }));
+  const plan = await harness.callRpc("cleanupPlan", null);
+  assert.deepEqual(plan.reports.find((report) => report.kind === "finished-subthreads").rows.map((row) => row.id), ["finished:thr_s"]);
+  sub = { ...sub, status: "active", updatedAt: Date.now() };
+  const outcome = await harness.callRpc("cleanupApply", { planId: plan.planId, rowIds: ["finished:thr_s"] });
+  assert.deepEqual(outcome, { expired: false, results: [], stale: ["finished:thr_s"] });
+  assert.deepEqual(archived, []);
+});
+
+test("an untouched finished subthread is archived once after confirmation, and the CLI only lists it", async () => {
+  const archived = [];
+  const { harness } = await load({ run: async () => ({ code: 1, stdout: "", stderr: "" }) });
+  const thread = (id, change) => ({
+    id, title: id, status: "idle", parentThreadId: null, updatedAt: 0, pinnedAt: null, queuedWork: "none",
+    hasPendingInteraction: false, lastReadAt: null, latestAttentionAt: 0,
+    activity: { activeBackgroundAgentCount: 0, activeBackgroundCommandCount: 0, activePlanModeCount: 0, activeWorkflowCount: 0 },
+    ...change,
+  });
+  harness.sdk.stub("threads.list", async () => [thread("thr_m", { title: "Main", updatedAt: Date.now() }), thread("thr_s", { title: "S", parentThreadId: "thr_m" })]);
+  harness.sdk.stub("threads.archive", async ({ threadId }) => (archived.push(threadId), { ok: true, archivedThreadIds: [threadId] }));
+  const cli = await harness.runCli(["cleanup"]);
+  assert.match(cli.stdout, /Finished subthreads\n {2}S {2}under Main · idle \d+ min/);
+  assert.deepEqual(archived, []);
+  const plan = await harness.callRpc("cleanupPlan", null);
+  const outcome = await harness.callRpc("cleanupApply", { planId: plan.planId, rowIds: ["finished:thr_s"] });
+  assert.deepEqual(outcome, { expired: false, results: [{ id: "finished:thr_s", ok: true, detail: "archived" }], stale: [] });
+  assert.deepEqual(archived, ["thr_s"]);
+});

@@ -6,7 +6,7 @@
  * ticked row applies only if it is still there and unchanged.
  */
 
-export const CLEANUP_KINDS = ["docker-cache", "docker-images", "terminals", "processes", "runtimes", "storage"] as const;
+export const CLEANUP_KINDS = ["docker-cache", "docker-images", "terminals", "processes", "runtimes", "storage", "finished-subthreads"] as const;
 export type CleanupKind = (typeof CLEANUP_KINDS)[number];
 
 export interface CleanupRow {

@@ -91,7 +91,11 @@ re-enables the controls and says so.
 
 The page's Cleanup section lists Docker's build cache, Docker images no
 container uses, the terminals, work processes and agent runtimes of idle
-threads, and storage BB's own scan found removable. Nothing is removed
+threads, storage BB's own scan found removable, and finished subthreads
+(no turn, no queue, no open question, no child, not pinned, idle for
+`finishedSubthreadMinutes`; failed or unread ones are marked). A ticked
+finished subthread is archived, which `bb thread unarchive` undoes; its
+worktree is left alone. Nothing is removed
 without the list on screen: tick rows, confirm, and the server removes a
 ticked row only if it is still the one listed (`src/core/cleanup-plan.ts`).
 Docker images are never forced and volumes are never listed. Agent runtimes

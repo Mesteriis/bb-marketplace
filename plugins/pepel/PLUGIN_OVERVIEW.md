@@ -38,8 +38,8 @@ up you see whose dev server, build or test run is responsible.
   instructions: the limit, its tools, archiving finished subthreads. Setting
   `agentInstructions` turns it off.
 - **Cleanup by list.** The page lists Docker's build cache and unused images,
-  idle threads' terminals, processes and agent runtimes, and removable BB
-  storage. You tick rows and confirm; Docker volumes are never touched.
+  idle threads' terminals, processes and runtimes, BB storage, and finished
+  subthreads. You tick rows and confirm; volumes are never touched.
 - **A usage summary.** CPU, memory, handler time, tokens and context of BB's
   processes, plugins and active threads; stack samples and export.
 

@@ -8,6 +8,7 @@ export const KIND_TITLES: Record<CleanupKind, string> = {
   processes: "Work processes of idle threads",
   runtimes: "Agent runtimes of idle threads",
   storage: "BB storage",
+  "finished-subthreads": "Finished subthreads",
 };
 
 export function describeCleanup(reports: readonly KindReport[]): string[] {

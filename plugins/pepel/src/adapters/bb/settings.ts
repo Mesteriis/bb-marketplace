@@ -65,6 +65,12 @@ export function defineSettings(bb: BbPluginApi) {
       experimental_schema: z.number().int().min(5).max(1440),
       default: 60,
     },
+    finishedSubthreadMinutes: {
+      type: "number",
+      label: "Minutes a subthread must be idle before cleanup lists it as finished",
+      experimental_schema: z.number().int().min(5).max(10080),
+      default: 30,
+    },
     dockerUnusedDays: {
       type: "number",
       label: "Cleanup keeps Docker build cache used within this many days (0 removes all unused)",

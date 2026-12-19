@@ -4,6 +4,7 @@ import { createDockerSources } from "../src/adapters/bb/cleanup/docker.ts";
 import { createStorageSource, createTerminalsSource } from "../src/adapters/bb/cleanup/bb-resources.ts";
 import { createProcessesSource, createRuntimesSource } from "../src/adapters/bb/cleanup/threads.ts";
 import { createMemoryFree } from "../src/adapters/bb/cleanup/memory.ts";
+import { createFinishedSubthreadsSource } from "../src/adapters/bb/cleanup/finished-subthreads.ts";
 
 const ok = (stdout = "") => ({ code: 0, stdout, stderr: "" });
 const fail = (stderr = "boom", code = 1) => ({ code, stdout: "", stderr });
@@ -348,4 +349,81 @@ test("a long PEPEL preview is cut with a visible mark, never silently", async ()
   assert.equal(text.endsWith("\n… PEPEL listed more than fits here; run `pepel free` in a terminal to see all of it."), true);
   const short = await createMemoryFree(scripted({ free: ok("one step\n") }).run, "pepel").preview();
   assert.equal(short.text, "one step");
+});
+
+// ---- finished subthreads ----------------------------------------------------
+
+const MIN = 60_000;
+const summary = (id, change = {}) => ({
+  id, title: id, status: "idle", parentThreadId: null, updatedAt: 0, pinnedAt: null, queuedWork: "none",
+  hasPendingInteraction: false, lastReadAt: null, latestAttentionAt: 0,
+  activity: { activeBackgroundAgentCount: 0, activeBackgroundCommandCount: 0, activePlanModeCount: 0, activeWorkflowCount: 0 },
+  ...change,
+});
+const finishedSource = (threads, { archive = async () => ({ ok: true }), list } = {}) => {
+  const archived = [];
+  return {
+    archived,
+    source: createFinishedSubthreadsSource({
+      list: list ?? (async () => threads),
+      archive: async (threadId) => (archived.push(threadId), archive(threadId)),
+      now: () => 45 * MIN,
+      minutes: async () => 30,
+    }),
+  };
+};
+const MAIN = summary("thr_m", { title: "Main", updatedAt: 45 * MIN });
+const WORKING = summary("thr_w", { title: "W", parentThreadId: "thr_m", status: "active", updatedAt: 45 * MIN });
+const DONE = summary("thr_s", { title: "S", parentThreadId: "thr_m" });
+
+test("finished subthreads: only the idle subthread is listed, unticked, under its parent", async () => {
+  const { source } = finishedSource([MAIN, WORKING, DONE]);
+  assert.deepEqual(await source.collect(), {
+    kind: "finished-subthreads",
+    unavailable: null,
+    rows: [{
+      id: "finished:thr_s", kind: "finished-subthreads", title: "S", detail: "under Main · idle 45 min",
+      bytes: null, preselected: false, skipped: null, fingerprint: "idle:0",
+    }],
+  });
+});
+
+test("finished subthreads: a subthread with an open child, background work or a queue is not listed; the longest idle comes first", async () => {
+  const older = summary("thr_old", { title: "Old", parentThreadId: "thr_m", updatedAt: -10 * MIN });
+  const parent = summary("thr_p", { title: "P", parentThreadId: "thr_m" });
+  const child = summary("thr_c", { title: "C", parentThreadId: "thr_p", status: "active", updatedAt: 45 * MIN });
+  const busy = summary("thr_b", { parentThreadId: "thr_m", activity: { activeBackgroundAgentCount: 0, activeBackgroundCommandCount: 1, activePlanModeCount: 0, activeWorkflowCount: 0 } });
+  const queued = summary("thr_q", { parentThreadId: "thr_m", queuedWork: "failed" });
+  const { source } = finishedSource([MAIN, DONE, older, parent, child, busy, queued]);
+  assert.deepEqual((await source.collect()).rows.map((row) => row.id), ["finished:thr_old", "finished:thr_s"]);
+});
+
+test("finished subthreads: at most one hundred rows", async () => {
+  const many = Array.from({ length: 130 }, (_, index) => summary(`thr_x${index}`, { parentThreadId: "thr_m" }));
+  const { source } = finishedSource([MAIN, ...many]);
+  assert.equal((await source.collect()).rows.length, 100);
+});
+
+test("finished subthreads: a failed or unread one carries its marks", async () => {
+  const failed = summary("thr_f", { title: "F", parentThreadId: "thr_m", status: "error", lastReadAt: 5, latestAttentionAt: 9 });
+  const { source } = finishedSource([MAIN, failed]);
+  assert.equal((await source.collect()).rows[0].detail, "under Main · idle 45 min · failed · unread");
+});
+
+test("finished subthreads: applying archives that one thread once", async () => {
+  const { source, archived } = finishedSource([MAIN, DONE]);
+  const [row] = (await source.collect()).rows;
+  assert.deepEqual(await source.apply(row), { ok: true, detail: "archived" });
+  assert.deepEqual(archived, ["thr_s"]);
+});
+
+test("finished subthreads: a failing archive is the row's failure, not an exception", async () => {
+  const { source } = finishedSource([MAIN, DONE], { archive: async () => { throw new Error("HTTP 503"); } });
+  const [row] = (await source.collect()).rows;
+  assert.deepEqual(await source.apply(row), { ok: false, detail: "HTTP 503" });
+});
+
+test("finished subthreads: a list that cannot be read is unavailable, not a throw", async () => {
+  const { source } = finishedSource([], { list: async () => { throw new Error("HTTP 503"); } });
+  assert.deepEqual(await source.collect(), { kind: "finished-subthreads", unavailable: "BB's threads could not be listed.", rows: [] });
 });

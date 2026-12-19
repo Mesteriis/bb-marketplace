@@ -17,6 +17,7 @@ type Phase = "idle" | "checking" | "listed" | "confirming" | "removing" | "done"
 function resultLine(row: CleanupRowView, outcome: CleanupOutcomeView): { text: string; tone: "ok" | "bad" | "muted" } | null {
   const result = outcome.results.find((entry) => entry.id === row.id);
   if (result !== undefined) {
+    if (result.ok && row.kind === "finished-subthreads") return { text: "archived", tone: "ok" };
     return result.ok
       ? { text: result.detail === null ? "removed" : `removed · ${result.detail}`, tone: "ok" }
       : { text: `not removed${result.detail === null ? "" : ` · ${result.detail}`}`, tone: "bad" };

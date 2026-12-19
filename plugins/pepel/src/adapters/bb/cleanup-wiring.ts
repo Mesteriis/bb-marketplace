@@ -12,6 +12,7 @@ import { planKill } from "../../../lib/kill";
 import { isIdleThread } from "../../core/cleanup-plan";
 import { createCleanupService } from "./cleanup-service";
 import { createStorageSource, createTerminalsSource } from "./cleanup/bb-resources";
+import { createFinishedSubthreadsSource } from "./cleanup/finished-subthreads";
 import { createDockerSources } from "./cleanup/docker";
 import { type MemoryFree, createMemoryFree } from "./cleanup/memory";
 import type { CleanupSource, IdleThread } from "./cleanup/source";
@@ -84,6 +85,12 @@ export function createCleanupWiring(args: {
         now: () => Date.now(),
       }),
       createStorageSource(run, bbPath),
+      createFinishedSubthreadsSource({
+        list: () => listAllPages((offset, limit) => bb.sdk.threads.list({ archived: false, limit, offset })),
+        archive: (threadId) => bb.sdk.threads.archive({ threadId }),
+        now: () => Date.now(),
+        minutes: async () => (await settings.get()).finishedSubthreadMinutes,
+      }),
     ];
   }
   const cleanup = createCleanupService({
