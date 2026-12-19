@@ -29,6 +29,10 @@ export function outcomeText(
   rows: readonly { id: string; kind: CleanupKind }[],
   outcome: { results: readonly { id: string; ok: boolean }[]; stale: readonly string[] },
 ): string {
+  if (!rows.some((row) => row.kind === "finished-subthreads")) {
+    const ok = outcome.results.filter((r) => r.ok).length;
+    return `${ok} removed, ${outcome.results.length - ok} not removed, ${outcome.stale.length} left alone because they changed.`;
+  }
   const archivedKind = new Map(rows.map((row) => [row.id, row.kind === "finished-subthreads"] as const));
   const count = (ok: boolean, archived: boolean) => outcome.results.filter((r) => r.ok === ok && archivedKind.get(r.id) === archived).length;
   const parts = [

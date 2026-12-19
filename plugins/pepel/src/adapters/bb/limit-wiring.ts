@@ -160,7 +160,12 @@ export function createLimitWiring(args: {
       const changed = after.size !== lastHeavy.size || [...after].some((id) => !lastHeavy.has(id));
       const dropped = [...lastHeavy].some((id) => !after.has(id));
       lastHeavy = after;
-      if (changed) bb.realtime.publish(LIMIT_CHANGED, null);
+      // The popover update must not be able to skip the recheck or the timer: a place would stay free for a waiter.
+      try {
+        if (changed) bb.realtime.publish(LIMIT_CHANGED, null);
+      } catch (error) {
+        bb.log.warn(`popover update: ${error instanceof Error ? error.message : String(error)}`);
+      }
       if (dropped) recheckQueue();
       armExpiry();
     } catch (error) {

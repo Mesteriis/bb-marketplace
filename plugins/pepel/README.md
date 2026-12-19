@@ -53,8 +53,9 @@ switch. Its − and + buttons and a number typed into the limit
 the limit for 2 hours; the page's Hold… offers 1, 2, 4 or 8. A hold of 0
 means no subthread starts. The limit in force before a hold is kept
 (`previousLimit`); when the hold ends, released or expired, the limit goes
-back to it, capped by the host's ceiling now, and the journal records a
-`release` row (`hold ended, back to N`). A hold saved by 0.3.0 has no earlier
+back to it, capped by the host's ceiling now, and when that changes the
+number the journal records a `release` row (`hold ended, back to N`). A hold
+that ran out ends at the next stored sample or when the status is read. A hold saved by 0.3.0 has no earlier
 value and leaves the limit as it is. The rule is a pure function in
 `src/core/limit-rule.ts`; the wording is in `src/core/limit-text.ts`.
 

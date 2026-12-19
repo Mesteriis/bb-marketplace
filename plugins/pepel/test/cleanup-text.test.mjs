@@ -24,3 +24,11 @@ test("the question and the summary follow the kinds: archive is undoable, remova
     "1 removed, 1 archived, 1 not archived, 0 left alone because they changed.",
   );
 });
+
+test("a plan without archive rows keeps the 0.3.0 summary", () => {
+  const rows = [{ id: "image:x", kind: "docker-images" }, { id: "image:y", kind: "docker-images" }];
+  assert.equal(
+    outcomeText(rows, { results: [{ id: "image:x", ok: true }, { id: "image:y", ok: true }], stale: [] }),
+    "2 removed, 0 not removed, 0 left alone because they changed.",
+  );
+});

@@ -864,6 +864,20 @@ test("a heavy subthread that stops being heavy frees its place: BB is asked to r
   assert.equal(h.signals(LIMIT_CHANGED).length - changed, 1, "one signal for the change set");
 });
 
+test("a failing popover update does not skip the queue recheck for a cooled-down thread", async () => {
+  const h = await heavyWithAWaiter();
+  const rechecks = h.harness.recheckCount;
+  const publish = h.bb.realtime.publish.bind(h.bb.realtime);
+  h.bb.realtime.publish = (channel, payload) => {
+    if (channel === LIMIT_CHANGED) throw new Error("popover gone");
+    publish(channel, payload);
+  };
+  Object.assign(h.measurement, quiet);
+  await sampleTwice(h);
+  await tick();
+  assert.equal(h.harness.recheckCount - rechecks, 1, "exactly one recheck although the publish threw");
+});
+
 test("a thread turning heavy tells the popover but frees nothing, so no recheck", async () => {
   const measurement = { ...quiet };
   const loaded = await load({ override: 2, settings: { limitMin: 2 }, measurement, extra: { cpuCores: 8 } });

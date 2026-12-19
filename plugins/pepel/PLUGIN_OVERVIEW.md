@@ -41,7 +41,7 @@ build or dev server spun the fans up.
   instructions; `agentInstructions` turns it off.
 - **Cleanup by list.** The page lists Docker's build cache and unused images,
   idle threads' terminals, processes and runtimes, BB storage, and finished
-  subthreads (idle, no queue, question or children, unpinned; marked `failed`
+  subthreads (idle or failed, no queue, question or children, unpinned; marked `failed`
   or `unread`). You tick rows (none is ticked for you) and confirm; volumes
   are never touched. `bb thread unarchive` restores a thread; worktrees stay.
 - **A usage summary** of BB's processes, plugins and threads: CPU, memory,

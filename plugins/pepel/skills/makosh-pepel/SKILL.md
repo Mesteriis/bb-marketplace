@@ -130,7 +130,7 @@ the host's automatic limit) hold it for 2 hours, and the page's Hold… offers
 1, 2, 4 or 8. A hold of 0 means no subthread starts until it ends; the
 popover says so. When a hold ends, released or expired, the limit goes back
 to what it was before the hold (capped by the host's ceiling now) and the
-journal says `hold ended, back to N`; pressing − or + during a hold does not
+journal says `hold ended, back to N` when the number changes; pressing − or + during a hold does not
 replace that earlier value. Auto can also be switched off. A number put into the host's built-in limit by someone
 else is left alone: it becomes the ceiling. When the limit has sat at its
 minimum for three samples that still ask for less, BB shows a toast naming the
