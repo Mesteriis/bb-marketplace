@@ -111,6 +111,7 @@ export interface FamilyText {
   threadId: string;
   title: string | null;
   priority: "high" | "normal" | "background";
+  /** Places the family's running subthreads take; the number printed before `of <share>`. */
   running: number;
   share: number;
   waiting: number;

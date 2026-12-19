@@ -18,6 +18,7 @@ export interface HeavyTrackerDeps {
 export function createHeavyTracker(deps: HeavyTrackerDeps) {
   let states = new Map<string, HeavyState>();
   let lastAt = Number.NEGATIVE_INFINITY;
+  const fresh = (): boolean => deps.now() - lastAt <= FRESH_INTERVALS * deps.intervalMs();
   return {
     /**
      * One stored reading: `cores` by thread (a running thread missing from it used none), `running` the
@@ -31,9 +32,16 @@ export function createHeavyTracker(deps: HeavyTrackerDeps) {
     },
     weightOf(threadId: string): 1 | 2 {
       if (!deps.enabled()) return 1;
-      if (deps.now() - lastAt > FRESH_INTERVALS * deps.intervalMs()) return 1;
+      if (!fresh()) return 1;
       return states.get(threadId)?.heavy === true ? 2 : 1;
     },
+    /** The threads that weigh two places now (none with the setting off or a stale mark). */
+    heavyIds(): string[] {
+      if (!deps.enabled() || !fresh()) return [];
+      return [...states].filter(([, state]) => state.heavy).map(([id]) => id);
+    },
+    /** When the marks run out unless another stored reading arrives (ms, on `deps.now`'s clock). */
+    expiresAt: (): number => lastAt + FRESH_INTERVALS * deps.intervalMs(),
     /** How many threads are remembered. */
     size: (): number => states.size,
   };

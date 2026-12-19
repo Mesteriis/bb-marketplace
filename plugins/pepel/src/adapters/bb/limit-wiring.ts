@@ -44,8 +44,16 @@ export interface LimitDeps {
   now?: () => number;
   /** How long the start-up read of the queue may take; default 10000. */
   queueReadTimeoutMs?: number;
+  /** Runs `run` after `ms` and returns what cancels it; default a timer that does not keep the process alive. */
+  schedule?: (run: () => void, ms: number) => () => void;
   /** Logical cores, for turning a thread's share of the machine into cores; default the machine's. */
   cpuCores?: number;
+}
+
+function defaultSchedule(run: () => void, ms: number): () => void {
+  const timer = setTimeout(run, ms);
+  timer.unref?.();
+  return () => clearTimeout(timer);
 }
 
 export function createLimitWiring(args: {
@@ -91,6 +99,8 @@ export function createLimitWiring(args: {
     mirror.agentInstructions = next.agentInstructions;
     mirror.heavyWeight = next.heavyWeight;
     mirror.sampleIntervalSeconds = next.sampleIntervalSeconds;
+    // Switching the weights off (or the interval, which moves the expiry) can change who weighs two.
+    heavyChanged();
   });
   registerAgentInstructions({
     contribute: (provider) => bb.agents.contributeInstructions(provider),
@@ -138,6 +148,35 @@ export function createLimitWiring(args: {
     }
   })();
   const recheckQueue = createRecheck(() => bb.experimental_hooks.recheck("message.dispatch"), (message) => bb.log.warn(message));
+  // A weight that changes moves the places: a drop (the thread cooled down, the mark expired, the setting went off)
+  // can free a place for a waiting thread, which BB only learns by a recheck, and any change shows in the popover.
+  // `lastHeavy` is who weighed two at the last look; one look compares it with now, so a change set acts once.
+  let lastHeavy = new Set<string>();
+  let cancelExpiry: () => void = () => undefined;
+  const schedule = deps.schedule ?? defaultSchedule;
+  function heavyChanged(): void {
+    try {
+      const after = new Set(heavy.heavyIds());
+      const changed = after.size !== lastHeavy.size || [...after].some((id) => !lastHeavy.has(id));
+      const dropped = [...lastHeavy].some((id) => !after.has(id));
+      lastHeavy = after;
+      if (changed) bb.realtime.publish(LIMIT_CHANGED, null);
+      if (dropped) recheckQueue();
+      armExpiry();
+    } catch (error) {
+      bb.log.warn(`weights of places: ${error instanceof Error ? error.message : String(error)}`);
+    }
+  }
+  // One timer, no polling: set for the moment the marks run out (last stored sample + 3 intervals), and re-set by
+  // every stored sample. It is only armed while someone is heavy; when it fires the sampler slept, so nobody else
+  // would notice. It does no I/O, and the same look as everywhere else decides whether anything changed.
+  function armExpiry(): void {
+    cancelExpiry();
+    cancelExpiry = () => undefined;
+    if (lastHeavy.size === 0) return;
+    const now = deps.now ?? (() => Date.now());
+    cancelExpiry = schedule(() => heavyChanged(), Math.max(0, heavy.expiresAt() - now()) + 1);
+  }
   // Until the seed settles, running main threads unknown to the directory count as subthreads,
   // and events missed while the plugin was down may have left queued messages waiting: ask BB to recheck.
   void parents.seed().finally(() => recheckQueue());
@@ -275,6 +314,8 @@ export function createLimitWiring(args: {
    * One stored sample's load, for the weight of a place: every thread's share of the machine becomes cores,
    * and the threads running now are asked of BB (bounded). Never throws; without the running list nothing is
    * recorded, and the marks run out by themselves after three intervals.
+   * `at` is when the sample was taken (its start), not when this runs: the bounded `listRunning` wait can delay
+   * `observe` by up to its timeout, so a mark is judged from the sample's own time.
    */
   async function observeLoad(at: number, shares: ReadonlyMap<string, number>): Promise<void> {
     try {
@@ -282,6 +323,7 @@ export function createLimitWiring(args: {
       const logical = deps.cpuCores ?? cores;
       const used = new Map([...shares].map(([id, share]) => [id, (share / 100) * logical] as const));
       heavy.observe(at, used, listed.map((entry) => entry.id));
+      heavyChanged();
     } catch {
       // The marks expire on their own; nothing to report on every sample.
     }

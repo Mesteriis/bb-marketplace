@@ -42,6 +42,7 @@ export interface FamilyRow {
   threadId: string;
   title: string | null;
   priority: Priority;
+  /** Places the family's running subthreads take (a heavy one takes two), counted against `share`. */
   running: number;
   share: number;
   waiting: number;

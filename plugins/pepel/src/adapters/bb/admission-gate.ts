@@ -30,7 +30,7 @@ export interface AdmissionGateDeps {
   limit(): { limit: number | null; hostId: string | null };
   /** Priorities and the threads Pepel holds, both from memory; without it the limit is not shared by priority. */
   families?: { priorityOf(root: string): Priority; waiting(): string[] };
-  /** Places a running thread takes, from memory; without it (or when it throws) every thread takes one. */
+  /** Places a running thread takes, from memory; wrap it once with `guardWeights` so it cannot throw. Without it every thread takes one. */
   weightOf?(threadId: string): number;
   listRunning(options?: { signal?: AbortSignal }): Promise<RunningThread[]>;
   warn(message: string): void;
@@ -101,8 +101,6 @@ export function createAdmissionGate(deps: AdmissionGateDeps): { decide(context: 
     }
   };
 
-  const weightOf = deps.weightOf === undefined ? undefined : guardWeights(deps.weightOf, warn);
-
   return {
     async decide(context) {
       try {
@@ -119,7 +117,7 @@ export function createAdmissionGate(deps: AdmissionGateDeps): { decide(context: 
           running: [],
           parentOf: (id) => deps.parents.parentOf(id),
           hasChildren: (id) => deps.parents.hasChildren(id),
-          weightOf,
+          weightOf: deps.weightOf,
           families: deps.families && {
             rootOf: (id) => deps.parents.rootOf(id),
             priorityOf: (root) => deps.families!.priorityOf(root),

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { createAdmissionGate } from "../src/adapters/bb/admission-gate.ts";
+import { createAdmissionGate, guardWeights } from "../src/adapters/bb/admission-gate.ts";
 import { createThreadParents } from "../src/adapters/bb/thread-parents.ts";
 
 const RUNNING = [
@@ -26,7 +26,7 @@ function make(overrides = {}) {
         return RUNNING;
       }),
     warn: overrides.warn ?? warn,
-    weightOf: overrides.weightOf,
+    weightOf: overrides.weightOf && guardWeights(overrides.weightOf, overrides.warn ?? warn),
   });
   return { gate, parents, warnings, calls };
 }

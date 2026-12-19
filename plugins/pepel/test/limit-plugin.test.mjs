@@ -786,13 +786,135 @@ test("a thread outside the eight busiest in the stored sample still counts: the 
 });
 
 test("a live reading never feeds the tracker", async () => {
-  const loaded = await load({ override: 2, settings: { limitMin: 2 }, ...HEAVY_LOAD });
+  // Every reading, live or stored, reports a heavy thread; the plugin must feed the tracker from the stored one only.
+  const calls = { live: 0, stored: 0 };
+  const sample = (at) => ({
+    at, thermal: 0, cpu: 10, load: 0.1, memory: null, threads: [], procs: [],
+    bb: { cpu: 1, memBytes: 1, processes: 1, app: { cpu: 0, memBytes: 0, processes: 0 }, threads: { cpu: 1, memBytes: 1, processes: 1 } },
+  });
+  const loaded = await load({
+    override: 2,
+    settings: { limitMin: 2 },
+    extra: {
+      cpuCores: 8,
+      liveIntervalMs: 10,
+      watchLeaseMs: 5_000,
+      takeReading: async (at, options) => {
+        if (options.store) calls.stored += 1;
+        else calls.live += 1;
+        return { live: sample(at), stored: options.store ? sample(at) : null, threadShares: new Map([["thr_s", 18.75]]) };
+      },
+    },
+  });
   loaded.harness.sdk.stub("threads.listRunning", async () => [{ id: "thr_s", hostId: HOST }]);
-  loaded.harness.callRpc("watch", null);
+  await loaded.harness.callRpc("watch", null);
   const service = loaded.harness.runService("sampler");
-  await tick(80);
+  for (let waited = 0; calls.live < 3 && waited < 2_000; waited += 10) await tick(10);
   service.controller.abort();
   await service.done;
+  assert.equal(calls.stored, 1, "only the first reading is due for storing");
+  assert.ok(calls.live >= 3, `live readings were taken (${calls.live})`);
   await runOneHeavySubthread(loaded);
-  assert.equal((await loaded.harness.callRpc("limitStatus", null)).running[0].weight, 1, "at most one stored sample was taken");
+  assert.equal((await loaded.harness.callRpc("limitStatus", null)).running[0].weight, 1, "one stored reading, however many live ones");
+});
+
+// ---- a weight that changes must wake the queue and the popover ----
+
+const quiet = { threadShares: new Map([["thr_s", 2.5]]) }; // 0.2 cores of 8
+const busy = { threadShares: new Map([["thr_s", 18.75]]) }; // 1.5 cores of 8
+
+/** A fake timer for the heavy mark's expiry; `fire` runs the newest live one. */
+function fakeTimer() {
+  const timers = [];
+  return {
+    timers,
+    schedule: (run, ms) => {
+      const timer = { run, ms, cancelled: false };
+      timers.push(timer);
+      return () => {
+        timer.cancelled = true;
+      };
+    },
+    live: () => timers.filter((timer) => !timer.cancelled),
+  };
+}
+
+async function heavyWithAWaiter({ extra = {}, settings = {} } = {}) {
+  const measurement = { ...busy };
+  const clock = { t: Date.now() };
+  const timer = fakeTimer();
+  const loaded = await load({ override: 2, settings: { limitMin: 2, ...settings }, measurement, extra: { cpuCores: 8, now: () => clock.t, schedule: timer.schedule, ...extra } });
+  await loaded.sampleOnce();
+  await sampleTwice(loaded);
+  await runOneHeavySubthread(loaded);
+  await tick();
+  assert.equal((await loaded.harness.callRpc("limitStatus", null)).running[0].weight, 2);
+  return { ...loaded, measurement, clock, timer };
+}
+
+test("a heavy subthread that stops being heavy frees its place: BB is asked to recheck the queue, once, and the popover is told", async () => {
+  const h = await heavyWithAWaiter();
+  const rechecks = h.harness.recheckCount;
+  const changed = h.signals(LIMIT_CHANGED).length;
+  Object.assign(h.measurement, quiet);
+  await sampleTwice(h);
+  await tick();
+  assert.equal((await h.harness.callRpc("limitStatus", null)).running[0].weight, 1);
+  assert.equal(h.harness.recheckCount - rechecks, 1, "one recheck for the change set");
+  assert.equal(h.signals(LIMIT_CHANGED).length - changed, 1, "one signal for the change set");
+});
+
+test("a thread turning heavy tells the popover but frees nothing, so no recheck", async () => {
+  const measurement = { ...quiet };
+  const loaded = await load({ override: 2, settings: { limitMin: 2 }, measurement, extra: { cpuCores: 8 } });
+  await loaded.sampleOnce();
+  await sampleTwice(loaded);
+  await tick();
+  const rechecks = loaded.harness.recheckCount;
+  const changed = loaded.signals(LIMIT_CHANGED).length;
+  Object.assign(measurement, busy);
+  await sampleTwice(loaded);
+  await tick();
+  assert.equal(loaded.harness.recheckCount - rechecks, 0);
+  assert.equal(loaded.signals(LIMIT_CHANGED).length - changed, 1);
+});
+
+test("switching heavyWeight off while a thread is heavy asks for a recheck and tells the popover", async () => {
+  const h = await heavyWithAWaiter();
+  const rechecks = h.harness.recheckCount;
+  const changed = h.signals(LIMIT_CHANGED).length;
+  await h.harness.setSettings({ heavyWeight: false });
+  await tick();
+  assert.equal(h.harness.recheckCount - rechecks, 1);
+  assert.equal(h.signals(LIMIT_CHANGED).length - changed, 1);
+});
+
+test("switching heavyWeight off with nobody heavy changes nothing", async () => {
+  const loaded = await load({ override: 2, settings: { limitMin: 2 } });
+  await loaded.sampleOnce();
+  await tick();
+  const rechecks = loaded.harness.recheckCount;
+  const changed = loaded.signals(LIMIT_CHANGED).length;
+  await loaded.harness.setSettings({ heavyWeight: false });
+  await tick();
+  assert.deepEqual([loaded.harness.recheckCount - rechecks, loaded.signals(LIMIT_CHANGED).length - changed], [0, 0]);
+});
+
+test("three intervals without a stored sample expire the heavy mark: one timer, one recheck, no repeats", async () => {
+  const h = await heavyWithAWaiter();
+  const [timer] = h.timer.live();
+  assert.equal(h.timer.live().length, 1, "one timer, re-armed by each stored sample");
+  assert.ok(timer.ms >= 180_000 && timer.ms < 181_000, `armed for the last sample plus three 60 s intervals (${timer.ms} ms)`);
+  const rechecks = h.harness.recheckCount;
+  const changed = h.signals(LIMIT_CHANGED).length;
+  h.clock.t += 181_000;
+  timer.run();
+  await tick();
+  assert.equal((await h.harness.callRpc("limitStatus", null)).running[0].weight, 1);
+  assert.equal(h.harness.recheckCount - rechecks, 1);
+  assert.equal(h.signals(LIMIT_CHANGED).length - changed, 1);
+  assert.equal(h.timer.live().length, 0, "nothing is armed once nobody is heavy");
+  timer.run();
+  await tick();
+  assert.equal(h.harness.recheckCount - rechecks, 1, "a stray second fire does not recheck again");
 });

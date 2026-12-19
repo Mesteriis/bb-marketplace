@@ -79,3 +79,21 @@ test("the tracker holds no more than the running threads", () => {
   tracker.observe(clock.now, cores, ["thr_0", "thr_1"]);
   assert.equal(tracker.size(), 2);
 });
+
+test("heavyIds lists the threads that weigh two now, and nothing when the setting is off or the mark is stale", () => {
+  const { tracker, clock, flag } = make();
+  const at = clock.now;
+  for (let i = 0; i < 2; i += 1) tracker.observe(at, load({ thr_a: 1.5, thr_b: 0.1 }), ["thr_a", "thr_b"]);
+  assert.deepEqual(tracker.heavyIds(), ["thr_a"]);
+  flag.enabled = false;
+  assert.deepEqual(tracker.heavyIds(), []);
+  flag.enabled = true;
+  clock.now = at + 181_000;
+  assert.deepEqual(tracker.heavyIds(), []);
+});
+
+test("a heavy mark runs out three intervals after the last stored reading", () => {
+  const { tracker, clock } = make({ intervalMs: MINUTE });
+  tracker.observe(clock.now, load({ thr_a: 1.5 }), ["thr_a"]);
+  assert.equal(tracker.expiresAt(), clock.now + 180_000);
+});

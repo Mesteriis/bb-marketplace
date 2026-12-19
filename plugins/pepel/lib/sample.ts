@@ -206,7 +206,8 @@ export function createSampler(options: SamplerOptions = {}): TakeReading {
     const now = baselineOf(rows, clock(), ticksNow());
     const load = loadPerCore(cores);
 
-    const measure = (since: Baseline): { sample: Sample; shares: Map<string, number> } => {
+    /** `withShares`: also collect every thread's share of the machine (only a stored window needs it). */
+    const measure = (since: Baseline, withShares = false): { sample: Sample; shares: Map<string, number> } => {
       const shares = new Map<string, number>();
       const kernelCpu = cpuBetween(since.ticks, now.ticks);
       const enoughTicks = now.ticks.total - since.ticks.total >= MIN_TICK_MS_PER_CORE * cores;
@@ -226,7 +227,7 @@ export function createSampler(options: SamplerOptions = {}): TakeReading {
       });
       const { app, threads: inThreads } = bbTotals(measured, attribution);
       const busy = groupByThread(measured, attribution).filter((entry) => entry.cpuPercent > 0);
-      for (const entry of busy) shares.set(entry.threadId, entry.cpuPercent / cores);
+      if (withShares) for (const entry of busy) shares.set(entry.threadId, entry.cpuPercent / cores);
       const threads = busy.slice(0, STORED_THREADS);
       // Each kept thread's busiest processes, named without their command lines.
       const byThread = new Map<string, ProcessRow[]>(threads.map((entry) => [entry.threadId, []]));
@@ -267,7 +268,7 @@ export function createSampler(options: SamplerOptions = {}): TakeReading {
       return { sample, shares };
     };
 
-    const storedWindow = store ? measure(stored) : null;
+    const storedWindow = store ? measure(stored, true) : null;
     const measurement: Measurement = {
       live: measure(live).sample,
       stored: storedWindow?.sample ?? null,

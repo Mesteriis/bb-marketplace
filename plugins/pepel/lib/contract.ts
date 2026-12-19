@@ -94,8 +94,8 @@ export const limitStatusSchema = z.object({
     )
     .nullable(),
   /**
-   * Every running main thread and every root of an active family, once: its priority, the subthreads
-   * it runs, its share of the limit and the subthreads Pepel holds for it. Ordered by priority, then
+   * Every running main thread and every root of an active family, once: its priority, the places its
+   * subthreads take (a heavy one takes two), its share of the limit and the subthreads Pepel holds for it. Ordered by priority, then
    * title. Null when BB's threads cannot be listed.
    */
   families: z

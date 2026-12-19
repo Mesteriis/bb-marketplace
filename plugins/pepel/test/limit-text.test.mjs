@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { holdLine, familyCaption, mainsOutside, changeLine, describeLimit, changeSentence, limitLabel, subthreadsRunning, threadsHint, placesWord } from "../src/core/limit-text.ts";
+import { holdLine, familyCaption, familyLine, mainsOutside, changeLine, describeLimit, changeSentence, limitLabel, subthreadsRunning, threadsHint, placesWord } from "../src/core/limit-text.ts";
 
 const clock = (at) => `t${at}`;
 const status = (over = {}) => ({
@@ -170,4 +170,13 @@ test("the hint names the places only when a heavy subthread makes them differ fr
   assert.equal(threadsHint(2, 4, 0, 3), "3 of 4 places · 2 subthreads");
   assert.equal(threadsHint(2, 4, 1, 3), "3 of 4 places · 2 subthreads · 1 main thread outside the limit");
   assert.equal(threadsHint(2, 4, 1, 2), "2 of 4 subthreads running · 1 main thread outside the limit");
+});
+
+test("a family's count reads as places used of its share, also above the share", () => {
+  const family = { threadId: "thr_m1", title: "Main", priority: "normal", running: 3, share: 2, waiting: 0, mainRunning: true };
+  assert.equal(familyCaption(family), "3 of 2");
+  assert.equal(familyLine(family), "  normal      3 of 2  Main (thr_m1)");
+  const lines = describeLimit(status(), [], clock, [family]);
+  assert.ok(lines.includes("Main threads by priority (places used of the share):"));
+  assert.ok(lines.includes("  normal      3 of 2  Main (thr_m1)"));
 });
