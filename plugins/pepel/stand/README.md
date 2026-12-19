@@ -52,6 +52,14 @@ from the state, `overview` with an empty overview, and every other call with the
 status; `prioritySet` also applies the new priority. The sampler reading shown in the
 CPU/memory part is the same in every state (`latestFor`).
 
+## Cleanup view
+
+A state with `view: "cleanup"` mounts the real `CleanupSection` instead of the popover; `cleanupPlan`
+answers its `plan`, `cleanupApply` its `outcome`, and `clicks` (`{ text }` presses a button, `{ tick }`
+ticks the row holding that text) walk it to the phase being shot. Its layout check flags anything drawn
+wider than the section and a sideways-scrolling page. The stub's icon glyphs and `--destructive-foreground`
+are approximations, so a ticked box shows a square and the red button's label is dark.
+
 ## Add a state
 
 Add one entry to `STATES` in `states.mjs`: `{ status }` is the `limitStatus` answer

@@ -32,8 +32,8 @@ export interface ThreadSummaryLike {
 }
 
 export interface FinishedSubthreadsDeps {
-  /** Every unarchived thread, read now. */
-  list(): Promise<readonly ThreadSummaryLike[]>;
+  /** Every unarchived thread, read now; `complete` is false when the read was cut short. */
+  list(): Promise<{ threads: readonly ThreadSummaryLike[]; complete: boolean }>;
   archive(threadId: string): Promise<unknown>;
   now(): number;
   minutes(): Promise<number>;
@@ -42,11 +42,17 @@ export interface FinishedSubthreadsDeps {
 export function createFinishedSubthreadsSource(deps: FinishedSubthreadsDeps): CleanupSource {
   return {
     kind: "finished-subthreads",
+    // A thread that starts a turn while earlier rows are applied must show as active for the next one.
+    fresh: true,
     async collect(): Promise<KindReport> {
       let threads: readonly ThreadSummaryLike[];
       let minutes: number;
       try {
-        [threads, minutes] = await Promise.all([deps.list(), deps.minutes()]);
+        const read = await deps.list();
+        // Open children are counted from the list: a partial list would hide them.
+        if (!read.complete) return { kind: "finished-subthreads", unavailable: "The thread list could not be read completely.", rows: [] };
+        threads = read.threads;
+        minutes = await deps.minutes();
       } catch {
         return { kind: "finished-subthreads", unavailable: "BB's threads could not be listed.", rows: [] };
       }
@@ -77,6 +83,7 @@ export function createFinishedSubthreadsSource(deps: FinishedSubthreadsDeps): Cl
           title: thread.title ?? thread.id,
           detail: finishedDetail({
             parentTitle: thread.parentThreadId === null ? null : (titles.get(thread.parentThreadId) ?? null),
+            parentGone: thread.parentThreadId !== null && !titles.has(thread.parentThreadId),
             idleMinutes: Math.floor((now - thread.updatedAt) / 60_000),
             marks: finishedMarks(facts),
           }),

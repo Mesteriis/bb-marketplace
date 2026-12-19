@@ -16,6 +16,7 @@ html,body{margin:0;background:var(--page);font-family:var(--font-sans);color:var
 #frame{position:fixed;inset:0;display:flex;flex-direction:column;justify-content:flex-end;padding:8px;gap:8px;box-sizing:border-box}
 #pill{align-self:flex-start;background:var(--sidebar);border:1px solid var(--sidebar-border);border-radius:8px;padding:6px 10px;color:var(--sidebar-foreground)}
 #pop{width:26rem;max-width:calc(100vw - 1rem);background:var(--popover);color:var(--popover-foreground);border:1px solid var(--border);border-radius:10px;box-shadow:0 8px 30px rgba(0,0,0,.18);overflow:hidden;box-sizing:border-box;font-size:14px}
+#page{align-self:stretch;margin-bottom:auto;max-width:48rem;overflow:hidden;padding:16px;background:var(--background);border:1px solid var(--border);border-radius:10px;font-size:14px;box-sizing:border-box}
 </style></head>
 <body><div id="frame" data-bb-plugin-root></div>
 <script src="runtime.js"></script>
@@ -25,8 +26,7 @@ html,body{margin:0;background:var(--page);font-family:var(--font-sans);color:var
 const [name = "empty", theme = "light"] = location.hash.slice(1).split(",");
 document.documentElement.classList.toggle("dark", theme === "dark");
 try {
-  const { Harness } = globalThis.__standApp;
-  globalThis.__standStart(document.getElementById("frame"), Harness, name);
+  globalThis.__standStart(document.getElementById("frame"), globalThis.__standApp, name);
 } catch (error) {
   const failure = document.createElement("pre");
   failure.id = "stand-error";
@@ -40,6 +40,21 @@ try {
 setTimeout(() => {
   try {
     const pop = document.getElementById("pop");
+    const page = document.getElementById("makosh-pepel-cleanup");
+    if (!pop && page) {
+      // The Cleanup section: nothing may draw wider than the section, and the page may not scroll sideways.
+      const box = page.getBoundingClientRect();
+      const wide = [...page.querySelectorAll("*")].filter((e) => e.getBoundingClientRect().right > box.right + 0.5 || e.getBoundingClientRect().left < box.left - 0.5);
+      const problems = wide.slice(0, 5).map((e) => (e.textContent.trim().slice(0, 30) || e.tagName) + " draws outside the section");
+      if (document.documentElement.scrollWidth > document.documentElement.clientWidth) problems.push("the page scrolls sideways");
+      if (problems.length > 0) {
+        const pre = document.createElement("pre");
+        pre.id = "stand-overlap";
+        pre.textContent = problems.join("; ");
+        document.body.append(pre);
+      }
+      return;
+    }
     if (!pop) return;
     const R = (e) => e.getBoundingClientRect();
     const meet = (a, b) => ({ left: Math.max(a.left, b.left), top: Math.max(a.top, b.top), right: Math.min(a.right, b.right), bottom: Math.min(a.bottom, b.bottom) });

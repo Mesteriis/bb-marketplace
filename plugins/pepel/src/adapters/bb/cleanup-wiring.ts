@@ -20,7 +20,7 @@ import { createProcessesSource, createRuntimesSource } from "./cleanup/threads";
 import type { KillWiring } from "./kill-wiring";
 import { type RunCommand, resolveBb, resolveTool } from "./run-command";
 import { RUNNING } from "./running-status";
-import { listAllPages } from "./thread-pages";
+import { listAllPages, readAllPages } from "./thread-pages";
 import type { PepelSettings } from "./settings";
 
 /** The injection points of HotspotDeps that the cleanup wiring reads. */
@@ -86,7 +86,10 @@ export function createCleanupWiring(args: {
       }),
       createStorageSource(run, bbPath),
       createFinishedSubthreadsSource({
-        list: () => listAllPages((offset, limit) => bb.sdk.threads.list({ archived: false, limit, offset })),
+        list: async () => {
+          const { items, complete } = await readAllPages((offset, limit) => bb.sdk.threads.list({ archived: false, limit, offset }));
+          return { threads: items, complete };
+        },
         archive: (threadId) => bb.sdk.threads.archive({ threadId }),
         now: () => Date.now(),
         minutes: async () => (await settings.get()).finishedSubthreadMinutes,

@@ -21,13 +21,17 @@ const NAMES = [
   "waiting-open",
   "waiting-crowded",
   "editing",
+  "cleanup-finished",
+  "cleanup-finished-ticked",
+  "cleanup-finished-done",
 ];
+const CLEANUP_NAMES = NAMES.filter((name) => name.startsWith("cleanup-"));
 
 test("the stand has the agreed states", () => {
   assert.deepEqual(Object.keys(STATES), NAMES);
 });
 
-for (const name of NAMES) {
+for (const name of NAMES.filter((entry) => !CLEANUP_NAMES.includes(entry))) {
   test(`stand state ${name} is a valid limit status`, () => {
     assert.doesNotThrow(() => limitStatusSchema.parse(STATES[name].status));
   });
@@ -90,4 +94,29 @@ test("the waiting states hold three rows, longest wait first: a limit, a share a
   }
   assert.equal(STATES["waiting-open"].openWaiting, true);
   assert.equal(STATES.empty.status.queue, null);
+});
+
+test("the cleanup states list finished subthreads next to another kind, with a failed, an unread and a 120-character row", () => {
+  for (const name of CLEANUP_NAMES) {
+    const reports = STATES[name].plan.reports;
+    assert.deepEqual(reports.map((report) => report.kind), ["docker-images", "finished-subthreads"]);
+    const rows = reports[1].rows;
+    assert.equal(rows.length, 3);
+    assert.equal(rows[0].detail, "under Main · idle 45 min");
+    assert.match(rows[1].detail, /· failed$/);
+    assert.match(rows[2].detail, /· unread$/);
+    assert.equal(rows[2].title.length, 120);
+    assert.ok(rows.every((row) => row.preselected === false && row.id.startsWith("finished:")));
+  }
+});
+
+test("the cleanup states perform the clicks that reach their phase", () => {
+  assert.deepEqual(STATES["cleanup-finished"].clicks, [{ text: "Check what can be removed" }]);
+  const ticked = STATES["cleanup-finished-ticked"].clicks;
+  assert.equal(ticked.filter((step) => step.tick !== undefined).length, 2);
+  assert.deepEqual(ticked.at(-1), { text: "Remove selected…" });
+  const done = STATES["cleanup-finished-done"];
+  assert.deepEqual(done.clicks.at(-1), { text: "Remove" });
+  assert.deepEqual(done.outcome.results.map((result) => [result.ok, result.detail]), [[true, "archived"], [false, "HTTP 503"]]);
+  assert.equal(done.outcome.stale.length, 1);
 });

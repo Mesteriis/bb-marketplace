@@ -69,7 +69,7 @@ export function createCleanupService(deps: CleanupServiceDeps) {
       /** The kind as it is now, read again when the last look is older than FRESH_MS. */
       async function fresh(source: CleanupSource): Promise<CleanupRow[]> {
         const last = read.get(source.kind);
-        if (last !== undefined && deps.now() - last.at <= FRESH_MS) return last.rows;
+        if (source.fresh !== true && last !== undefined && deps.now() - last.at <= FRESH_MS) return last.rows;
         const rows = (await collect(source)).rows;
         read.set(source.kind, { rows, at: deps.now() });
         return rows;

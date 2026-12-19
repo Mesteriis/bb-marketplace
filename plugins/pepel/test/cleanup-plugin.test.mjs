@@ -130,3 +130,31 @@ test("an untouched finished subthread is archived once after confirmation, and t
   assert.deepEqual(outcome, { expired: false, results: [{ id: "finished:thr_s", ok: true, detail: "archived" }], stale: [] });
   assert.deepEqual(archived, ["thr_s"]);
 });
+
+test("with two ticked subthreads, one that starts a turn while the first is archived is left alone", async () => {
+  const archived = [];
+  const { harness } = await load({ run: async () => ({ code: 1, stdout: "", stderr: "" }) });
+  const thread = (id, change) => ({
+    id, title: id, status: "idle", parentThreadId: null, updatedAt: 0, pinnedAt: null, queuedWork: "none",
+    hasPendingInteraction: false, lastReadAt: null, latestAttentionAt: 0,
+    activity: { activeBackgroundAgentCount: 0, activeBackgroundCommandCount: 0, activePlanModeCount: 0, activeWorkflowCount: 0 },
+    ...change,
+  });
+  const list = [thread("thr_m", { updatedAt: Date.now() }), thread("thr_a", { parentThreadId: "thr_m" }), thread("thr_b", { parentThreadId: "thr_m" })];
+  harness.sdk.stub("threads.list", async () => list);
+  harness.sdk.stub("threads.archive", async ({ threadId }) => {
+    archived.push(threadId);
+    list[2] = { ...list[2], status: "active", updatedAt: Date.now() };
+    return { ok: true, archivedThreadIds: [threadId] };
+  });
+  const plan = await harness.callRpc("cleanupPlan", null);
+  const outcome = await harness.callRpc("cleanupApply", { planId: plan.planId, rowIds: ["finished:thr_a", "finished:thr_b"] });
+  assert.deepEqual(outcome, { expired: false, results: [{ id: "finished:thr_a", ok: true, detail: "archived" }], stale: ["finished:thr_b"] });
+  assert.deepEqual(archived, ["thr_a"]);
+});
+
+test("the cleanup command says what it can list, finished subthreads included", async () => {
+  const { harness } = await load();
+  const help = await harness.runCli(["cleanup", "--help"]);
+  assert.match(help.stdout + help.stderr, /finished subthreads/);
+});

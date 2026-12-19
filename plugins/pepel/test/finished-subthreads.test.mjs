@@ -41,3 +41,8 @@ test("the detail names the parent, the idle time and the marks", () => {
   assert.equal(finishedDetail({ parentTitle: null, idleMinutes: 45, marks: [] }), "idle 45 min");
   assert.equal(finishedDetail({ parentTitle: "Main", idleMinutes: 45, marks: ["failed", "unread"] }), "under Main · idle 45 min · failed · unread");
 });
+
+test("a parent that is gone is named as an archived thread", () => {
+  assert.equal(finishedDetail({ parentTitle: null, parentGone: true, idleMinutes: 45, marks: [] }), "under an archived thread · idle 45 min");
+  assert.equal(finishedDetail({ parentTitle: null, parentGone: true, idleMinutes: 45, marks: ["unread"] }), "under an archived thread · idle 45 min · unread");
+});

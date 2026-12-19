@@ -1,6 +1,7 @@
 // Stand entry: the real popover and footer pill with the real `useLimit()`.
 // Only the SDK under them is replaced (stand/runtime-shim.mjs).
 import { definePluginApp } from "@get-bb/plugin-sdk/app";
+import { CleanupSection } from "@/components/cleanup-section";
 import { HotspotPopover } from "@/components/footer-indicator";
 import { FooterPill } from "@/components/footer-pill";
 import { useLimit } from "@/hooks/use-limit";
@@ -28,5 +29,14 @@ function Harness({ status, closed }: { status: any; closed: () => void }) {
   );
 }
 
-(globalThis as any).__standApp = { Harness };
+// The page's Cleanup section as the plugin page shows it, over the stubbed RPC.
+function CleanupPage() {
+  return (
+    <div id="page">
+      <CleanupSection />
+    </div>
+  );
+}
+
+(globalThis as any).__standApp = { Harness, CleanupPage };
 export default definePluginApp(() => {});

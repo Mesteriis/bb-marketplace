@@ -7,7 +7,7 @@ import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { cn } from "@/lib/utils";
 import type { CleanupOutcomeView, CleanupPlanView, CleanupRowView, rpcContract } from "../lib/contract";
-import { KIND_TITLES } from "../src/adapters/bb/cleanup-text";
+import { KIND_TITLES, confirmText, outcomeText, resultText } from "../src/adapters/bb/cleanup-text";
 import { diskText, summedBytes } from "../src/core/cleanup-plan";
 
 const errorText = (cause: unknown) => (cause instanceof Error ? cause.message : String(cause));
@@ -17,10 +17,7 @@ type Phase = "idle" | "checking" | "listed" | "confirming" | "removing" | "done"
 function resultLine(row: CleanupRowView, outcome: CleanupOutcomeView): { text: string; tone: "ok" | "bad" | "muted" } | null {
   const result = outcome.results.find((entry) => entry.id === row.id);
   if (result !== undefined) {
-    if (result.ok && row.kind === "finished-subthreads") return { text: "archived", tone: "ok" };
-    return result.ok
-      ? { text: result.detail === null ? "removed" : `removed · ${result.detail}`, tone: "ok" }
-      : { text: `not removed${result.detail === null ? "" : ` · ${result.detail}`}`, tone: "bad" };
+    return { text: resultText(row.kind, result.ok, result.detail), tone: result.ok ? "ok" : "bad" };
   }
   if (outcome.stale.includes(row.id)) return { text: "changed since it was listed; left alone", tone: "muted" };
   return null;
@@ -102,7 +99,7 @@ export function CleanupSection() {
       {plan === null ? (
         <p className="max-w-prose text-xs leading-relaxed text-muted-foreground">
           Lists Docker's build cache and the images no container uses, the terminals, work processes and agent runtimes
-          of threads idle for a while, and stored files BB found removable. Nothing is removed until you tick rows and
+          of threads idle for a while, stored files BB found removable, and finished subthreads, which are archived. Nothing is removed until you tick rows and
           confirm. Docker volumes are never touched.
         </p>
       ) : (
@@ -145,11 +142,11 @@ export function CleanupSection() {
         <p role="status" className="text-xs text-foreground">
           {outcome.expired
             ? "That list was older than two minutes or already used, so nothing was removed. Check again."
-            : `${outcome.results.filter((result) => result.ok).length} removed, ${outcome.results.filter((result) => !result.ok).length} not removed, ${outcome.stale.length} left alone because they changed.`}
+            : outcomeText(rows, outcome)}
         </p>
       ) : phase === "confirming" || phase === "removing" ? (
-        <div role="alertdialog" aria-label="Confirm removal" className="flex flex-wrap items-center gap-2 rounded-lg border border-destructive/40 p-3 text-xs">
-          <p className="min-w-0 flex-1 text-foreground">Remove {amount}? This cannot be undone.</p>
+        <div role="alertdialog" aria-label="Confirm" className="flex flex-wrap items-center gap-2 rounded-lg border border-destructive/40 p-3 text-xs">
+          <p className="min-w-0 flex-1 text-foreground">{confirmText(chosen.map((row) => row.kind), amount)}</p>
           <Button variant="destructive" size="sm" onClick={remove} disabled={phase === "removing"}>
             {phase === "removing" ? "Removing…" : "Remove"}
           </Button>

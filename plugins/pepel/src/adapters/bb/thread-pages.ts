@@ -12,14 +12,24 @@ export const MAX_PAGES = 50;
  * `MAX_PAGES` pages. A failing page rejects; a page that is not a list ends the read.
  */
 export async function listAllPages<T>(page: (offset: number, limit: number) => Promise<readonly T[] | null | undefined>): Promise<T[]> {
-  const all: T[] = [];
+  return (await readAllPages(page)).items;
+}
+
+/**
+ * Like `listAllPages`, and says whether the whole list was read: `complete` is false when a page was
+ * not a list or the page cap was reached with the last page still full.
+ */
+export async function readAllPages<T>(
+  page: (offset: number, limit: number) => Promise<readonly T[] | null | undefined>,
+): Promise<{ items: T[]; complete: boolean }> {
+  const items: T[] = [];
   for (let index = 0; index < MAX_PAGES; index++) {
-    const items = await page(index * PAGE_SIZE, PAGE_SIZE);
-    if (!Array.isArray(items)) break;
-    all.push(...items);
-    if (items.length < PAGE_SIZE) break;
+    const got = await page(index * PAGE_SIZE, PAGE_SIZE);
+    if (!Array.isArray(got)) return { items, complete: false };
+    items.push(...got);
+    if (got.length < PAGE_SIZE) return { items, complete: true };
   }
-  return all;
+  return { items, complete: false };
 }
 
 /** How long one shared read may take before it fails. */

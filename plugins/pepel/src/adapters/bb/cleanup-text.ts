@@ -11,6 +11,33 @@ export const KIND_TITLES: Record<CleanupKind, string> = {
   "finished-subthreads": "Finished subthreads",
 };
 
+/** What happened to one row, in the kind's own words: a subthread is archived, everything else removed. */
+export function resultText(kind: CleanupKind, ok: boolean, detail: string | null): string {
+  if (kind === "finished-subthreads") return ok ? "archived" : `not archived${detail === null ? "" : ` · ${detail}`}`;
+  if (ok) return detail === null ? "removed" : `removed · ${detail}`;
+  return `not removed${detail === null ? "" : ` · ${detail}`}`;
+}
+
+/** The question before applying: archiving is undone with `bb thread unarchive`, removing is not. */
+export function confirmText(kinds: readonly CleanupKind[], amount: string): string {
+  const archiveOnly = kinds.length > 0 && kinds.every((kind) => kind === "finished-subthreads");
+  return archiveOnly ? `Archive ${amount}? Archived threads can be restored.` : `Remove ${amount}? This cannot be undone.`;
+}
+
+/** The line after applying; threads count as archived, the rest as removed. */
+export function outcomeText(
+  rows: readonly { id: string; kind: CleanupKind }[],
+  outcome: { results: readonly { id: string; ok: boolean }[]; stale: readonly string[] },
+): string {
+  const archivedKind = new Map(rows.map((row) => [row.id, row.kind === "finished-subthreads"] as const));
+  const count = (ok: boolean, archived: boolean) => outcome.results.filter((r) => r.ok === ok && archivedKind.get(r.id) === archived).length;
+  const parts = [
+    ["removed", count(true, false)], ["archived", count(true, true)],
+    ["not removed", count(false, false)], ["not archived", count(false, true)],
+  ].filter(([, n]) => n !== 0).map(([word, n]) => `${n} ${word}`);
+  return `${[...parts, `${outcome.stale.length} left alone because they changed`].join(", ")}.`;
+}
+
 export function describeCleanup(reports: readonly KindReport[]): string[] {
   if (reports.length === 0) return ["Nothing can be checked here."];
   const lines: string[] = [];

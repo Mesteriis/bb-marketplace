@@ -10,6 +10,8 @@ export interface ApplyResult {
 /** One kind of thing a cleanup can remove: how to list it, and how to remove one listed row. */
 export interface CleanupSource {
   kind: CleanupKind;
+  /** The service reads the kind again before each row it applies, however recent the last look. */
+  fresh?: boolean;
   /** Never throws: a kind that cannot be read reports `unavailable`. */
   collect(): Promise<KindReport>;
   /** Removes one row this source listed. Never throws. */

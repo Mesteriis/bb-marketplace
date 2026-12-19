@@ -98,3 +98,14 @@ test("invalidate makes the next call read again, and a read in flight before it 
   releases[0]();
   assert.equal(await again, 3);
 });
+
+test("readAllPages says whether the whole list was read", async () => {
+  const { readAllPages } = await import("../src/adapters/bb/thread-pages.ts");
+  const items = Array.from({ length: 250 }, (_, i) => i);
+  const whole = await readAllPages(async (offset, limit) => items.slice(offset, offset + limit));
+  assert.deepEqual([whole.items.length, whole.complete], [250, true]);
+  const notList = await readAllPages(async (offset, limit) => (offset === 0 ? items.slice(0, limit) : null));
+  assert.deepEqual([notList.items.length, notList.complete], [200, false]);
+  const capped = await readAllPages(async (_offset, limit) => Array.from({ length: limit }, () => 0));
+  assert.deepEqual([capped.items.length, capped.complete], [10_000, false]);
+});

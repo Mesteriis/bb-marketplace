@@ -8,6 +8,12 @@
 //   click    the label of a priority segment the page presses once after mount
 //   openWaiting  true: the page unfolds the waiting list once after mount
 //   editLimit  true: the page presses the limit number once after mount, opening the field to type it
+//
+// A state with `view: "cleanup"` mounts the page's Cleanup section instead of the popover (it has no `status`):
+//   plan     what `cleanupPlan` answers: { reports }
+//   outcome  what `cleanupApply` answers: { results, stale }
+//   clicks   steps the page performs in turn after mount: { text } presses the button with that label,
+//            { tick } ticks the row whose text contains it
 
 const MINUTE = 60_000;
 /** The instant every stand page is frozen at (runtime-shim.mjs): 2026-12-19 12:00 UTC. Same commit, same pixels. */
@@ -129,6 +135,48 @@ export const STATES = {
   editing: { status: status({ limit: 5, running: 3, families: THREE }), editLimit: true },
 };
 
+const CLEANUP_ROW = (id, title, detail, extra = {}) => ({
+  id: `finished:${id}`, kind: "finished-subthreads", title, detail, bytes: null, preselected: false, skipped: null, fingerprint: `idle:${id}`, ...extra,
+});
+const RELEASE_NOTES = CLEANUP_ROW("thr_notes0001", "Draft the release notes", "under Main · idle 45 min");
+const LEDGER = CLEANUP_ROW("thr_ledger001", "Migrate the ledger schema", "under Main · idle 52 min · failed");
+const SYNC = CLEANUP_ROW("thr_sync00001", LONG_TITLE, "under Main · idle 130 min · unread");
+const CLEANUP_PLAN = {
+  planId: "11111111-1111-4111-8111-111111111111",
+  expiresAt: NOW + 2 * MINUTE,
+  reports: [
+    {
+      kind: "docker-images",
+      unavailable: null,
+      rows: [{ id: "image:ubuntu:24.04", kind: "docker-images", title: "ubuntu:24.04", detail: "created 2 days ago", bytes: 141_000_000, preselected: false, skipped: null, fingerprint: "sha256:aa" }],
+    },
+    { kind: "finished-subthreads", unavailable: null, rows: [RELEASE_NOTES, LEDGER, SYNC] },
+  ],
+};
+const CHECK = { text: "Check what can be removed" };
+// Ticks come before the click on "Remove selected…"; the confirm step then shows.
+Object.assign(STATES, {
+  "cleanup-finished": { view: "cleanup", plan: CLEANUP_PLAN, clicks: [CHECK] },
+  "cleanup-finished-ticked": {
+    view: "cleanup",
+    plan: CLEANUP_PLAN,
+    clicks: [CHECK, { tick: "Draft the release notes" }, { tick: "Investigate why the nightly" }, { text: "Remove selected…" }],
+  },
+  "cleanup-finished-done": {
+    view: "cleanup",
+    plan: CLEANUP_PLAN,
+    outcome: {
+      expired: false,
+      results: [
+        { id: RELEASE_NOTES.id, ok: true, detail: "archived" },
+        { id: SYNC.id, ok: false, detail: "HTTP 503" },
+      ],
+      stale: [LEDGER.id],
+    },
+    clicks: [CHECK, { tick: "Draft the release notes" }, { tick: "Migrate the ledger" }, { tick: "Investigate why the nightly" }, { text: "Remove selected…" }, { text: "Remove" }],
+  },
+});
+
 export const NAMES = Object.keys(STATES);
 
 /** The newest sampler reading the popover's other sections show; the same in every state. */
@@ -139,7 +187,7 @@ export function latestFor(state) {
     cpu: 42,
     load: 0.8,
     memory: { percent: 71, totalBytes: 32e9, usedBytes: 22e9, appBytes: 12e9, wiredBytes: 4e9, compressedBytes: 2e9, swapUsedBytes: 0, pressure: "normal" },
-    threads: state.status.running.slice(0, 2).map((thread, index) => ({
+    threads: (state.status?.running ?? []).slice(0, 2).map((thread, index) => ({
       threadId: thread.threadId,
       title: thread.title,
       cpu: 10 - index * 3,

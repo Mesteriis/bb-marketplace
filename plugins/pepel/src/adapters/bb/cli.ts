@@ -105,7 +105,7 @@ export function registerCli(args: {
           },
         }),
         cleanup: cliCommand({
-          summary: "What a cleanup could remove now: Docker cache and images, idle threads' terminals, processes and runtimes, BB storage. Removes nothing",
+          summary: "What a cleanup could remove now: Docker cache and images, idle threads' terminals, processes and runtimes, BB storage, finished subthreads. Removes and archives nothing",
           options: { json: { type: "boolean", description: "Emit JSON" } },
           async run(input) {
             const { reports } = await cleanup.plan();

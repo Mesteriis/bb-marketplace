@@ -33,7 +33,7 @@ for state in $STATES; do
   # The page's own verdict: the <pre id="stand-error"> index.html writes on failure, or no popover mounted.
   DOM="$(TZ=UTC "$CHROME" --headless --lang=en-US --disable-gpu --allow-file-access-from-files --virtual-time-budget=3000 \
     --dump-dom "file://$BUILT/index.html#$state,light" 2>/dev/null || true)"
-  case "$DOM" in *'id="stand-error"'*) BAD="$BAD $state(error)";; *'id="pop"'*) ;; *) BAD="$BAD $state(not mounted)";; esac
+  case "$DOM" in *'id="stand-error"'*) BAD="$BAD $state(error)";; *'id="pop"'*|*'id="makosh-pepel-cleanup"'*) ;; *) BAD="$BAD $state(not mounted)";; esac
   # The layout check (index.html): sections that overlap or draw outside their box, at each width.
   for width in 1440 1024 390; do
     LAYOUT="$(TZ=UTC "$CHROME" --headless --lang=en-US --disable-gpu --allow-file-access-from-files --window-size="$width",900 --virtual-time-budget=3000 \

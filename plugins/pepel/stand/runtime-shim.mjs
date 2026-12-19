@@ -27,12 +27,15 @@ function Icon({ name, className }) {
 
 /** The RPC stub: `limitStatus` answers from the state; every other call resolves with that status. */
 function makeRpc(state) {
-  let current = clone(state.status);
+  let current = state.status === undefined ? null : clone(state.status);
   return {
     call: async (method, input) => {
       await wait(40);
       const rejection = state.rejects?.[method];
       if (rejection !== undefined) throw new Error(rejection);
+      if (method === "cleanupPlan") return clone(state.plan);
+      if (method === "cleanupApply") return { expired: false, results: [], stale: [], ...clone(state.outcome ?? {}) };
+      if (method === "memoryFreePreview") return { available: false, text: "PEPEL is not installed." };
       // `overview` has its own shape: the popover reads `episodes` from it.
       if (method === "overview") return { episodes: [], running: {}, allowKill: false };
       if (method === "prioritySet") {
@@ -58,11 +61,27 @@ globalThis.__bbPluginRuntime = {
   classVarianceAuthority: cva, clsx, tailwindMerge: twm, pluginSdkApp: sdk,
 };
 
-/** Mounts the harness for `name`; a state with `click` presses that priority segment once, one with `editLimit` opens the limit field, one with `openWaiting` unfolds the waiting list. */
-globalThis.__standStart = (root, Harness, name) => {
+/** Presses one step of a cleanup state: a button by its label, or the checkbox of the row that holds the text. */
+function pressStep(step) {
+  if (step.text !== undefined) {
+    [...document.querySelectorAll("button")].find((button) => button.textContent.trim() === step.text)?.click();
+  } else {
+    const row = [...document.querySelectorAll("li")].find((li) => li.textContent.includes(step.tick));
+    row?.querySelector('[role="checkbox"]')?.click();
+  }
+}
+
+/** Mounts the harness for `name`; a state with `click` presses that priority segment once, one with `editLimit` opens the limit field, one with `openWaiting` unfolds the waiting list, one with `view: "cleanup"` mounts the Cleanup section and performs its `clicks`. */
+globalThis.__standStart = (root, app, name) => {
   const state = STATES[name];
   if (state === undefined) throw new Error(`unknown stand state "${name}"; known: ${Object.keys(STATES).join(", ")}`);
   rpc = makeRpc(state);
+  if (state.view === "cleanup") {
+    createRoot(root).render(h(app.CleanupPage));
+    state.clicks.forEach((step, index) => setTimeout(() => pressStep(step), 300 + index * 200));
+    return;
+  }
+  const Harness = app.Harness;
   const status = { latest: latestFor(state), open: null, recent: [], cpuThreshold: 80, sampleIntervalSeconds: 30, monitor: null };
   createRoot(root).render(h(Harness, { status, closed() {} }));
   if (state.click !== undefined) {

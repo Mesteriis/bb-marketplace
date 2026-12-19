@@ -365,7 +365,7 @@ const finishedSource = (threads, { archive = async () => ({ ok: true }), list } 
   return {
     archived,
     source: createFinishedSubthreadsSource({
-      list: list ?? (async () => threads),
+      list: list ?? (async () => ({ threads, complete: true })),
       archive: async (threadId) => (archived.push(threadId), archive(threadId)),
       now: () => 45 * MIN,
       minutes: async () => 30,
@@ -426,4 +426,21 @@ test("finished subthreads: a failing archive is the row's failure, not an except
 test("finished subthreads: a list that cannot be read is unavailable, not a throw", async () => {
   const { source } = finishedSource([], { list: async () => { throw new Error("HTTP 503"); } });
   assert.deepEqual(await source.collect(), { kind: "finished-subthreads", unavailable: "BB's threads could not be listed.", rows: [] });
+});
+
+test("finished subthreads: a subthread whose parent is no longer listed is still offered, under an archived thread", async () => {
+  const orphan = summary("thr_o", { title: "O", parentThreadId: "thr_gone" });
+  const { source } = finishedSource([MAIN, orphan]);
+  assert.equal((await source.collect()).rows[0].detail, "under an archived thread · idle 45 min");
+});
+
+test("finished subthreads: a list read only in part is unavailable, not a list of guesses", async () => {
+  const { source } = finishedSource([], { list: async () => ({ threads: [MAIN, DONE], complete: false }) });
+  assert.deepEqual(await source.collect(), {
+    kind: "finished-subthreads", unavailable: "The thread list could not be read completely.", rows: [],
+  });
+});
+
+test("finished subthreads: the source asks for a fresh look at every row", () => {
+  assert.equal(finishedSource([]).source.fresh, true);
 });

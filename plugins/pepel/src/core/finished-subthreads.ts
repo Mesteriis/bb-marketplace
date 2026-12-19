@@ -1,7 +1,7 @@
 /**
  * Which subthreads are finished: done with their work, with nothing left to
  * wait for, and untouched for a while. Cleanup lists them so the owner can
- * archive the ones he ticks; this module only decides and words it.
+ * archive the ones the owner ticks; this module only decides and words it.
  */
 
 export interface SubthreadFacts {
@@ -45,7 +45,14 @@ export function finishedMarks(facts: SubthreadFacts): ("failed" | "unread")[] {
   return marks;
 }
 
-export function finishedDetail(input: { parentTitle: string | null; idleMinutes: number; marks: readonly string[] }): string {
-  const parts = [...(input.parentTitle === null ? [] : [`under ${input.parentTitle}`]), `idle ${input.idleMinutes} min`, ...input.marks];
+export function finishedDetail(input: {
+  parentTitle: string | null;
+  /** The parent is set but no longer listed: archived or deleted. */
+  parentGone?: boolean;
+  idleMinutes: number;
+  marks: readonly string[];
+}): string {
+  const under = input.parentTitle !== null ? `under ${input.parentTitle}` : input.parentGone === true ? "under an archived thread" : null;
+  const parts = [...(under === null ? [] : [under]), `idle ${input.idleMinutes} min`, ...input.marks];
   return parts.join(" · ");
 }
