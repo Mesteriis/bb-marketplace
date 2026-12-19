@@ -1,0 +1,62 @@
+{
+  "name": "bb-plugin-imperium",
+  "version": "0.1.0",
+  "description": "Каркас «Империума»: пустая вкладка в BB. Доменных функций пока нет.",
+  "private": true,
+  "type": "module",
+  "license": "MIT",
+  "author": "Mesteriis",
+  "homepage": "https://github.com/Mesteriis/bb-marketplace/tree/main/plugins/imperium#readme",
+  "bugs": {
+    "url": "https://github.com/Mesteriis/bb-marketplace/issues"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Mesteriis/bb-marketplace.git",
+    "directory": "plugins/imperium"
+  },
+  "keywords": [
+    "bb-plugin",
+    "imperium",
+    "orchestration"
+  ],
+  "engines": {
+    "bb": ">=0.52.0",
+    "bbPluginSdk": ">=0.6.255"
+  },
+  "bb": {
+    "name": "Империум",
+    "description": "Каркас «Империума»: пустая вкладка в BB. Доменных функций пока нет.",
+    "branding": {
+      "icon": "./assets/icon.svg"
+    },
+    "server": "./server.ts",
+    "app": "./app.tsx"
+  },
+  "scripts": {
+    "build": "bb plugin build",
+    "typecheck": "tsc --noEmit",
+    "typecheck:core": "tsc -p tsconfig.core.json",
+    "test": "vitest run",
+    "check": "npm run typecheck && npm run typecheck:core && npm run test",
+    "test:live": "vitest run --config vitest.live.config.ts"
+  },
+  "dependencies": {
+    "zod": "^4.6.5"
+  },
+  "devDependencies": {
+    "@get-bb/plugin-sdk": "0.6.255",
+    "@types/better-sqlite3": "^7.6.12",
+    "@types/node": "^22.0.0",
+    "@types/react": "^19.0.0",
+    "@types/react-dom": "^19.0.0",
+    "better-sqlite3": "^12.0.0",
+    "esbuild": "^0.28.2",
+    "hono": "^4.11.9",
+    "jsdom": "^26.1.0",
+    "react": "^19.0.0",
+    "react-dom": "^19.0.0",
+    "typescript": "^5.7.0",
+    "vitest": "^5.1.0"
+  }
+}

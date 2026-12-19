@@ -1,0 +1,46 @@
+// События хоста — только ускорение; источник истины — сверка (ADR-0004 §3.3 п.4).
+// C-PORTS-1 1.1 (P3C-03): все имена ADR-0004 B5, отказ хоста принять имя, `observedRev` для ключа `inbox`.
+import type { AdapterResult } from "./errors.ts";
+
+export const HOST_EVENT_NAMES = [
+  "thread.created",
+  "thread.active",
+  "thread.idle",
+  "thread.failed",
+  "thread.archived",
+  "thread.unarchived",
+  "thread.deleted",
+  "interaction.pending",
+  "message.queued",
+  "message.dispatched",
+  "message.cancelled",
+  "turn.failed",
+  // `experimental_*` нестабильны; `settled` есть только в SDK 0.6.255 (ADR-0004 B5, M-03).
+  "experimental_thread.events",
+  "experimental_thread.parentChanged",
+  "experimental_thread.read",
+  "experimental_thread.settled",
+] as const;
+export type HostEventName = (typeof HOST_EVENT_NAMES)[number];
+
+export interface HostEvent {
+  readonly name: HostEventName;
+  readonly threadId: string;
+  /** Мс UTC, часы адаптера на момент получения. */
+  readonly at: number;
+  /**
+   * Что адаптер увидел у события: непустая строка, одинаковая у повторной доставки того же события
+   * (`updatedAt` треда, `<id>:<updatedAt>` сообщения, `requestId` хода, `sequence`). Из неё ядро строит ключ
+   * `bb:<kind>:<threadId>:<observedRev>`.
+   */
+  readonly observedRev: string;
+}
+
+export interface EventsPort {
+  /**
+   * Подписка. Отказ хоста принять имя — `AdapterUnsupported`, без исключения. Возвращает отписку (хост свою подписку
+   * отменить не умеет: отписка снимает только обработчик). Исключения обработчика наружу не выходят.
+   * События не воспроизводятся после перезагрузки плагина.
+   */
+  on(name: HostEventName, handler: (event: HostEvent) => void): AdapterResult<() => void>;
+}
