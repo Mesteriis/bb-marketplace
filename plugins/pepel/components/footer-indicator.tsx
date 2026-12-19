@@ -12,7 +12,7 @@ import { LimitHero } from "@/components/limit-hero";
 import { escapeBelongsToDraft } from "../src/core/limit-draft";
 import { MainThreadsBlock } from "@/components/main-threads";
 import { type LimitState, useLimit } from "@/hooks/use-limit";
-import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
+import { type CSSProperties, type ReactNode, useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { toast } from "sonner";
 import { useBbNavigate, useRealtime, useRpc } from "@get-bb/plugin-sdk/app";
@@ -304,6 +304,11 @@ export function HotspotPopover({ state, limit, close }: { state: StatusState; li
     mains: limit.status?.families ?? null,
     runsTurn,
   });
+  // The main threads block keeps the most rows it has shown, so the popover does not jump when a main thread ends its turn.
+  const mainRows = Math.min(part.mains?.length ?? 0, 3);
+  const heldRows = useRef(0);
+  heldRows.current = Math.max(heldRows.current, mainRows);
+  const heldMainRows = heldRows.current;
   const { sampledRunning, quietRunning, restBusy, restIdle } = part;
   const slots = buildSlots(limit.status?.available === true ? limit.status.limit : null, [
     ...sampledRunning.map((row) => ({ threadId: row.thread.threadId, title: row.thread.title })),
@@ -381,7 +386,7 @@ export function HotspotPopover({ state, limit, close }: { state: StatusState; li
                 <BbTotal bb={latest.bb} />
               )}
             </div>
-            <div data-pepel-area="places" className="min-h-18 shrink overflow-y-auto px-4 pt-1 max-md:pointer-coarse:min-h-24">
+            <div data-pepel-area="places" className="min-h-18 shrink-[100000] overflow-y-auto px-4 pt-1 max-md:pointer-coarse:min-h-24">
               {/*
                 The popover hangs from the footer, so any change in its height
                 moves everything above the change. The list keeps room for
@@ -449,7 +454,16 @@ export function HotspotPopover({ state, limit, close }: { state: StatusState; li
                 navigate.toThread(threadId);
               }}
             />
-            <div data-pepel-area="mains" className={cn("flex min-h-0 shrink-[4] flex-col overflow-hidden", part.mains !== null && part.mains.length > 0 && "min-h-20")}>
+            {/* Shrink factors (places 100000, Waiting 10, this 1) make the places list give up height first, then Waiting, then this; their sum stays above 1, or flexbox would apply only part of the shortfall. Its height is held at the most rows it has shown (up to three) as a flex basis, not a minimum: it holds while there is room and gives way, down to its floor, when there is not. */}
+            <div
+              data-pepel-area="mains"
+              style={{ "--rows": heldMainRows } as CSSProperties}
+              className={cn(
+                "flex min-h-0 shrink-[1] flex-col overflow-hidden",
+                heldMainRows > 0 &&
+                  "min-h-[74px] basis-[calc(1.625rem+var(--rows)*3rem)] max-md:pointer-coarse:min-h-[86px] max-md:pointer-coarse:basis-[calc(1.625rem+var(--rows)*3.75rem)]",
+              )}
+            >
               <MainThreadsBlock
                 mains={part.mains}
                 families={limit.status?.families ?? null}

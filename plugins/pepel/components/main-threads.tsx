@@ -87,8 +87,8 @@ export function MainThreadsBlock({
       <h4 title={MAIN_NEVER_HELD} className="shrink-0 pb-0.5 text-xs font-medium text-muted-foreground">
         Main threads · share of the limit
       </h4>
-      {/* About three rows tall, then it scrolls; the -mx-2 keeps the row highlight inside the clipping box. */}
-      <ul className="-mx-2 min-h-0 max-h-40 overflow-y-auto">
+      {/* Up to three whole rows (48 px, 60 px under a finger), then it scrolls; the -mx-2 keeps the row highlight inside the clipping box. */}
+      <ul className="-mx-2 min-h-0 max-h-36 overflow-y-auto max-md:pointer-coarse:max-h-45">
         {mains.map((thread) => (
           <MainThreadRow key={thread.threadId} thread={thread} family={byId.get(thread.threadId)} limit={limit} onOpen={() => onOpen(thread.threadId)} />
         ))}
