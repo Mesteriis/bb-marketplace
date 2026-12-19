@@ -36,7 +36,7 @@ export function ThreadRow({
   /** False when the latest reading left this thread out: CPU is unknown, memory is the last seen. */
   present: boolean;
   /** The place under the limit this thread holds while it runs a turn. */
-  slot?: { slot: number; over: boolean } | null;
+  slot?: { slot: number; lastSlot?: number; over: boolean } | null;
   /** Null while the overview loads. */
   running: boolean | null;
   hot: boolean;
@@ -69,7 +69,7 @@ export function ThreadRow({
             TOUCH,
           )}
         >
-          {slot === null ? null : <SlotBadge slot={slot.slot} over={slot.over} />}
+          {slot === null ? null : <SlotBadge slot={slot.slot} lastSlot={slot.lastSlot} over={slot.over} />}
           <span className="truncate decoration-muted-foreground/60 underline-offset-4 group-hover:underline">{title}</span>
           {/* The badge already says it runs; without one, a phone's row has no room for the tag. */}
           {slot === null && running === true ? (

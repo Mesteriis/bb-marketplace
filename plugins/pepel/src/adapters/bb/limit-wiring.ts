@@ -14,10 +14,11 @@ import type { Sample, SampleView } from "../../../lib/schemas";
 import { formatWhen } from "../../../lib/report";
 import { describeLimit } from "../../core/limit-text";
 import { waitCause } from "../../core/wait-cause";
-import { createAdmissionGate, DEFAULT_TIMEOUT_MS, withTimeout } from "./admission-gate";
+import { createAdmissionGate, DEFAULT_TIMEOUT_MS, guardWeights, withTimeout } from "./admission-gate";
 import { registerAgentInstructions } from "./agent-instructions";
 import { createDispatchHandler, createRecheck, splitRunning } from "./dispatch-wiring";
 import { createFamilies } from "./families";
+import { createHeavyTracker } from "./heavy-tracker";
 import { type LimitCli, createLimitCli } from "./limit-cli";
 import type { LimitStore } from "./limit-store";
 import { type LimitStatus, LimitRefused, createLimiter } from "./limiter";
@@ -43,6 +44,8 @@ export interface LimitDeps {
   now?: () => number;
   /** How long the start-up read of the queue may take; default 10000. */
   queueReadTimeoutMs?: number;
+  /** Logical cores, for turning a thread's share of the machine into cores; default the machine's. */
+  cpuCores?: number;
 }
 
 export function createLimitWiring(args: {
@@ -67,26 +70,31 @@ export function createLimitWiring(args: {
     warn: (message) => bb.log.warn(message),
   });
 
-  // The rules text for threads reads this memory copy of the setting: it is
+  // The rules text for threads and the weight of a place read this memory copy of the settings: it is
   // refreshed once at load and on every settings change, never on the thread-start path.
   // A change that arrives before the first read finishes wins over that older read.
-  let agentInstructionsOn = true;
-  let agentInstructionsChanged = false;
+  const mirror = { agentInstructions: true, heavyWeight: true, sampleIntervalSeconds: 60 };
+  let mirrorChanged = false;
   void settings.get().then(
     (values) => {
-      if (!agentInstructionsChanged) agentInstructionsOn = values.agentInstructions;
+      if (mirrorChanged) return;
+      mirror.agentInstructions = values.agentInstructions;
+      mirror.heavyWeight = values.heavyWeight;
+      mirror.sampleIntervalSeconds = values.sampleIntervalSeconds;
     },
     (error: unknown) => {
-      bb.log.warn(`cannot read the agentInstructions setting: ${error instanceof Error ? error.message : String(error)}`);
+      bb.log.warn(`cannot read the settings the thread rules use: ${error instanceof Error ? error.message : String(error)}`);
     },
   );
   settings.onChange((next) => {
-    agentInstructionsChanged = true;
-    agentInstructionsOn = next.agentInstructions;
+    mirrorChanged = true;
+    mirror.agentInstructions = next.agentInstructions;
+    mirror.heavyWeight = next.heavyWeight;
+    mirror.sampleIntervalSeconds = next.sampleIntervalSeconds;
   });
   registerAgentInstructions({
     contribute: (provider) => bb.agents.contributeInstructions(provider),
-    enabled: () => agentInstructionsOn,
+    enabled: () => mirror.agentInstructions,
     parentOf: (id) => parents.parentOf(id),
   });
   // The status reads every thread; callers inside the window (popover refetches, the tool, the CLI) share one read.
@@ -96,6 +104,13 @@ export function createLimitWiring(args: {
     deps.now ?? (() => Date.now()),
     deps.threadsReadWindowMs ?? 2000,
   );
+  // Which running threads keep a whole core busy (they take two places); read from memory on every decision.
+  const heavy = createHeavyTracker({
+    enabled: () => mirror.heavyWeight,
+    now: deps.now ?? (() => Date.now()),
+    intervalMs: () => mirror.sampleIntervalSeconds * 1_000,
+  });
+  const weightOf = guardWeights((id) => heavy.weightOf(id), (message) => bb.log.warn(message));
   // The priorities the owner set, and the threads whose queued messages this plugin holds.
   const families = createFamilies({
     parents,
@@ -160,6 +175,7 @@ export function createLimitWiring(args: {
       createAdmissionGate({
         parents,
         families: families.forGate,
+        weightOf,
         limit: () => limiter.current(),
         listRunning: (options) => bb.sdk.threads.listRunning(options),
         timeoutMs: deps.listRunningTimeoutMs,
@@ -228,11 +244,13 @@ export function createLimitWiring(args: {
       const rows = families.status({
         limit: limiter.current().limit,
         running: split.running.map((entry) => ({ id: entry.threadId })),
+        weightOf,
         mains: split.mains.map((entry) => ({ id: entry.threadId })),
         runningIds: new Set(active.map((entry) => entry.threadId)),
         titleOf: (id) => titles.get(id) ?? null,
       });
-      return { running: split.running.slice(0, 50), families: rows.slice(0, 50), titles };
+      const running = split.running.slice(0, 50).map((entry) => ({ ...entry, weight: weightOf(entry.threadId) }));
+      return { running, families: rows.slice(0, 50), titles };
     } catch {
       return null;
     }
@@ -253,6 +271,21 @@ export function createLimitWiring(args: {
       since: row.since,
     }));
   }
+  /**
+   * One stored sample's load, for the weight of a place: every thread's share of the machine becomes cores,
+   * and the threads running now are asked of BB (bounded). Never throws; without the running list nothing is
+   * recorded, and the marks run out by themselves after three intervals.
+   */
+  async function observeLoad(at: number, shares: ReadonlyMap<string, number>): Promise<void> {
+    try {
+      const listed = await withTimeout((signal) => bb.sdk.threads.listRunning({ signal }), deps.listRunningTimeoutMs ?? DEFAULT_TIMEOUT_MS);
+      const logical = deps.cpuCores ?? cores;
+      const used = new Map([...shares].map(([id, share]) => [id, (share / 100) * logical] as const));
+      heavy.observe(at, used, listed.map((entry) => entry.id));
+    } catch {
+      // The marks expire on their own; nothing to report on every sample.
+    }
+  }
   /** A refused hold is the user's input, not a server fault. */
   async function limitCall<T>(work: () => Promise<T>): Promise<T> {
     try {
@@ -269,7 +302,7 @@ export function createLimitWiring(args: {
     return describeLimit(status, limitStore.changes(0, Date.now(), 5), clockText, listed, queue, Date.now()).join("\n");
   }
 
-  return { parents, families, limiter, recheckQueue, runningThreads, limitView, limitCall, limitText };
+  return { parents, families, limiter, recheckQueue, runningThreads, observeLoad, limitView, limitCall, limitText };
 }
 
 export type LimitWiring = ReturnType<typeof createLimitWiring>;

@@ -7,19 +7,26 @@
 export interface SlotThread {
   threadId: string;
   title: string | null;
+  /** Places the thread takes; 1 when absent. */
+  weight?: 1 | 2;
 }
 
 export interface SlotRow {
-  /** 1-based place. */
+  /** 1-based place; for a heavy row, the first of its two. */
   slot: number;
+  /** A heavy row only: its second place. */
+  lastSlot?: number;
+  /** A heavy row only: it keeps a whole core busy and takes two places. */
+  weight?: 2;
   threadId: string;
   title: string | null;
-  /** Still running although the limit is now lower than its place. */
+  /** Still running although the limit is now lower than its last place. */
   over: boolean;
 }
 
 export interface Slots {
   rows: SlotRow[];
+  /** Places taken: the sum of the rows' weights. */
   occupied: number;
   /** Places under the limit nobody holds. */
   free: number;
@@ -35,22 +42,36 @@ const FREE_ROWS = 2;
 
 /** `limit` null: the limit cannot be read, so nothing is called free or over. */
 export function buildSlots(limit: number | null, running: readonly SlotThread[]): Slots {
-  const rows = running.map((thread, index) => ({
-    slot: index + 1,
-    threadId: thread.threadId,
-    title: thread.title,
-    over: limit !== null && index >= limit,
-  }));
-  const free = limit === null ? 0 : Math.max(0, limit - running.length);
+  let next = 1;
+  const rows = running.map((thread): SlotRow => {
+    const heavy = thread.weight === 2;
+    const slot = next;
+    next += heavy ? 2 : 1;
+    const last = next - 1;
+    return {
+      slot,
+      ...(heavy ? { lastSlot: last, weight: 2 as const } : {}),
+      threadId: thread.threadId,
+      title: thread.title,
+      over: limit !== null && last > limit,
+    };
+  });
+  const occupied = next - 1;
+  const free = limit === null ? 0 : Math.max(0, limit - occupied);
   const freeShown = Math.min(free, FREE_ROWS);
   return {
     rows,
-    occupied: running.length,
+    occupied,
     free,
     freeShown,
     freeHidden: free - freeShown,
     over: rows.filter((row) => row.over).length,
   };
+}
+
+/** Places the running subthreads take (a heavy one takes two); null when the list is unknown. */
+export function placesUsed(running: readonly { weight: 1 | 2 }[] | null): number | null {
+  return running === null ? null : running.reduce((sum, entry) => sum + entry.weight, 0);
 }
 
 const percent = (value: number, of: number) => Math.round((value / of) * 1000) / 10;

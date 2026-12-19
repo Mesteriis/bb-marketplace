@@ -22,6 +22,8 @@ export interface AdmissionInput {
   /** undefined: the directory does not know the thread. */
   parentOf(threadId: string): string | null | undefined;
   hasChildren(threadId: string): boolean;
+  /** How many places a running thread takes (1 or 2); without it every thread takes one. The asking thread is never weighed. */
+  weightOf?(threadId: string): number;
   /** Without this field the decision works as without shares. */
   families?: {
     /** undefined: the root of the thread is unknown; it takes no part in shares. */
@@ -68,7 +70,9 @@ export function decideAdmission(input: AdmissionInput): Admission {
   const counted = input.running.filter(
     (entry) => entry.hostId === input.limitHostId && entry.id !== thread.id && input.parentOf(entry.id) !== null,
   );
-  if (counted.length >= limit) return { action: "wait", cause: "limit", running: counted.length, limit };
+  const weightOf = input.weightOf ?? (() => 1);
+  const used = counted.reduce((sum, entry) => sum + weightOf(entry.id), 0);
+  if (used >= limit) return { action: "wait", cause: "limit", running: used, limit };
   return input.families ? decideByShares(input, counted, limit, input.families) : { action: "proceed", why: "free" };
 }
 
@@ -79,11 +83,13 @@ function decideByShares(
   limit: number,
   families: NonNullable<AdmissionInput["families"]>,
 ): Admission {
+  const weightOf = input.weightOf ?? (() => 1);
   const own = families.rootOf(input.thread.id);
   if (own === undefined) return { action: "proceed", why: "free" };
 
   const { runningByRoot, waitingByRoot } = familyLoad({
     running: counted,
+    weightOf,
     waiting: families.waiting,
     // All running threads, not just the counted ones: a waiting thread that already runs is not waiting.
     runningIds: new Set(input.running.map((entry) => entry.id)),

@@ -26,6 +26,7 @@ function make(overrides = {}) {
         return RUNNING;
       }),
     warn: overrides.warn ?? warn,
+    weightOf: overrides.weightOf,
   });
   return { gate, parents, warnings, calls };
 }
@@ -158,4 +159,29 @@ test("a subthread with a free place lists the running threads once", async () =>
   const { gate, calls } = make({ limit: () => ({ limit: 3, hostId: "h1" }) });
   assert.deepEqual(await gate.decide(ctx(SUB)), { action: "proceed" });
   assert.equal(calls.listRunning, 1);
+});
+
+// ---- the weight of a place (0.4, task 8) ----
+
+test("a heavy running subthread takes two places at the gate", async () => {
+  const { gate } = make({ limit: () => ({ limit: 3, hostId: "h1" }), weightOf: (id) => (id === "thr_a" ? 2 : 1) });
+  assert.deepEqual(await gate.decide(ctx(SUB)), { action: "wait", reason: "3 of 3 subthreads running" });
+});
+
+test("a weight reader that throws counts every weight as one, and warns once for the whole run", async () => {
+  const { gate, warnings } = make({
+    limit: () => ({ limit: 3, hostId: "h1" }),
+    weightOf: () => {
+      throw new Error("memory unreadable");
+    },
+  });
+  assert.deepEqual(await gate.decide(ctx(SUB)), { action: "proceed" });
+  assert.deepEqual(await gate.decide(ctx(SUB)), { action: "proceed" });
+  assert.equal(warnings.length, 1);
+  assert.match(warnings[0], /weights/);
+});
+
+test("a weight other than two counts as one", async () => {
+  const { gate } = make({ limit: () => ({ limit: 3, hostId: "h1" }), weightOf: () => 7 });
+  assert.deepEqual(await gate.decide(ctx(SUB)), { action: "proceed" });
 });

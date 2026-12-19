@@ -82,6 +82,11 @@ export function defineSettings(bb: BbPluginApi) {
       label: "Offer \"Kill processes\" for a thread (footer popover and bb makosh-pepel kill)",
       default: true,
     },
+    heavyWeight: {
+      type: "boolean",
+      label: "Count a subthread that keeps a whole core busy as two places",
+      default: true,
+    },
     agentInstructions: {
       type: "boolean",
       label: "Tell agents about the subthread limit and Makosh Pepel's tools",

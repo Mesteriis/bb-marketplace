@@ -62,3 +62,14 @@ test("a root that is not a known main thread is listed but its priority cannot b
   const families = buildFamilies({ ...base, rootOf: (id) => (id === "o1" ? "o0" : ROOTS[id]), running: [{ id: "o1" }, { id: "s1" }], mains: [], waiting: [] });
   assert.deepEqual(families.map((f) => [f.threadId, f.settable]), [["m1", true], ["o0", false]]);
 });
+
+test("a family's running count is the sum of its subthreads' weights", () => {
+  const families = buildFamilies({
+    ...base,
+    running: [{ id: "s1" }, { id: "s2" }, { id: "s3" }],
+    weightOf: (id) => (id === "s1" ? 2 : 1),
+    mains: [],
+    waiting: [],
+  });
+  assert.deepEqual(families.map((family) => [family.threadId, family.running, family.share]), [["m1", 3, 2], ["m3", 1, 2]]);
+});

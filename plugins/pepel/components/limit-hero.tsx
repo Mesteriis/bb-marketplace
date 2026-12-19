@@ -8,8 +8,8 @@ import { type LimitState, STEP_HOLD_HOURS } from "@/hooks/use-limit";
 import { clockText } from "@/lib/present";
 import { cn } from "@/lib/utils";
 import { LIMIT_DRAFT_ATTRIBUTE } from "../src/core/limit-draft";
-import { changeSentence, holdLine, subthreadsWord } from "../src/core/limit-text";
-import { markLabel, parseLimitDraft, scaleLabel, scaleMarks, stepTarget } from "../src/core/slots";
+import { changeSentence, holdLine, placesCaption, subthreadsWord } from "../src/core/limit-text";
+import { markLabel, parseLimitDraft, placesUsed, scaleLabel, scaleMarks, stepTarget } from "../src/core/slots";
 
 const STEP_BUTTON =
   "grid size-7 place-items-center rounded-md text-muted-foreground outline-none hover:bg-state-hover hover:text-foreground focus-visible:ring-1 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-40 max-md:pointer-coarse:size-11";
@@ -97,7 +97,10 @@ export function LimitHero({ state }: { state: LimitState }) {
     );
   }
 
-  const running = status.running?.length ?? null;
+  const subthreads = status.running?.length ?? null;
+  // The count is of places: a heavy subthread takes two, and then the line says how many subthreads hold them.
+  const running = placesUsed(status.running);
+  const heavy = status.running?.some((thread) => thread.weight > 1) === true;
   const scale = scaleMarks(status);
   const held = status.hold;
 
@@ -112,7 +115,7 @@ export function LimitHero({ state }: { state: LimitState }) {
             </span>
           </p>
           <p className="mt-1 text-xs text-muted-foreground">
-            {subthreadsWord(running ?? 0, status.available ? status.limit : null)}
+            {heavy ? placesCaption(subthreads ?? 0) : subthreadsWord(running ?? 0, status.available ? status.limit : null)}
           </p>
         </div>
         {status.available && status.limit !== null ? (

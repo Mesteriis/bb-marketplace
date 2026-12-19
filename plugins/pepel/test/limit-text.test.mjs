@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { holdLine, familyCaption, mainsOutside, changeLine, describeLimit, changeSentence, limitLabel, subthreadsRunning, threadsHint } from "../src/core/limit-text.ts";
+import { holdLine, familyCaption, mainsOutside, changeLine, describeLimit, changeSentence, limitLabel, subthreadsRunning, threadsHint, placesWord } from "../src/core/limit-text.ts";
 
 const clock = (at) => `t${at}`;
 const status = (over = {}) => ({
@@ -158,4 +158,16 @@ test("describeLimit prints no waiting block for an empty or missing queue", () =
   for (const queue of [null, []]) {
     assert.ok(!describeLimit(status(), [], clock, null, queue, 0).some((line) => line.startsWith("Waiting")));
   }
+});
+
+test("places read as used of the limit, with the subthreads that hold them", () => {
+  assert.equal(placesWord(3, 4, 2), "3 of 4 places · 2 subthreads");
+  assert.equal(placesWord(2, 4, 1), "2 of 4 places · 1 subthread");
+  assert.equal(placesWord(2, null, 1), "2 places · 1 subthread");
+});
+
+test("the hint names the places only when a heavy subthread makes them differ from the subthreads", () => {
+  assert.equal(threadsHint(2, 4, 0, 3), "3 of 4 places · 2 subthreads");
+  assert.equal(threadsHint(2, 4, 1, 3), "3 of 4 places · 2 subthreads · 1 main thread outside the limit");
+  assert.equal(threadsHint(2, 4, 1, 2), "2 of 4 subthreads running · 1 main thread outside the limit");
 });

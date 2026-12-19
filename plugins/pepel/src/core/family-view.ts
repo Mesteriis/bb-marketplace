@@ -15,6 +15,8 @@ export interface FamilyLoad {
 export function familyLoad(input: {
   /** The subthreads that count as running. */
   running: readonly { id: string }[];
+  /** Places a running subthread takes; without it every one takes one. */
+  weightOf?(threadId: string): number;
   waiting: readonly string[];
   /** Every running thread; a waiting thread among them has already started. */
   runningIds: ReadonlySet<string>;
@@ -25,7 +27,7 @@ export function familyLoad(input: {
   const runningByRoot = new Map<string, number>();
   for (const entry of input.running) {
     const root = input.rootOf(entry.id);
-    if (root !== undefined) runningByRoot.set(root, (runningByRoot.get(root) ?? 0) + 1);
+    if (root !== undefined) runningByRoot.set(root, (runningByRoot.get(root) ?? 0) + (input.weightOf?.(entry.id) ?? 1));
   }
   const waitingByRoot = new Map<string, number>();
   for (const id of input.waiting) {
@@ -58,6 +60,8 @@ const label = (row: FamilyRow): string => row.title ?? row.threadId;
 export function buildFamilies(input: {
   limit: number | null;
   running: readonly { id: string }[];
+  /** Places a running subthread takes; without it every one takes one. */
+  weightOf?(threadId: string): number;
   /** Running main threads. */
   mains: readonly { id: string }[];
   waiting: readonly string[];

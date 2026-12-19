@@ -20,6 +20,7 @@ export function createFamilies(deps: { parents: ThreadParents; priorities: Prior
     status(input: {
       limit: number | null;
       running: readonly { id: string }[];
+      weightOf?(threadId: string): number;
       mains: readonly { id: string }[];
       runningIds: ReadonlySet<string>;
       titleOf(threadId: string): string | null;

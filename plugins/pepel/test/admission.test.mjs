@@ -300,3 +300,55 @@ test("a running thread with an unknown root still counts against the limit", () 
     { action: "wait", cause: "limit", running: 2, limit: 2 },
   );
 });
+
+// ---- the weight of a place (0.4, task 8) ----
+
+const weights = (heavy) => (id) => (heavy.includes(id) ? 2 : 1);
+
+test("a heavy subthread takes two places of the limit", () => {
+  assert.deepEqual(
+    decideAdmission(input({ limit: 4, running: onA("thr_a1", "thr_a2", "thr_b1"), weightOf: weights(["thr_a1"]) }, FAMILY_DIRECTORY)),
+    { action: "wait", cause: "limit", running: 4, limit: 4 },
+  );
+});
+
+test("a free place is a place for a new subthread, whatever the others weigh", () => {
+  assert.deepEqual(
+    decideAdmission(input({ limit: 4, running: onA("thr_a1", "thr_a2"), weightOf: weights(["thr_a1"]) }, FAMILY_DIRECTORY)),
+    { action: "proceed", why: "free" },
+  );
+});
+
+test("the thread that asks weighs one even when it is marked heavy", () => {
+  assert.deepEqual(
+    decideAdmission(input({ limit: 3, thread: { id: "thr_a1", status: "idle", parentThreadId: "thr_m1" }, running: onA("thr_a2", "thr_b1"), weightOf: weights(["thr_a1"]) }, FAMILY_DIRECTORY)),
+    { action: "proceed", why: "free" },
+  );
+});
+
+test("weight only counts running subthreads, so a sum above the limit just makes new ones wait", () => {
+  assert.deepEqual(
+    decideAdmission(input({ limit: 2, running: onA("thr_a1", "thr_a2"), weightOf: weights(["thr_a1", "thr_a2"]) }, FAMILY_DIRECTORY)),
+    { action: "wait", cause: "limit", running: 4, limit: 2 },
+  );
+});
+
+test("a family's running count is the sum of its subthreads' weights", () => {
+  const withWeight = (heavy) =>
+    decideAdmission(input({
+      thread: { id: "thr_a2", status: "idle", parentThreadId: "thr_m1" },
+      limit: 4,
+      running: onA("thr_a1"),
+      weightOf: weights(heavy),
+      families: { rootOf: (id) => ROOTS[id], priorityOf: () => "normal", waiting: ["thr_b1"] },
+    }, FAMILY_DIRECTORY));
+  assert.deepEqual(withWeight([]), { action: "proceed", why: "free" });
+  assert.deepEqual(withWeight(["thr_a1"]), { action: "wait", cause: "share", familyRunning: 2, share: 2 });
+});
+
+test("weightOf in a reply to its own parent or a joining turn changes nothing", () => {
+  assert.deepEqual(
+    decideAdmission(input({ attempt: "join-turn", limit: 1, running: onA("thr_a1"), weightOf: weights(["thr_a1"]) }, FAMILY_DIRECTORY)),
+    { action: "proceed", why: "joining" },
+  );
+});

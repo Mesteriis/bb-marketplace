@@ -87,9 +87,22 @@ export function subthreadsRunning(running: number, limit: number | null): string
   return `${running}${limit === null ? "" : ` of ${limit}`} ${subthreadsWord(running, limit)}`;
 }
 
-/** `3 of 8 subthreads running · 2 main threads outside the limit`; the suffix is left out with no main threads. */
-export function threadsHint(running: number, limit: number | null, mains: number | null): string {
-  const subthreads = subthreadsRunning(running, limit);
+/** `places · 2 subthreads`: the words after the count when a heavy subthread makes places and subthreads differ. */
+export function placesCaption(subthreads: number): string {
+  return `places · ${subthreads} ${subthreads === 1 ? "subthread" : "subthreads"}`;
+}
+
+/** `3 of 4 places · 2 subthreads`; without a readable limit `3 places · 2 subthreads`. */
+export function placesWord(used: number, limit: number | null, subthreads: number): string {
+  return `${used}${limit === null ? "" : ` of ${limit}`} ${placesCaption(subthreads)}`;
+}
+
+/**
+ * `3 of 8 subthreads running · 2 main threads outside the limit`; the suffix is left out with no main threads.
+ * `places`: the places the subthreads take; when it differs from `running` the count reads in places.
+ */
+export function threadsHint(running: number, limit: number | null, mains: number | null, places: number = running): string {
+  const subthreads = places === running ? subthreadsRunning(running, limit) : placesWord(places, limit, running);
   return mains === null || mains === 0 ? subthreads : `${subthreads} · ${mains} main ${mains === 1 ? "thread" : "threads"} outside the limit`;
 }
 

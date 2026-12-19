@@ -117,3 +117,26 @@ test("a typed limit is a whole number from 0 to the host's automatic limit", () 
   for (const draft of ["19", "-1", "2.5", "", "x"]) assert.equal(parseLimitDraft(draft, 18), null, draft);
   assert.equal(parseLimitDraft("4", null), null);
 });
+
+test("a heavy row takes two consecutive places and the free places are the limit minus the weights", () => {
+  const slots = buildSlots(4, [{ ...t(1), weight: 2 }, { ...t(2), weight: 1 }]);
+  assert.deepEqual(slots.rows, [
+    { slot: 1, lastSlot: 2, weight: 2, threadId: "thr_1", title: "T1", over: false },
+    { slot: 3, threadId: "thr_2", title: "T2", over: false },
+  ]);
+  assert.deepEqual([slots.occupied, slots.free, slots.freeShown, slots.over], [3, 1, 1, 0]);
+});
+
+test("a heavy row is over when its last place is above the limit", () => {
+  const slots = buildSlots(2, [{ ...t(1), weight: 1 }, { ...t(2), weight: 2 }]);
+  assert.deepEqual(slots.rows.map((row) => [row.slot, row.lastSlot ?? null, row.over]), [[1, null, false], [2, 3, true]]);
+  assert.deepEqual([slots.occupied, slots.free, slots.over], [3, 0, 1]);
+  const straddling = buildSlots(3, [{ ...t(1), weight: 1 }, { ...t(2), weight: 2 }]);
+  assert.deepEqual(straddling.rows.map((row) => row.over), [false, false]);
+  const edge = buildSlots(3, [{ ...t(1), weight: 2 }, { ...t(2), weight: 2 }]);
+  assert.deepEqual(edge.rows.map((row) => [row.slot, row.lastSlot ?? null, row.over]), [[1, 2, false], [3, 4, true]]);
+});
+
+test("free places never go below zero with heavy rows over the limit", () => {
+  assert.equal(buildSlots(2, [{ ...t(1), weight: 2 }, { ...t(2), weight: 2 }]).free, 0);
+});

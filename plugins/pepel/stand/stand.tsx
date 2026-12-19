@@ -6,6 +6,7 @@ import { HotspotPopover } from "@/components/footer-indicator";
 import { FooterPill } from "@/components/footer-pill";
 import { useLimit } from "@/hooks/use-limit";
 import { footerView } from "@/lib/footer";
+import { placesUsed } from "./src/core/slots";
 
 function Harness({ status, closed }: { status: any; closed: () => void }) {
   const limit = useLimit();
@@ -14,7 +15,7 @@ function Harness({ status, closed }: { status: any; closed: () => void }) {
     <>
       <div id="pill" className="text-xs">
         <FooterPill
-          running={limit.status?.running?.length ?? null}
+          running={placesUsed(limit.status?.running ?? null)}
           limit={limit.status?.available === true ? limit.status.limit : null}
           cpu={view.cpu}
           cpuPercent={status.latest?.cpu ?? null}

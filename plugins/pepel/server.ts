@@ -278,7 +278,7 @@ export async function createHotspot(bb: BbPluginApi, deps: HotspotDeps = {}): Pr
     return latestSample();
   }
 
-  async function record(sample: Sample): Promise<void> {
+  async function record(sample: Sample, shares: ReadonlyMap<string, number> | null | undefined): Promise<void> {
     const { sampleIntervalSeconds, cpuThreshold } = await settings.get();
     const result = step(detector, sample, {
       cpuThreshold,
@@ -307,6 +307,8 @@ export async function createHotspot(bb: BbPluginApi, deps: HotspotDeps = {}): Pr
     });
     // Not awaited: the limiter shells out to `bb`, and the sampler must not wait on it.
     void limiter.onSample(sample);
+    // Not awaited either: it asks BB which threads run, and the sampler must not wait on that.
+    if (shares != null) void limitWiring.observeLoad(sample.at, shares);
   }
 
   // The server has no toast API, so it publishes the opening and every open
@@ -442,14 +444,14 @@ export async function createHotspot(bb: BbPluginApi, deps: HotspotDeps = {}): Pr
         wasLive = live;
         if (due || live) {
           try {
-            const { live: now, stored } = await takeReading(started, { store: due });
+            const { live: now, stored, threadShares } = await takeReading(started, { store: due });
             // Unloaded while `ps` ran: this generation must not write any more.
             if (signal.aborted) return;
             lastLive = now;
             lastLiveTick = tick;
             if (stored !== null) {
               lastStoredTick = tick;
-              await record(stored);
+              await record(stored, threadShares);
             }
             if (live) {
               const payload: LiveSignal = await view(now);

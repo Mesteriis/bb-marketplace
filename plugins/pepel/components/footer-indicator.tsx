@@ -22,7 +22,7 @@ import { pct } from "../lib/present";
 import { RUNNING_CHANGED, SAMPLED } from "../lib/signals";
 import { mainsOutside, threadsHint } from "../src/core/limit-text";
 import { partitionThreads } from "../src/core/thread-partition";
-import { buildSlots, pillLayout } from "../src/core/slots";
+import { buildSlots, pillLayout, placesUsed } from "../src/core/slots";
 import { cn } from "../lib/utils";
 import { type StatusState, useStatus } from "../hooks/use-status";
 import { useListHold, useNoShrink, useSteadyThreads } from "../hooks/use-steady-list";
@@ -112,12 +112,16 @@ export function FooterIndicator() {
   const line = fitFooter(view, box?.width ?? Number.POSITIVE_INFINITY, (text, size) =>
     box === null ? 0 : textWidth(text, size === "stack" ? box.stack : box.line),
   );
-  const running = limit.status?.running?.length ?? null;
+  // The pill counts places: a heavy subthread takes two.
+  const running = placesUsed(limit.status?.running ?? null);
+  const subthreads = limit.status?.running?.length ?? null;
   const hostLimit = limit.status?.available === true ? limit.status.limit : null;
   // The two-line readout when the row has room for it; the text line when it does not, or before the first sample.
   const layout = status?.latest == null ? "text" : pillLayout((box?.width ?? Number.POSITIVE_INFINITY) + ICON_AND_GAP);
   const threadsNote =
-    running === null ? "" : `\n${threadsHint(running, hostLimit, mainsOutside(limit.status?.families ?? null))}`;
+    running === null || subthreads === null
+      ? ""
+      : `\n${threadsHint(subthreads, hostLimit, mainsOutside(limit.status?.families ?? null), running)}`;
   const tooltip =
     state.error !== null && status === null ? `Hotspot: can't read the sampler (${state.error})` : `${view.tooltip}${threadsNote}`;
   return createPortal(
@@ -312,10 +316,14 @@ export function HotspotPopover({ state, limit, close }: { state: StatusState; li
     setHeldRows((held) => Math.max(held, mainRows));
   }, [mainRows]);
   const { sampledRunning, quietRunning, restBusy, restIdle } = part;
-  const slots = buildSlots(limit.status?.available === true ? limit.status.limit : null, [
-    ...sampledRunning.map((row) => ({ threadId: row.thread.threadId, title: row.thread.title })),
-    ...quietRunning,
-  ]);
+  const weightById = new Map((limit.status?.running ?? []).map((thread) => [thread.threadId, thread.weight] as const));
+  const slots = buildSlots(
+    limit.status?.available === true ? limit.status.limit : null,
+    [
+      ...sampledRunning.map((row) => ({ threadId: row.thread.threadId, title: row.thread.title })),
+      ...quietRunning,
+    ].map((row) => ({ ...row, weight: weightById.get(row.threadId) ?? 1 })),
+  );
   const slotOf = new Map(slots.rows.map((row) => [row.threadId, row] as const));
   const rest = showIdle ? [...restBusy, ...restIdle] : restBusy;
   const cpuThreshold = status?.cpuThreshold ?? 80;

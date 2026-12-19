@@ -34,11 +34,16 @@ const family = (n, title, priority, running, share, waiting, mainRunning, settab
   settable,
 });
 
-const subthreads = (count) =>
-  Array.from({ length: count }, (_, index) => ({ threadId: `thr_sub${index + 1}`, title: `Subthread ${index + 1}: task ${index + 1}` }));
+/** `heavy`: the 1-based numbers of the subthreads that keep a whole core busy and take two places. */
+const subthreads = (count, heavy = []) =>
+  Array.from({ length: count }, (_, index) => ({
+    threadId: `thr_sub${index + 1}`,
+    title: `Subthread ${index + 1}: task ${index + 1}`,
+    weight: heavy.includes(index + 1) ? 2 : 1,
+  }));
 
 /** A status with the fields every state shares; `over` replaces what differs. */
-function status({ limit = 8, running = 0, families, ...over }) {
+function status({ limit = 8, running = 0, heavy = [], families, ...over }) {
   return {
     available: true,
     hostId: "local",
@@ -50,7 +55,7 @@ function status({ limit = 8, running = 0, families, ...over }) {
     min: 2,
     max: 12,
     last: { at: NOW - 20 * MINUTE, from: limit + 1, to: limit, source: "rule", cause: "load", load1: 5.2, load5: 4.1, pressure: "normal", thermal: 1, bbShare: 0.4 },
-    running: subthreads(running),
+    running: subthreads(running, heavy),
     families,
     queue: null,
     ...over,
@@ -132,6 +137,10 @@ export const STATES = {
     }),
     openWaiting: true,
   },
+  // One heavy subthread (places 1–2) and an ordinary one (place 3) under a limit of 4: one place is free.
+  heavy: { status: status({ limit: 4, running: 2, heavy: [1], families: [family(1, "Main: plan the release", "normal", 3, 4, 0, true)] }) },
+  // The same two subthreads under a limit of 2: the heavy row's second place and the ordinary row are over.
+  "heavy-over": { status: status({ limit: 2, running: 2, heavy: [1], families: [family(1, "Main: plan the release", "normal", 3, 2, 0, true)] }) },
   editing: { status: status({ limit: 5, running: 3, families: THREE }), editLimit: true },
 };
 

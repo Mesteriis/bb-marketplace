@@ -28,23 +28,46 @@ export function BbTotal({ bb }: { bb: NonNullable<NonNullable<Status["latest"]>[
   );
 }
 
-/** The numbered place a running thread holds; amber when the limit dropped below it. */
-export function SlotBadge({ slot, over }: { slot: number; over: boolean }) {
-  return (
+/**
+ * The numbered place a running thread holds; amber when the limit dropped below it. A heavy thread holds two
+ * places, shown as `1–2` and marked `×2`.
+ */
+export function SlotBadge({ slot, lastSlot, over }: { slot: number; lastSlot?: number; over: boolean }) {
+  const heavy = lastSlot !== undefined;
+  const badge = (
     <span
-      title={over ? "Running above the limit; it finishes its turn" : `Place ${slot} under the limit`}
+      title={
+        over
+          ? "Running above the limit; it finishes its turn"
+          : heavy
+            ? `Places ${slot}–${lastSlot} under the limit`
+            : `Place ${slot} under the limit`
+      }
       className={cn(
-        "grid size-[18px] shrink-0 place-items-center rounded-[5px] text-[11px] leading-none font-bold tabular-nums",
+        "grid h-[18px] shrink-0 place-items-center rounded-[5px] text-[11px] leading-none font-bold tabular-nums",
+        heavy ? "min-w-[18px] px-1" : "w-[18px]",
         over ? "bg-[var(--warning)] text-background" : "bg-primary text-primary-foreground",
       )}
     >
-      {slot}
+      {heavy ? `${slot}–${lastSlot}` : slot}
     </span>
+  );
+  if (!heavy) return badge;
+  return (
+    <>
+      {badge}
+      <span
+        title="Keeps a whole core busy; counts as two places"
+        className="shrink-0 text-[11px] leading-none font-semibold tabular-nums text-muted-foreground"
+      >
+        ×2
+      </span>
+    </>
   );
 }
 
 /** A running thread the reading left out: it holds a place but its CPU and memory are not known. */
-export function QuietSlotRow({ slot, title, onOpen }: { slot: { slot: number; over: boolean } | null; title: string; onOpen: () => void }) {
+export function QuietSlotRow({ slot, title, onOpen }: { slot: { slot: number; lastSlot?: number; over: boolean } | null; title: string; onOpen: () => void }) {
   return (
     <li className="-mx-2 my-0.5 flex items-center gap-3 rounded-md bg-muted/40 pl-2">
       <button
@@ -56,7 +79,7 @@ export function QuietSlotRow({ slot, title, onOpen }: { slot: { slot: number; ov
           TOUCH,
         )}
       >
-        {slot === null ? null : <SlotBadge slot={slot.slot} over={slot.over} />}
+        {slot === null ? null : <SlotBadge slot={slot.slot} lastSlot={slot.lastSlot} over={slot.over} />}
         <span className="truncate decoration-muted-foreground/60 underline-offset-4 group-hover:underline">{title}</span>
       </button>
       <span className={cn(CPU_COLUMN, "text-muted-foreground")}>—</span>

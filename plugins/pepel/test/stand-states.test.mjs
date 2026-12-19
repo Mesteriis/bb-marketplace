@@ -20,6 +20,8 @@ const NAMES = [
   "waiting-collapsed",
   "waiting-open",
   "waiting-crowded",
+  "heavy",
+  "heavy-over",
   "editing",
   "cleanup-finished",
   "cleanup-finished-ticked",
@@ -119,4 +121,14 @@ test("the cleanup states perform the clicks that reach their phase", () => {
   assert.deepEqual(done.clicks.at(-1), { text: "Remove" });
   assert.deepEqual(done.outcome.results.map((result) => [result.ok, result.detail]), [[true, "archived"], [false, "HTTP 503"]]);
   assert.equal(done.outcome.stale.length, 1);
+});
+
+test("heavy has one heavy and one ordinary subthread under a limit of 4, leaving one place free", () => {
+  const { running, limit } = STATES.heavy.status;
+  assert.deepEqual([limit, running.map((thread) => thread.weight)], [4, [2, 1]]);
+});
+
+test("heavy-over has the same two subthreads under a limit of 2", () => {
+  const { running, limit } = STATES["heavy-over"].status;
+  assert.deepEqual([limit, running.map((thread) => thread.weight)], [2, [2, 1]]);
 });

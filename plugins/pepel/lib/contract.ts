@@ -83,7 +83,16 @@ export const limitStatusSchema = z.object({
   max: z.number(),
   last: limitChangeSchema.nullable(),
   /** Subthreads running a turn now, the ones the limit counts; null when BB's threads cannot be listed. */
-  running: z.array(z.object({ threadId: z.string(), title: z.string().nullable() })).nullable(),
+  running: z
+    .array(
+      z.object({
+        threadId: z.string(),
+        title: z.string().nullable(),
+        /** Places the subthread takes under the limit: 2 while it keeps a whole core busy. */
+        weight: z.union([z.literal(1), z.literal(2)]),
+      }),
+    )
+    .nullable(),
   /**
    * Every running main thread and every root of an active family, once: its priority, the subthreads
    * it runs, its share of the limit and the subthreads Pepel holds for it. Ordered by priority, then

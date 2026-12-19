@@ -10,7 +10,7 @@ const THREAD = "thr_busythread1";
 const tick = (ms = 30) => new Promise((resolve) => setTimeout(resolve, ms));
 
 /** The plugin with a fake `bb concurrency-limit` and a sampler that reports `reading` once per run of the service. */
-async function load({ override = 6, reading = {}, settings, before, extra = {} } = {}) {
+async function load({ override = 6, reading = {}, settings, before, extra = {}, measurement = {} } = {}) {
   const { bb, harness } = createFakePluginHost({ pluginId: "makosh-pepel", settings });
   before?.(harness);
   harness.sdk.stub("threads.get", async ({ threadId }) => ({ id: threadId, title: "Busy build", status: "idle" }));
@@ -24,7 +24,7 @@ async function load({ override = 6, reading = {}, settings, before, extra = {} }
     ...reading,
   });
   await createHotspot(bb, {
-    takeReading: async (at, options) => ({ live: sample(at), stored: options.store ? sample(at) : null }),
+    takeReading: async (at, options) => ({ live: sample(at), stored: options.store ? sample(at) : null, ...measurement }),
     load5: () => 1.0,
     threadsReadWindowMs: 0,
     ...extra,
@@ -152,8 +152,8 @@ test("the limit status lists the threads that run a turn, and says so again when
   ]);
   const status = await harness.callRpc("limitStatus", null);
   assert.deepEqual(status.running, [
-    { threadId: "thr_running001", title: "Build the page" },
-    { threadId: "thr_starting01", title: null },
+    { threadId: "thr_running001", title: "Build the page", weight: 1 },
+    { threadId: "thr_starting01", title: null, weight: 1 },
   ]);
   const before = signals(LIMIT_CHANGED).length;
   const thread = (id) => ({ thread: { id, projectId: "proj_x", status: "active" } });
@@ -205,7 +205,7 @@ test("the limit status counts subthreads in running and lists main threads apart
   await harness.emitThreadEvent("thread.active", event("thr_m", null));
   await harness.emitThreadEvent("thread.active", event("thr_s", "thr_m"));
   const status = await harness.callRpc("limitStatus", null);
-  assert.deepEqual(status.running, [{ threadId: "thr_s", title: null }]);
+  assert.deepEqual(status.running, [{ threadId: "thr_s", title: null, weight: 1 }]);
   assert.deepEqual(status.families.map((f) => [f.threadId, f.title, f.running]), [["thr_m", "Main", 1]]);
 });
 
@@ -715,4 +715,84 @@ test("a start-up queue read that never answers is abandoned with one warning", a
   const warnings = harness.inspection.logEntries.filter((entry) => entry.level === "warn" && /queue/.test(entry.message));
   assert.equal(warnings.length, 1);
   assert.deepEqual((await harness.callRpc("limitStatus", null)).queue, []);
+});
+
+// ---- the weight of a place (0.4, task 8) ----
+
+/** A sampler whose stored samples carry `thr_s` at 18.75 % of an 8-core machine: 1.5 cores. */
+const HEAVY_LOAD = { measurement: { threadShares: new Map([["thr_s", 18.75]]) }, extra: { cpuCores: 8 } };
+
+/** Stores two samples in a row; the service is restarted with the old last sample each time. */
+async function sampleTwice(loaded) {
+  // BB reports `thr_s` running while the samples are stored: that is how the tracker knows whom to keep.
+  loaded.harness.sdk.stub("threads.listRunning", async () => [{ id: "thr_s", hostId: HOST }]);
+  for (let i = 0; i < 2; i += 1) {
+    loaded.bb.storage.database().prepare("DELETE FROM samples").run();
+    await loaded.sampleOnce();
+  }
+}
+
+async function runOneHeavySubthread(loaded) {
+  const { harness } = loaded;
+  harness.sdk.stub("threads.listRunning", async () => [{ id: "thr_s", hostId: HOST }]);
+  harness.sdk.stub("threads.list", async () => [
+    { id: "thr_m", title: "Main", status: "active", updatedAt: 1, activity: {} },
+    { id: "thr_s", title: "Heavy", status: "active", updatedAt: 1, activity: {} },
+  ]);
+  await harness.emitThreadEvent("thread.active", event("thr_m", null));
+  await harness.emitThreadEvent("thread.active", event("thr_s", "thr_m"));
+}
+
+test("two stored samples at one and a half cores make the subthread weigh two places: the status says so and the limit of 2 is full", async () => {
+  const loaded = await load({ override: 2, settings: { limitMin: 2 }, ...HEAVY_LOAD });
+  await sampleTwice(loaded);
+  await runOneHeavySubthread(loaded);
+  const status = await loaded.harness.callRpc("limitStatus", null);
+  assert.deepEqual(status.running, [{ threadId: "thr_s", title: "Heavy", weight: 2 }]);
+  assert.deepEqual(await dispatch(loaded.harness, "thr_s2", "thr_m"), { action: "wait", reason: "2 of 2 subthreads running" });
+});
+
+test("one stored sample is not enough: the weight stays one", async () => {
+  const loaded = await load({ override: 2, settings: { limitMin: 2 }, ...HEAVY_LOAD });
+  loaded.harness.sdk.stub("threads.listRunning", async () => [{ id: "thr_s", hostId: HOST }]);
+  await loaded.sampleOnce();
+  await runOneHeavySubthread(loaded);
+  assert.equal((await loaded.harness.callRpc("limitStatus", null)).running[0].weight, 1);
+  assert.deepEqual(await dispatch(loaded.harness, "thr_s2", "thr_m"), { action: "proceed" });
+});
+
+test("with heavyWeight off the weight is one and the handler lets the new subthread in", async () => {
+  const loaded = await load({ override: 2, settings: { limitMin: 2, heavyWeight: false }, ...HEAVY_LOAD });
+  await sampleTwice(loaded);
+  await runOneHeavySubthread(loaded);
+  assert.equal((await loaded.harness.callRpc("limitStatus", null)).running[0].weight, 1);
+  assert.deepEqual(await dispatch(loaded.harness, "thr_s2", "thr_m"), { action: "proceed" });
+});
+
+test("switching heavyWeight off takes effect without a restart", async () => {
+  const loaded = await load({ override: 2, settings: { limitMin: 2 }, ...HEAVY_LOAD });
+  await sampleTwice(loaded);
+  await runOneHeavySubthread(loaded);
+  assert.equal((await loaded.harness.callRpc("limitStatus", null)).running[0].weight, 2);
+  await loaded.harness.setSettings({ heavyWeight: false });
+  assert.equal((await loaded.harness.callRpc("limitStatus", null)).running[0].weight, 1);
+});
+
+test("a thread outside the eight busiest in the stored sample still counts: the tracker sees the full load", async () => {
+  const loaded = await load({ override: 2, settings: { limitMin: 2 }, ...HEAVY_LOAD, reading: { threads: [] } });
+  await sampleTwice(loaded);
+  await runOneHeavySubthread(loaded);
+  assert.equal((await loaded.harness.callRpc("limitStatus", null)).running[0].weight, 2);
+});
+
+test("a live reading never feeds the tracker", async () => {
+  const loaded = await load({ override: 2, settings: { limitMin: 2 }, ...HEAVY_LOAD });
+  loaded.harness.sdk.stub("threads.listRunning", async () => [{ id: "thr_s", hostId: HOST }]);
+  loaded.harness.callRpc("watch", null);
+  const service = loaded.harness.runService("sampler");
+  await tick(80);
+  service.controller.abort();
+  await service.done;
+  await runOneHeavySubthread(loaded);
+  assert.equal((await loaded.harness.callRpc("limitStatus", null)).running[0].weight, 1, "at most one stored sample was taken");
 });
