@@ -12,6 +12,9 @@ import { createFakeProjects, createFakeRunSpawner } from "../../core/testing/fak
 import { composeDeps } from "./compose.ts";
 import { generateVaultKey } from "./credential-store.ts";
 import { MIGRATIONS } from "./sqlite-store.ts";
+import { createThreadLease } from "./approval-form.ts";
+import { registerWorklogApprovalTool } from "./worklog-approval-flow.ts";
+import { registerWorklogTools } from "./worklog-tools.ts";
 
 type Sent = { method: string; url: string; body: string };
 const originalFetch = globalThis.fetch;
@@ -69,6 +72,55 @@ describe("a comment from the approval form", () => {
 });
 
 describe("a worklog", () => {
+  it("takes a full batch from the agent tools through SQLite and one review to Jira, without replay", async () => {
+    const { deps, task, posts, journal } = service();
+    const handlers = new Map<string, (input: unknown, ctx: { threadId: string; signal: AbortSignal }) => Promise<unknown>>();
+    let forms = 0;
+    const bb = {
+      agents: { registerTool: (tool: { name: string; execute: never }) => handlers.set(tool.name, tool.execute) },
+      ui: { requestInput: async ({ payload }: { payload: { draftId: string; hash: string; rows: unknown[] } }) => {
+        forms++;
+        expect(posts()).toEqual([]);
+        expect(payload.rows).toHaveLength(50);
+        expect(payload.rows[49]).toMatchObject({ target: "B-1", startedAtIso: "2025-11-03T08:49:00+02:00", body: "Review 49" });
+        return { outcome: "submitted", value: { draftId: payload.draftId, hash: payload.hash } };
+      } },
+    } as unknown as BbPluginApi;
+    registerWorklogTools(bb, deps.lifecycleDeps);
+    registerWorklogApprovalTool(bb, deps.worklogDeps, createThreadLease());
+    const ctx = { threadId: "th", signal: new AbortController().signal };
+    const ids = Array.from({ length: 50 }, (_, i) => "batch-" + i);
+    for (const [i, entryId] of ids.entries()) {
+      const startedAtIso = "2025-11-03T08:" + String(i).padStart(2, "0") + ":00+02:00";
+      await handlers.get("worklog_prepare")!({ taskId: task.id, entryId, durationSeconds: 60, comment: "Review " + i, startedAtIso }, ctx);
+    }
+    const request = handlers.get("worklog_request_submit")!;
+    const input = { entryId: ids[0], additionalEntryIds: ids.slice(1) };
+    expect(await request({ ...input, additionalEntryIds: [...input.additionalEntryIds, "overflow"] }, ctx)).toMatchObject({ isError: true });
+    expect(forms).toBe(0);
+    expect(await request(input, ctx)).toBe("Logged all 50 approved time entries.");
+    await request(input, ctx);
+    expect(forms).toBe(1);
+    expect(posts()).toHaveLength(50);
+    expect(JSON.parse(posts()[49]!.body)).toEqual({ timeSpentSeconds: 60, comment: "Review 49", started: "2025-11-03T06:49:00.000+0000" });
+    expect(journal().filter(([, outcome, path]) => outcome === "submitted" && path === "form")).toHaveLength(50);
+    expect(deps.lifecycleDeps.lifecycle.listWorklogsForTask(task.id)).toHaveLength(50);
+  });
+
+  it("persists the selected offset and sends and indexes its instant even across midnight", async () => {
+    const { deps, task, posts, journal } = service();
+    const input = { taskId: task.id, entryId: "dated", durationSeconds: 1200, comment: "Retest", startedAtIso: "2025-11-03T00:15:00+02:00" };
+    const entry = prepareWorklog(input, deps.lifecycleDeps, { origin: "agent", threadId: "th1" });
+    const store = deps.lifecycleDeps.lifecycle;
+    expect(store.getTimeEntry(entry.id)).toMatchObject({ startedAtIso: "2025-11-03T00:15:00+02:00" });
+    expect(posts()).toEqual([]);
+    await postApprovedWorklog({ entryId: entry.id, hash: worklogContentHash(entry) }, deps.worklogDeps);
+    expect(posts()).toHaveLength(1);
+    expect(JSON.parse(posts()[0]!.body)).toEqual({ timeSpentSeconds: 1200, comment: "Retest", started: "2025-11-02T22:15:00.000+0000" });
+    expect(store.listWorklogsBetween("2025-11-02T00:00:00.000Z", "2025-11-03T00:00:00.000Z")).toMatchObject([{ startedAtIso: "2025-11-02T22:15:00.000Z" }]);
+    expect(journal()).toEqual([["worklog", "submitted", "form"]]);
+  });
+
   it("from the approval form (agent entry) is sent and journaled with path form", async () => {
     const { deps, task, posts, journal } = service();
     const entry = prepareWorklog({ taskId: task.id, durationSeconds: 1800, comment: "Investigated" }, deps.lifecycleDeps, { origin: "agent", threadId: "th1" });

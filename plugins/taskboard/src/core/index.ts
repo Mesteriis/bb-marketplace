@@ -24,3 +24,4 @@ export * from "./contract.ts";
 
 export * from "./manual-worklogs.ts";
 export * from "./worklog-approval.ts";
+export * from "./worklog-batch.ts";

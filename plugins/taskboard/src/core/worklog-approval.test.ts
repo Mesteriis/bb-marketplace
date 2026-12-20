@@ -23,6 +23,31 @@ function setup(failWith?: Error) {
 }
 
 describe("origin of a time entry", () => {
+  it("binds a dated draft to its time, id and thread, including after reconciliation", async () => {
+    const { deps, task, worklogs } = setup();
+    const input = { taskId: task.id, entryId: "dated", durationSeconds: 300, comment: "Fix", startedAtIso: "2025-10-10T12:05:00-03:00" };
+    const origin = { origin: "agent", threadId: "th1" } as const;
+    const entry = prepareWorklog(input, deps, origin);
+    expect(entry.createdAtIso).toBe("2026-01-01T00:00:00.000Z");
+    expect(prepareWorklog(input, deps, origin)).toEqual(entry);
+    const other = { ...input, startedAtIso: "2025-10-11T12:05:00-03:00" };
+    expect(() => prepareWorklog(other, deps, origin)).toThrow(/another time submission/);
+    expect(() => prepareWorklog(input, deps, { ...origin, threadId: "th2" })).toThrow(/another time submission/);
+    const changed = { ...entry, startedAtIso: other.startedAtIso };
+    await expect(postApprovedWorklog({ entryId: entry.id, hash: worklogContentHash(changed) }, deps)).rejects.toThrow(/approval/);
+    expect(worklogs.calls).toEqual([]);
+    deps.lifecycle.saveTimeEntry({ ...entry, state: "unknown" });
+    expect(markTimeEntryResolved({ entryId: entry.id }, deps).startedAtIso).toBe("2025-10-10T15:05:00.000Z");
+    expect(worklogs.calls).toEqual([]);
+  });
+
+  it.each(["2025-02-29T12:00:00Z", "2025-10-10T12:00:00", "2025-10-10T12:00:00+25:00", "2026-01-01T01:00:01+01:00"])("rejects an invalid, ambiguous or future work start %s", (startedAtIso) => {
+    const { deps, task } = setup();
+    const input = { taskId: task.id, entryId: "bad", durationSeconds: 300, comment: "Fix", startedAtIso };
+    expect(() => prepareWorklog(input, deps)).toThrow();
+    expect(deps.lifecycle.getTimeEntry("bad")).toBeNull();
+  });
+
   it("manual by default, agent with its thread, and never changed afterwards", () => {
     const { deps, task } = setup();
     const manual = prepareWorklog({ taskId: task.id, entryId: "m1", durationSeconds: 600, comment: "by hand" }, deps);

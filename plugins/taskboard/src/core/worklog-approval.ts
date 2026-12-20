@@ -13,8 +13,8 @@ export interface WorklogDeps extends LifecycleDeps {
 }
 
 /** Hash of the exact content that will be sent, bound to the entry and its task. */
-export function worklogContentHash(entry: Pick<TimeEntry, "id" | "taskId" | "durationSeconds" | "comment">): string {
-  return sha256Hex(JSON.stringify({ entryId: entry.id, taskId: entry.taskId, durationSeconds: entry.durationSeconds, comment: entry.comment }));
+export function worklogContentHash(entry: Pick<TimeEntry, "id" | "taskId" | "durationSeconds" | "comment" | "startedAtIso">): string {
+  return sha256Hex(JSON.stringify({ entryId: entry.id, taskId: entry.taskId, durationSeconds: entry.durationSeconds, comment: entry.comment, startedAtIso: entry.startedAtIso }));
 }
 
 function record(entry: TimeEntry, hash: string, outcome: WriteLogEntry["outcome"], path: WriteLogEntry["path"], remoteId: string | null, deps: WorklogDeps): void {

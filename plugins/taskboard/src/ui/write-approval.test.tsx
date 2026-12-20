@@ -10,6 +10,23 @@ afterEach(cleanup);
 const payload = { kind: "jira_comment", draftId: "d1", hash: "a".repeat(64), target: "B-1", taskTitle: "Fix login", headline: "Post this comment to Jira", body: "Retest on staging\nthen close" };
 
 describe("write approval form", () => {
+  it("shows dates, targets, exact comments, durations and a total before one batch decision", async () => {
+    const submit = vi.fn(async () => {});
+    const rows = [
+      { target: "B-1", taskTitle: "Fix login", startedAtIso: "2025-11-03T12:05:00+01:00", durationSeconds: 1200, body: "Discuss\nplan" },
+      { target: "B-2", taskTitle: "Test", startedAtIso: "2025-11-05T07:18:00Z", durationSeconds: 2410, body: "Check" },
+    ];
+    render(<WriteApproval payload={{ kind: "worklog_batch", draftId: "one", hash: "b".repeat(64), rows }} submit={submit} cancel={async () => {}} />);
+    expect(screen.getByText("Log 2 entries to Jira · 1 h 10 s")).toBeTruthy();
+    const list = screen.getAllByRole("listitem");
+    expect(list).toHaveLength(2);
+    for (const text of ["B-1", "Fix login", "2025-11-03 12:05:00+01:00", "20 min", "Discuss\nplan"]) expect(list[0]!.textContent).toContain(text);
+    for (const text of ["B-2", "Test", "2025-11-05 07:18:00Z", "40 min 10 s", "Check"]) expect(list[1]!.textContent).toContain(text);
+    expect(submit).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Approve and send" }));
+    await waitFor(() => expect(submit).toHaveBeenCalledWith({ draftId: "one", hash: "b".repeat(64) }));
+  });
+
   it("shows the exact text and answers with the draft id and hash on approval", async () => {
     const submit = vi.fn(async () => {});
     render(<WriteApproval payload={payload} submit={submit} cancel={async () => {}} />);

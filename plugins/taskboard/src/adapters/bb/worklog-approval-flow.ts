@@ -2,8 +2,10 @@ import { z } from "zod";
 import type { BbPluginApi } from "@get-bb/plugin-sdk";
 import {
   DomainError,
+  MAX_WORKLOG_BATCH,
   WRITE_APPROVAL_TIMEOUT_MS,
   approvalDecisionSchema,
+  durationText,
   idSchema,
   postApprovedWorklog,
   recordWorklogEvent,
@@ -13,12 +15,7 @@ import {
   type WorklogDeps,
 } from "../../core/index.ts";
 import { askOwner, type ThreadLease } from "./approval-form.ts";
-
-function minutesText(seconds: number): string {
-  const minutes = Math.max(1, Math.round(seconds / 60));
-  const hours = Math.floor(minutes / 60);
-  return hours === 0 ? minutes + " min" : minutes % 60 === 0 ? hours + " h" : hours + " h " + (minutes % 60) + " min";
-}
+import { runBatchApproval } from "./worklog-batch-flow.ts";
 
 /**
  * Shows the owner the exact time entry in a BB form in the entry's thread and
@@ -40,7 +37,8 @@ export async function runWorklogApproval(bb: BbPluginApi, deps: WorklogDeps, lea
     const hash = worklogContentHash(entry);
     const payload: ApprovalPayload = {
       kind: "worklog", draftId: entry.id, hash, target: task.originKey ?? "Local task", taskTitle: task.title,
-      headline: "Log " + minutesText(entry.durationSeconds) + (task.origin === "jira" ? " to Jira" : " locally"), body: entry.comment,
+      headline: "Log " + durationText(entry.durationSeconds) + (task.origin === "jira" ? " to Jira" : " locally") +
+        (entry.startedAtIso ? " · " + entry.startedAtIso.replace("T", " ") : ""), body: entry.comment,
     };
     const review = AbortSignal.any([signal, AbortSignal.timeout(WRITE_APPROVAL_TIMEOUT_MS)]);
     const result = await askOwner(bb, entry.threadId, "Approve time log", payload, review);
@@ -75,18 +73,24 @@ export async function runWorklogApproval(bb: BbPluginApi, deps: WorklogDeps, lea
   }
 }
 
-const requestSchema = z.object({ entryId: idSchema }).strict();
+const requestSchema = z.object({
+  entryId: idSchema,
+  additionalEntryIds: z.array(idSchema).min(1).max(MAX_WORKLOG_BATCH - 1).optional(),
+}).strict();
 
 /** The agent's only path to log time: ask the owner to approve a prepared entry. */
 export function registerWorklogApprovalTool(bb: BbPluginApi, deps: WorklogDeps, lease: ThreadLease): string[] {
   bb.agents.registerTool({
     name: "worklog_request_submit",
     instructions: "Wait for the owner to answer the BB approval form. Never submit or cancel the form on their behalf, and never log the time by any other route (shell, RPC) - only the owner's approval sends it.",
-    description: "Ask the owner to approve logging a time entry you prepared with worklog_prepare (or the entry of your finished run). The owner reviews the exact duration and comment in a BB form; only an approval sends it. The owner may edit the entry; the form always shows, and approval sends, the current content - an edit made while the form is open cancels that approval.",
+    description: "Ask the owner to approve a prepared time entry or finished run. For 2–50 dated agent entries from this thread on one Jira connection, pass the first entryId and remaining additionalEntryIds in order. The BB form shows every entry. Only the owner's approval sends the exact reviewed content. An edit during review cancels approval. After a partial result inspect time_entries_by_task before any retry.",
     parameters: requestSchema,
     async execute(input, ctx) {
       const parsed = requestSchema.safeParse(input);
       if (!parsed.success) return { content: [{ type: "text" as const, text: "Invalid arguments. Nothing was sent." }], isError: true };
+      if (parsed.data.additionalEntryIds) {
+        return runBatchApproval(bb, deps, lease, [parsed.data.entryId, ...parsed.data.additionalEntryIds], ctx.signal, ctx.threadId);
+      }
       return runWorklogApproval(bb, deps, lease, parsed.data.entryId, ctx.signal, ctx.threadId);
     },
   });

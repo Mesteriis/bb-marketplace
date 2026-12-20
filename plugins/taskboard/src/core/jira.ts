@@ -116,6 +116,19 @@ export interface JiraTransitionView {
   name: string;
   toName: string;
   toId?: string;
+  resolution?: { required: boolean; allowedValues: { id: string; name: string }[] };
+}
+
+function resolutionField(fields: unknown): JiraTransitionView["resolution"] {
+  const field = (fields as { resolution?: { required?: unknown; allowedValues?: unknown } } | null)?.resolution;
+  if (!field) return undefined;
+  const allowedValues: { id: string; name: string }[] = [];
+  for (const option of Array.isArray(field.allowedValues) ? field.allowedValues : []) {
+    const id = textOf(option?.id);
+    const name = textOf(option?.name);
+    if (id.trim() && id.length <= ID_MAX && name.trim() && name.length <= NAME_MAX) allowedValues.push({ id, name });
+  }
+  return { required: field.required === true, allowedValues };
 }
 
 export type FetchLike = (input: string, init: RequestInit) => Promise<Response>;
@@ -491,8 +504,8 @@ export interface JiraClient {
   myself(): Promise<string>;
   /** All issues matching the JQL, up to maxResults when explicitly supplied; otherwise all pages. */
   listIssues(jql: string, options?: { maxResults?: number }): Promise<JiraIssuePage>;
-  getTransitions(issueKey: string): Promise<JiraTransitionView[]>;
-  transition(issueKey: string, transitionId: string): Promise<void>;
+  getTransitions(issueKey: string, withFields?: boolean): Promise<JiraTransitionView[]>;
+  transition(issueKey: string, transitionId: string, resolutionId?: string): Promise<void>;
   /** Read-only: parent, subtasks, links, attachment metadata and the newest comments. */
   getIssueDetails(issueKey: string): Promise<JiraIssueDetails>;
   /** Live comments, newest first (at most COMMENTS_READ_MAX) and the server's total. */
@@ -581,8 +594,9 @@ export function createJiraClient(auth: JiraAuth, fetchFn: FetchLike = fetch): Ji
       }
       return { issues: out.slice(0, maxResults), total, truncated };
     },
-    async getTransitions(issueKey) {
-      const raw = await requestJson(auth, "/issue/" + encodeURIComponent(issueKey) + "/transitions", {}, fetchFn);
+    async getTransitions(issueKey, withFields) {
+      const path = "/issue/" + encodeURIComponent(issueKey) + "/transitions";
+      const raw = await requestJson(auth, path + (withFields ? "?expand=transitions.fields" : ""), {}, fetchFn);
       const data = (raw ?? {}) as Record<string, unknown>;
       const transitions = Array.isArray(data.transitions) ? data.transitions : [];
       const out: JiraTransitionView[] = [];
@@ -593,18 +607,19 @@ export function createJiraClient(auth: JiraAuth, fetchFn: FetchLike = fetch): Ji
         if (id === "") continue;
         const toName = bounded(to.name, NAME_MAX, "").trim();
         const name = bounded(t.name, NAME_MAX, toName === "" ? "Transition" : toName).trim();
-        out.push({ id, name, toName: toName === "" ? name : toName, ...(bounded(to.id, ID_MAX, "") !== "" ? { toId: bounded(to.id, ID_MAX, "") } : {}) });
+        const resolution = withFields ? resolutionField(t.fields) : undefined;
+        out.push({ id, name, toName: toName === "" ? name : toName, ...(bounded(to.id, ID_MAX, "") !== "" ? { toId: bounded(to.id, ID_MAX, "") } : {}), ...(resolution ? { resolution } : {}) });
       }
       return out;
     },
-    async transition(issueKey, transitionId) {
+    async transition(issueKey, transitionId, resolutionId) {
       await requestJson(
         auth,
         "/issue/" + encodeURIComponent(issueKey) + "/transitions",
         {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ transition: { id: transitionId } }),
+          body: JSON.stringify({ transition: { id: transitionId }, ...(resolutionId ? { fields: { resolution: { id: resolutionId } } } : {}) }),
         },
         fetchFn,
       );

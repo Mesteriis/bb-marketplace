@@ -8,11 +8,11 @@ import { registerJiraTransitionTools } from "./jira-transition-tools.ts";
 type Request = { threadId: string; rendererId: string; title: string; payload: Record<string, unknown> };
 type Answer = { outcome: "submitted"; value: unknown } | { outcome: "cancelled" };
 
-function setup(answer: (request: Request) => Answer | Promise<Answer>) {
+function setup(answer: (request: Request) => Answer | Promise<Answer>, fields?: unknown) {
   const posts: string[] = [];
   const fetchFn = async (_url: string, init: RequestInit) => {
     if ((init.method ?? "GET") === "POST") { posts.push(String(init.body)); return new Response(null, { status: 204 }); }
-    return new Response(JSON.stringify({ transitions: [{ id: "31", name: "Finish", to: { name: "Done", id: "5" } }] }));
+    return new Response(JSON.stringify({ transitions: [{ id: "31", name: "Finish", to: { name: "Done", id: "5" }, ...(_url.includes("expand=transitions.fields") ? { fields } : {}) }] }));
   };
   const log = createFakeWriteLog();
   const deps: TransitionDeps = { store: createFakeStore(), credentials: createFakeCredentials(), idgen: createFakeId(), clock: createFakeClock(), fetchFn, log };
@@ -33,6 +33,34 @@ function setup(answer: (request: Request) => Answer | Promise<Answer>) {
 }
 
 const approve = (request: Request): Answer => ({ outcome: "submitted", value: { draftId: request.payload.draftId, hash: request.payload.hash } });
+
+it("shows a Jira resolution and sends only the selected ID after approval", async () => {
+  const fields = { resolution: { required: true, allowedValues: [{ id: "80", name: "Fixed" }, { id: "81", name: "Duplicate" }] } };
+  const { posts, requests, propose, task } = setup((req) => {
+    expect(posts).toEqual([]);
+    return approve(req);
+  }, fields);
+  expect(await propose({ taskId: task.id, transition: "31" })).toMatchObject({ isError: true });
+  expect(await propose({ taskId: task.id, transition: "31", resolutionId: "999" })).toMatchObject({ isError: true });
+  expect(requests).toEqual([]);
+  expect(await propose({ taskId: task.id, transition: "31", resolutionId: "80" })).toContain("Jira confirmed");
+  expect(requests[0]!.payload.body).toBe("To do -> Done (Finish)\nResolution: Fixed (80)");
+  expect(posts.map(body => JSON.parse(body))).toEqual([{ transition: { id: "31" }, fields: { resolution: { id: "80" } } }]);
+});
+
+it.each(["removed", "renamed", "cancelled"])("sends no move if the resolution was %s during approval", async (scenario) => {
+  const fields = { resolution: { required: true, allowedValues: [{ id: "80", name: "Fixed" }] } };
+  const { posts, requests, propose, task, log } = setup((req) => {
+    if (scenario === "cancelled") return { outcome: "cancelled" };
+    if (scenario === "removed") fields.resolution.allowedValues = [];
+    if (scenario === "renamed") fields.resolution.allowedValues[0]!.name = "Rejected";
+    return approve(req);
+  }, fields);
+  await propose({ taskId: task.id, transition: "31", resolutionId: "80" });
+  expect(requests).toHaveLength(1);
+  expect(posts).toEqual([]);
+  expect(log.entries.map(e => e.outcome)).toEqual([scenario === "cancelled" ? "declined" : "mismatch"]);
+});
 
 it("registers one tool carrying the prohibition", () => {
   const { names, tools } = setup(approve);

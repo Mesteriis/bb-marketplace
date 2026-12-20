@@ -12,7 +12,7 @@ import { moveLocalTask } from "./board.ts";
 import type { BoardDeps } from "./board.ts";
 import { resolveJiraAuth } from "./connections.ts";
 import { DomainError } from "./errors.ts";
-import { createJiraClient, type FetchLike, type JiraClient, type JiraIssueSummary } from "./jira.ts";
+import { createJiraClient, type FetchLike, type JiraClient, type JiraIssueSummary, type JiraTransitionView } from "./jira.ts";
 import { boundedText, COLUMNS_MAX, jiraFieldsSchema, NAME_MAX, taskSchema, type Board, type Column, type JiraFields, type Task } from "./model.ts";
 import type { CredentialStore, IdGenerator, TaskStore, WriteLog } from "./ports.ts";
 import { transitionContentHash } from "./transition-hash.ts";
@@ -25,13 +25,13 @@ export interface SyncDeps extends BoardDeps {
 }
 
 /** Sends a status change and journals it (hash and length, no text) when the deps carry a journal. */
-async function postTransition(client: JiraClient, deps: SyncDeps, task: Task, issueKey: string, transition: { id: string; toName: string }): Promise<void> {
+async function postTransition(client: JiraClient, deps: SyncDeps, task: Task, issueKey: string, transition: { id: string; toName: string }, resolutionId?: string): Promise<void> {
   const record = (outcome: "submitted" | "failed" | "unknown") => deps.writeLog?.add({
     id: deps.idgen.newId(), atIso: deps.clock.now().toISOString(), taskId: task.id, kind: "jira_transition", draftId: task.id,
     contentHash: transitionContentHash(task.id, issueKey, transition.id, transition.toName), length: transition.toName.length, outcome, path: "panel_or_rpc", remoteId: null,
   });
   try {
-    await client.transition(issueKey, transition.id);
+    await client.transition(issueKey, transition.id, resolutionId);
   } catch (error) {
     const refused = error instanceof DomainError && (error.kind === "auth" || error.kind === "not_found" || error.kind === "invalid" || error.kind === "conflict");
     record(refused ? "failed" : "unknown");
@@ -225,13 +225,18 @@ function findTransitionByName(transitions: { id: string; toName: string }[], col
   return transitions.find((transition) => transition.toName.toLowerCase() === columnName.toLowerCase());
 }
 
+// Runs inside the connection lock, against the last Jira read before POST.
+// The form path checks its exact approval and returns the chosen resolution.
+type ReviewTransition = (task: Task, move: JiraTransitionView) => string | undefined;
+
 export function applyTransition(
   connectionId: string,
   issueKey: string,
   transitionId: string,
   deps: SyncDeps,
+  review?: ReviewTransition,
 ): Promise<Task> {
-  return serialize(connectionKey(connectionId), () => applyTransitionInner(connectionId, issueKey, transitionId, deps));
+  return serialize(connectionKey(connectionId), () => applyTransitionInner(connectionId, issueKey, transitionId, deps, review));
 }
 
 async function applyTransitionInner(
@@ -239,9 +244,10 @@ async function applyTransitionInner(
   issueKey: string,
   transitionId: string,
   deps: SyncDeps,
+  review?: ReviewTransition,
 ): Promise<Task> {
   const client = jiraClientFor(connectionId, deps);
-  const transitions = await client.getTransitions(issueKey);
+  const transitions = await client.getTransitions(issueKey, review !== undefined);
   const match = transitions.find((transition) => transition.id === transitionId);
   if (match === undefined) throw new DomainError("not_found", "Transition not found");
   const board = deps.store.listBoards().find((candidate) => candidate.connectionId === connectionId);
@@ -275,7 +281,8 @@ async function applyTransitionInner(
   }
 
   const freshClient = jiraClientFor(connectionId, deps);
-  await postTransition(freshClient, deps, task, issueKey, match);
+  const resolutionId = review?.(task, match);
+  await postTransition(freshClient, deps, task, issueKey, match, resolutionId);
 
   // Revalidate after the POST: the board, connection or task may be gone.
   if (deps.store.getConnection(connectionId) === null || deps.store.getBoard(board.id) === null) {

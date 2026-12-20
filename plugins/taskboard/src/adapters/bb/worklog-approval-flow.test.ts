@@ -27,10 +27,111 @@ function setup(answer: (request: Request) => Answer | Promise<Answer> = approve)
   deps.store.saveTask({ ...task, origin: "jira", originKey: "B-1" });
   const prepare = (entryId = "e1", comment = "Investigated", threadId = "th1") => prepareWorklog({ taskId: task.id, entryId, durationSeconds: 5400, comment }, deps, { origin: "agent", threadId });
   const request = (entryId: string, threadId = "th1") => tools.get("worklog_request_submit")!.execute({ entryId }, { threadId, signal: new AbortController().signal });
-  return { deps, worklogs, log, requests, tools, names, lease, bb, task, prepare, request };
+  const dated = (entryId: string, startedAtIso = "2025-11-03T12:05:00+01:00", threadId = "th1", taskId = task.id) => {
+    const input = { taskId, entryId, durationSeconds: 1800, comment: "Retest " + entryId, startedAtIso };
+    return prepareWorklog(input, deps, { origin: "agent", threadId });
+  };
+  const batch = (additionalEntryIds: string[] = ["e2"], signal = new AbortController().signal) =>
+    tools.get("worklog_request_submit")!.execute({ entryId: "e1", additionalEntryIds }, { threadId: "th1", signal });
+  return { deps, worklogs, log, requests, tools, names, lease, bb, task, prepare, request, dated, batch };
 }
 
+describe("one owner review for dated Jira worklogs", () => {
+  it("shows all entries in order and submits each approved row once", async () => {
+    const { deps, worklogs, task, requests, dated, batch, log } = setup((req) => {
+      expect(worklogs.calls).toEqual([]);
+      return approve(req);
+    });
+    const other = { ...task, id: "another", title: "Test", origin: "jira" as const, originKey: "B-2" };
+    deps.store.saveTask(other);
+    dated("e1");
+    dated("e2", "2025-11-05T07:18:00Z", "th1", other.id);
+    expect(await batch()).toBe("Logged all 2 approved time entries.");
+    expect(requests).toMatchObject([{ threadId: "th1", rendererId: "taskboard-approve-write", payload: {
+      kind: "worklog_batch", draftId: "e1", hash: expect.stringMatching(/^[0-9a-f]{64}$/), rows: [
+        { target: "B-1", taskTitle: "Fix login", startedAtIso: "2025-11-03T12:05:00+01:00", durationSeconds: 1800, body: "Retest e1" },
+        { target: "B-2", taskTitle: "Test", startedAtIso: "2025-11-05T07:18:00Z", durationSeconds: 1800, body: "Retest e2" },
+      ],
+    } }]);
+    expect(worklogs.calls).toMatchObject([{ issueKey: "B-1", startedAtIso: "2025-11-03T11:05:00.000Z" }, { issueKey: "B-2", startedAtIso: "2025-11-05T07:18:00.000Z" }]);
+    expect(log.entries.map(e => [e.draftId, e.outcome, e.path])).toEqual([["e1", "submitted", "form"], ["e2", "submitted", "form"]]);
+    await batch();
+    expect(requests).toHaveLength(1);
+    expect(worklogs.calls).toHaveLength(2);
+  });
+
+  it("refuses a duplicate, a missing, undated or cross-thread draft, and a pending form", async () => {
+    const { dated, prepare, batch, requests, lease, worklogs } = setup();
+    dated("e1");
+    dated("foreign", undefined, "th2");
+    prepare("undated");
+    for (const id of ["e1", "missing", "foreign", "undated"]) await batch([id]);
+    dated("e2");
+    const release = lease("th1")!;
+    await batch();
+    release();
+    expect(requests).toEqual([]);
+    expect(worklogs.calls).toEqual([]);
+  });
+
+  it.each(["cancel", "wrong hash", "wrong id", "edited date", "edited comment", "retargeted", "aborted"])("sends no rows on %s and frees the form", async (scenario) => {
+    const controller = new AbortController();
+    const { deps, task, dated, batch, worklogs, lease, requests, log } = setup((req) => {
+      if (scenario === "cancel") return { outcome: "cancelled" };
+      if (scenario === "aborted") controller.abort();
+      if (scenario === "wrong hash") return { outcome: "submitted", value: { draftId: "e1", hash: worklogContentHash(deps.lifecycle.getTimeEntry("e1")!) } };
+      if (scenario === "wrong id") return { outcome: "submitted", value: { draftId: "e2", hash: req.payload.hash } };
+      if (scenario === "edited comment") updateTimeEntry({ entryId: "e2", durationSeconds: 1800, comment: "modified" }, deps);
+      if (scenario === "edited date") {
+        const changed = { ...deps.lifecycle.getTimeEntry("e2")!, startedAtIso: "2025-11-03T13:05:00+01:00" };
+        deps.lifecycle.saveTimeEntry(changed);
+      }
+      if (scenario === "retargeted") deps.store.saveTask({ ...task, origin: "jira", originKey: "B-3" });
+      return approve(req);
+    });
+    dated("e1");
+    dated("e2");
+    expect(await batch(["e2"], controller.signal)).toContain("Nothing was sent");
+    expect(requests).toHaveLength(1);
+    expect(worklogs.calls).toEqual([]);
+    expect(lease.isBusy("th1")).toBe(false);
+    const outcome = ["cancel", "aborted"].includes(scenario) ? "declined" : "mismatch";
+    expect(log.entries.map(e => e.outcome)).toEqual([outcome, outcome]);
+  });
+
+  it.each(["lost reply", "edit", "abort"])("stops a partial send on %s without repeating rows", async (scenario) => {
+    const { deps, dated, batch, worklogs, lease } = setup();
+    const controller = new AbortController();
+    const send = worklogs.submitRemoteWorklog;
+    worklogs.submitRemoteWorklog = async (input) => {
+      const result = await send(input);
+      if (scenario === "lost reply" && input.comment === "Retest e2") throw new Error("offline");
+      if (scenario === "edit") updateTimeEntry({ entryId: "e2", durationSeconds: 1800, comment: "after first" }, deps);
+      if (scenario === "abort") controller.abort();
+      return result;
+    };
+    dated("e1");
+    dated("e2");
+    dated("e3");
+    expect(await batch(["e2", "e3"], controller.signal)).toContain("Logged 1 of 3");
+    expect(worklogs.calls.map(e => e.comment)).toEqual(scenario === "lost reply" ? ["Retest e1", "Retest e2"] : ["Retest e1"]);
+    expect(deps.lifecycle.getTimeEntry("e1")!.state).toBe("submitted");
+    expect(deps.lifecycle.getTimeEntry("e2")!.state).toBe(scenario === "lost reply" ? "unknown" : "pending");
+    expect(deps.lifecycle.getTimeEntry("e3")!.state).toBe("pending");
+    expect(lease.isBusy("th1")).toBe(false);
+  });
+});
+
 describe("worklog_request_submit", () => {
+  it("shows the calendar date, clock time, UTC offset and exact duration the owner approves", async () => {
+    const { deps, task, requests, request, worklogs } = setup();
+    const input = { taskId: task.id, entryId: "dated", durationSeconds: 1810, comment: "Retest", startedAtIso: "2025-10-10T12:05:00+01:00" };
+    prepareWorklog(input, deps, { origin: "agent", threadId: "th1" });
+    expect(await request("dated")).toBe("The time was logged.");
+    expect(requests[0]!.payload).toMatchObject({ headline: "Log 30 min 10 s to Jira · 2025-10-10 12:05:00+01:00", body: "Retest", target: "B-1" });
+    expect(worklogs.calls).toMatchObject([{ startedAtIso: "2025-10-10T11:05:00.000Z" }]);
+  });
+
   it("is the agent's only way to log time and carries the prohibition", () => {
     const { names, tools } = setup();
     expect(names).toEqual(["worklog_request_submit"]);

@@ -155,6 +155,7 @@ export function TimeEntryDialog({ open, onOpenChange, entry, api, notify, onSubm
           <DialogTitle>Log time</DialogTitle>
         </DialogHeader>
         <div className="flex flex-col gap-3">
+          {entry?.startedAtIso && <p className="text-sm">Work started <time dateTime={entry.startedAtIso}>{entry.startedAtIso.replace("T", " ")}</time></p>}
           <div className="flex flex-col gap-1">
             <label htmlFor="time-duration" className="text-sm font-medium">Duration (seconds)</label>
             <Input id="time-duration" type="number" min={1} value={duration} onChange={(event) => setDuration(Number(event.target.value))} />

@@ -25,6 +25,9 @@ Kanban view.
   development runs and time history remain intact. Local tasks stay separate.
 - **Transitions** — move a Jira task through its real workflow. A transition
   Jira rejects rolls back the optimistic move.
+  For a move requested through `jira_transition_propose`, pass `resolutionId`
+  when the workflow requires a resolution. The form shows the Jira option and
+  its ID. A changed or unavailable option invalidates the approval.
 - **Connections** — add, edit, test and delete connections. Credentials are
   write-only and never returned to the frontend.
 
@@ -120,6 +123,20 @@ that form; the panel's Confirm sends only entries typed by hand, by id. Every
 send is journaled (hash and length). A local agent with shell access could still
 answer the form or create-and-confirm a "manual" entry itself: that is a rule
 for the agent to keep, not something the plugin can enforce.
+
+To log past work, include `startedAtIso` in `worklog_prepare`, for example
+`2025-11-03T09:30:00+01:00`. The start must include a UTC offset or Z and
+cannot be in the future. The form displays the supplied local time and offset.
+An entry without this field keeps its original start rule (run or draft creation).
+The start is immutable and included in the approval.
+
+To review several dated Jira drafts together, pass the first `entryId` and the
+remaining `additionalEntryIds` to `worklog_request_submit`. Each draft must be
+pending, prepared by this thread, and on the same connection. The owner sees
+up to 50 entries in order and the total. Split forms over 64 KiB. Editing any
+row before approval invalidates the whole review. Jira receives individual
+requests in order. A failure, cancellation or changed row stops further sends.
+Inspect `time_entries_by_task` and Jira before retrying any remaining entries.
 
 The read-only `jira_worklogs_list` RPC verifies worklogs on the connected Jira issue directly (including records created outside Taskboard).
 

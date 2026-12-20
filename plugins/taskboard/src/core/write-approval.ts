@@ -7,6 +7,7 @@
 import { z } from "zod";
 import { sha256Hex } from "./sha256.ts";
 import { idSchema } from "./model.ts";
+import { workStartSchema } from "./lifecycle.ts";
 
 /** Renderer id of the owner's approval form, registered by the app. */
 export const WRITE_APPROVAL_RENDERER = "taskboard-approve-write";
@@ -15,7 +16,7 @@ export const WRITE_APPROVAL_TIMEOUT_MS = 10 * 60 * 1000;
 export const WRITE_KINDS = ["jira_comment", "worklog", "jira_transition"] as const;
 
 /** What the form shows the owner. */
-export const approvalPayloadSchema = z
+const singleApprovalSchema = z
   .object({
     kind: z.enum(WRITE_KINDS),
     draftId: idSchema,
@@ -29,6 +30,21 @@ export const approvalPayloadSchema = z
     body: z.string().max(4000),
   })
   .strict();
+
+export const MAX_WORKLOG_BATCH = 50;
+const batchApprovalSchema = z.object({
+  kind: z.literal("worklog_batch"),
+  draftId: idSchema,
+  hash: z.string().regex(/^[0-9a-f]{64}$/),
+  rows: z.array(z.object({
+    target: singleApprovalSchema.shape.target,
+    taskTitle: singleApprovalSchema.shape.taskTitle,
+    startedAtIso: workStartSchema,
+    durationSeconds: z.number().int().min(1).max(31_536_000),
+    body: singleApprovalSchema.shape.body,
+  }).strict()).min(2).max(MAX_WORKLOG_BATCH),
+}).strict();
+export const approvalPayloadSchema = z.union([singleApprovalSchema, batchApprovalSchema]);
 export type ApprovalPayload = z.infer<typeof approvalPayloadSchema>;
 
 /** What the owner's answer carries back: the draft and the hash they saw. */

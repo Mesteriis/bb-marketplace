@@ -51,10 +51,9 @@ Confirm writes to Jira or local storage. History shows entries recorded through
 Taskboard; failed or unknown ones keep recovery controls. Time sums them by day,
 week and project, with CSV.
 
-Agents have boards_list, tasks_list, worklog_prepare, worklogs_list,
-time_entries_by_task and worklog_request_submit: a BB form shows the exact entry
-and only your approval sends it. Agent and run entries go only through that
-form; Confirm sends only entries you typed.
+Agents can prepare dated worklogs. A BB form shows every entry and the total
+for up to 50 Jira drafts. Agent and run entries require your approval.
+Confirm sends only entries you typed.
 
 `jira_issue` reads a task's parent, subtasks, links, attachment metadata and 20
 newest comments; read-only, marked untrusted.
@@ -71,8 +70,8 @@ Task details read Jira comments when opened. An agent proposes one with
 sends it, once. The panel lists events (hash, length, no text). A doubtful
 result is marked for you, never resent.
 
-`jira_transition_propose` asks to move a task to another status: a BB form shows
-the move, only your approval makes it. Panel moves are logged, unguarded.
+`jira_transition_propose` shows the move and any chosen Jira resolution for
+your approval. Panel moves are logged, unguarded.
 
 `human_step_request` asks you for a step; Mark done tells the thread. A local
 agent could mark it done itself.

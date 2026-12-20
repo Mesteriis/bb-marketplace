@@ -41,6 +41,7 @@ export const MIGRATIONS = [
   "CREATE TABLE IF NOT EXISTS human_steps (task_id TEXT PRIMARY KEY, thread_id TEXT NOT NULL, instruction TEXT NOT NULL, state TEXT NOT NULL, note TEXT, requested_at TEXT NOT NULL, done_at TEXT, notified INTEGER NOT NULL DEFAULT 0)",
   "CREATE INDEX IF NOT EXISTS human_steps_thread_idx ON human_steps (thread_id, state)",
   "CREATE TABLE IF NOT EXISTS plugin_state (key TEXT PRIMARY KEY, value TEXT NOT NULL)",
+  "ALTER TABLE time_entries ADD COLUMN started_at TEXT",
 ];
 
 type BoardRow = { id: string; name: string; connection_id: string | null };

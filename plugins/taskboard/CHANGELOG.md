@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.2.1
+
+- Dated standalone drafts keep the supplied time zone offset for review. The
+  Jira request and time report use the corresponding instant. Existing drafts
+  and development runs retain their start times.
+- Owners can approve up to 50 dated Jira entries together. Every row appears
+  before approval. Each send keeps its own claim and journal record, and a
+  failed or uncertain send stops the sequence.
+- A proposed Jira move can include a resolution selected from the workflow.
+  The name and ID are reviewed and checked again before the move.
+
 ## 0.2.0
 
 - Wiring tests for every path that writes to Jira (comment, time log from the form and from the panel, status change from the form, the panel RPC and a column move): the dependencies are built by the same composeDeps the server uses, with no injected fetch, and only the global fetch is replaced, so the tests check that the request really leaves and that the journal outcome is right. The server's composition moved to src/adapters/bb/compose.ts, no behaviour change. Also: an approved status change that Jira refuses with 401, 403 or 404 is journaled as failed and reported as a refusal; only an error after Jira accepted the move is reported as "may have happened".

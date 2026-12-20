@@ -71,6 +71,7 @@ it("migrates old time entries: a run's entry becomes run with the run's thread, 
   const store = createLifecycleStore(db);
   expect(store.getTimeEntry("entry-of-run")).toMatchObject({ origin: "run", threadId: "th-run" });
   expect(store.getTimeEntry("standalone")).toMatchObject({ origin: "manual", threadId: null });
+  expect(store.getTimeEntry("standalone")).not.toHaveProperty("startedAtIso");
   db.prepare("UPDATE time_entries SET origin = 'surprise' WHERE id = 'standalone'").run();
   expect(store.getTimeEntry("standalone")!.origin).toBe("agent");
   db.prepare("UPDATE time_entries SET origin = 'agent' WHERE id = 'standalone'").run();

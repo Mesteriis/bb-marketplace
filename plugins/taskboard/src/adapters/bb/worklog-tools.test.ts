@@ -18,5 +18,8 @@ it("agent tools discover tasks and prepare an agent-origin entry; there is no su
   expect(await handlers.get("worklog_prepare")!({ taskId: task.id, durationSeconds: 600, comment: "Checked" }, ctx)).toMatchObject({ isError: true });
   const prepared = JSON.parse(await handlers.get("worklog_prepare")!({ taskId: task.id, entryId: "agent-entry", durationSeconds: 600, comment: "Checked" }, ctx) as string);
   expect(prepared.timeEntry).toMatchObject({ id: "agent-entry", state: "pending", origin: "agent", threadId: "th1" });
+  const dated = await handlers.get("worklog_prepare")!({ taskId: task.id, entryId: "prior", durationSeconds: 600, comment: "Checked", startedAtIso: "2025-06-05T09:10:00Z" }, ctx);
+  expect(typeof dated).toBe("string");
+  expect(JSON.parse(dated as string).timeEntry).toMatchObject({ id: "prior", state: "pending", startedAtIso: "2025-06-05T09:10:00Z" });
   expect(deps.lifecycle.listWorklogsForTask(task.id)).toEqual([]);
 });

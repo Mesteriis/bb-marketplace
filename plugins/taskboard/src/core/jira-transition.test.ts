@@ -57,6 +57,16 @@ describe("proposeTransition: a read, never a write", () => {
 });
 
 describe("performApprovedTransition: only the approved transition goes out", () => {
+  it("binds the chosen resolution id to the approval even for identical display names", async () => {
+    const fields = { resolution: { required: true, allowedValues: [{ id: "80", name: "Closed" }, { id: "81", name: "Closed" }] } };
+    const { deps, task, calls } = setup({ transitions: [{ id: "31", name: "Finish", to: { name: "Done" }, fields }] });
+    const input = { taskId: task.id, transition: "31", resolutionId: "80" };
+    const proposal = await proposeTransition(input, deps);
+    const simulatedChange = { taskId: task.id, transitionId: "31", hash: proposal.hash, resolutionId: "81" };
+    await expect(performApprovedTransition(simulatedChange, deps)).rejects.toMatchObject({ kind: "invalid" });
+    expect(calls.filter(call => call.method === "POST")).toEqual([]);
+  });
+
   it("an approval for another transition or task sends nothing", async () => {
     const { deps, calls, task, log } = setup();
     const proposal = await proposeTransition({ taskId: task.id, transition: "31" }, deps);

@@ -37,6 +37,11 @@ export type TaskRun = z.infer<typeof taskRunSchema>;
 
 export const TIME_ENTRY_ORIGINS = ["manual", "agent", "run"] as const;
 
+// Keep the supplied offset for display. Jira and the range index use UTC instants.
+export const workStartSchema = z.iso.datetime({ offset: true })
+  .regex(/T\d\d:\d\d(?::\d\d(?:\.\d{1,3})?)?(?:Z|[+-]\d\d:\d\d)$/)
+  .refine((value) => Number.isFinite(Date.parse(value)), "Invalid work start");
+
 export const timeEntrySchema = z
   .object({
     id: idSchema,
@@ -45,6 +50,7 @@ export const timeEntrySchema = z
     state: z.enum(TIME_ENTRY_STATES),
     durationSeconds: z.number().int().min(1).max(31_536_000),
     comment: z.string().max(4000),
+    startedAtIso: workStartSchema.optional(),
     createdAtIso: z.string().min(1),
     submittedAtIso: z.string().min(1).nullable(),
     /** Who made the entry. Set at creation and never changed: agent and run entries are sent only after the owner approves the BB form. */
@@ -54,6 +60,11 @@ export const timeEntrySchema = z
   })
   .strict();
 export type TimeEntry = z.infer<typeof timeEntrySchema>;
+
+function worklogStart(entry: TimeEntry, deps: LifecycleDeps): string {
+  if (entry.origin === "run") return deps.lifecycle.getRun(entry.runId)?.startedAtIso ?? entry.createdAtIso;
+  return entry.startedAtIso === undefined ? entry.createdAtIso : new Date(entry.startedAtIso).toISOString();
+}
 
 export const worklogSchema = z
   .object({
@@ -289,9 +300,8 @@ export async function submitTimeEntry(input: UpdateTimeEntryInput, deps: Lifecyc
   }
   const task = deps.store.getTask(entry.taskId);
   if (task === null) throw new DomainError("not_found", "Task not found");
-  const run = deps.lifecycle.getRun(entry.runId);
   const durationSeconds = Math.max(1, Math.round(input.durationSeconds));
-  const startedAtIso = run?.startedAtIso ?? entry.createdAtIso;
+  const startedAtIso = worklogStart(entry, deps);
 
   let remote = false;
   let remoteId: string | null = null;
@@ -344,8 +354,7 @@ export function resolveTimeEntry(input: { entryId: string; remoteId?: string }, 
     throw new DomainError("conflict", "This entry does not need resolution");
   }
   const task = deps.store.getTask(entry.taskId);
-  const run = deps.lifecycle.getRun(entry.runId);
-  const startedAtIso = run?.startedAtIso ?? entry.createdAtIso;
+  const startedAtIso = worklogStart(entry, deps);
   const worklog: WorklogRecord = { id: deps.idgen.newId(), taskId: entry.taskId, runId: entry.runId, remote: task?.origin === "jira", remoteId: input.remoteId ?? null, durationSeconds: entry.durationSeconds, comment: entry.comment, startedAtIso, createdAtIso: deps.clock.now().toISOString() };
   const submitted: TimeEntry = { ...entry, state: "submitted", submittedAtIso: deps.clock.now().toISOString() };
   deps.lifecycle.completeSubmission(entry.id, submitted, worklog);

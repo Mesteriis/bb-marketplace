@@ -7,7 +7,7 @@ export function registerWorklogTools(bb: BbPluginApi, deps: LifecycleDeps): stri
   const tools = [
     { name: "boards_list", description: "List Taskboard boards to discover task IDs." },
     { name: "tasks_list", description: "List tasks in a Taskboard board, including task IDs and Jira issue keys." },
-    { name: "worklog_prepare", description: "Prepare a time entry without changing task status or logging time yet. Supply a unique entryId and reuse it for retries. durationSeconds is seconds; comment describes the work. To log it, call worklog_request_submit: only the owner's approval in a BB form sends it." },
+    { name: "worklog_prepare", description: "Prepare a time entry without changing task status or logging time yet. Supply a unique entryId and reuse it for retries. durationSeconds is seconds. For past work, pass startedAtIso as an ISO date and time with Z or an explicit offset such as +01:00. Otherwise the draft creation time is used. To log it, call worklog_request_submit: only the owner's approval in a BB form sends it." },
     { name: "worklogs_list", description: "List worklogs recorded through Taskboard for a task." },
     { name: "time_entries_by_task", description: "Inspect pending, submitted, failed or unknown time submissions before any retry." },
   ];
