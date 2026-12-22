@@ -266,11 +266,11 @@ export class McpOAuthProvider implements OAuthClientProvider {
   getAuthorizationUrl(): string | undefined { return this.authorizationUrl; }
 
   async authorizationUrlValue(): Promise<string | undefined> {
-    return this.authorizationUrl ?? (await this.read()).authorizationUrl;
+    return this.authorizationUrl ?? (await this.readCurrent()).authorizationUrl;
   }
 
   async status(): Promise<OAuthStatus> {
-    const record = await this.read();
+    const record = await this.readCurrent();
     if (this.authorizationUrl || record.state) return "authorizing";
     return record.tokens?.access_token ? "authenticated" : "unauthenticated";
   }
@@ -287,6 +287,22 @@ export class McpOAuthProvider implements OAuthClientProvider {
     delete record.codeVerifier;
     delete record.authorizationUrl;
     await this.write(record);
+  }
+
+  /**
+   * A saved authorization URL carries the callback it was built for. Once the
+   * callback changes, that URL can only fail at the provider, so the pending
+   * leg is dropped and the next start builds a new one.
+   */
+  private async readCurrent(): Promise<OAuthCredentialRecord> {
+    const record = await this.read();
+    if (!record.authorizationUrl) return record;
+    let savedRedirect: string | null = null;
+    try { savedRedirect = new URL(record.authorizationUrl).searchParams.get("redirect_uri"); }
+    catch { return record; }
+    if (savedRedirect === null || savedRedirect === this.redirectUrlValue.toString()) return record;
+    await this.clearPending();
+    return await this.read();
   }
 
   private async read(): Promise<OAuthCredentialRecord> {

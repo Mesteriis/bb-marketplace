@@ -64,4 +64,22 @@ describe("McpOAuthProvider", () => {
     secrets.records.set("plugin:server", { clientInformation: { client_id: "static-client" } });
     expect(await moved.clientInformation()).toEqual({ client_id: "static-client" });
   });
+
+  it("forgets a pending authorization URL built for another callback", async () => {
+    const secrets = new MemorySecrets();
+    const server = new URL("https://mcp.example.test/mcp");
+    const oldCallback = "http://127.0.0.1:4000/callback?pluginId=plugin&serverId=server";
+    const newCallback = "http://localhost:4000/callback?pluginId=plugin&serverId=server";
+    const pendingUrl = "https://auth.example.test/authorize?client_id=dyn_1&redirect_uri=" + encodeURIComponent(oldCallback);
+    secrets.records.set("plugin:server", { state: "nonce", codeVerifier: "verifier", authorizationUrl: pendingUrl });
+
+    const same = new McpOAuthProvider("plugin:server", server, new URL(oldCallback), secrets);
+    expect(await same.authorizationUrlValue()).toBe(pendingUrl);
+    expect(await same.status()).toBe("authorizing");
+
+    const moved = new McpOAuthProvider("plugin:server", server, new URL(newCallback), secrets);
+    expect(await moved.authorizationUrlValue()).toBeUndefined();
+    expect(await moved.status()).toBe("unauthenticated");
+    expect(secrets.records.get("plugin:server")).toBeUndefined();
+  });
 });
