@@ -32,6 +32,7 @@ import { agentSendTool, registerAgentSend } from "./src/adapters/bb/agent-send.t
 import { createTelegramAgentCli } from "./src/adapters/bb/agent-cli.ts";
 import { countRpcTime } from "./src/adapters/bb/perf-rpc.ts";
 import { createPerfStats } from "./src/core/perf.ts";
+import { createAlertClaims } from "./src/core/message-alerts.ts";
 import { findTdjsonLibrary } from "./src/adapters/bb/tdjson.ts";
 import { createTelegram } from "./src/adapters/bb/telegram.ts";
 import { createLocalStore, localMigrations } from "./src/adapters/bb/local-store.ts";
@@ -75,6 +76,9 @@ export default async function activate(bb: BbPluginApi) {
     return { selected: accounts.selected, accounts: accounts.accounts.map(({ id, label }) => ({ id, label })) };
   }
   const replyTokens = createReplyTokens();
+  const alertClaims = createAlertClaims(Date.now);
+  // Set once a document asks to connect: from then on a sign-in screen is wanted.
+  let connectRequested = false;
   const approvals = createApprovalQueue();
   const permissions = { read: new AbortController(), send: new AbortController(), history: new AbortController() };
   let scopeChanges: Promise<unknown> = Promise.resolve();
@@ -291,6 +295,7 @@ export default async function activate(bb: BbPluginApi) {
         }
       }, (event) => {
         if (!disposed && generation === attempt && connectionId) {
+          if ("removed" in event) alertClaims.release(event.removed);
           bb.realtime.publish(messageNotificationChannel, { connectionId, event });
         }
       }, (target) => {
@@ -313,6 +318,7 @@ export default async function activate(bb: BbPluginApi) {
     miniAppAgent.clear();
     if (stopping) return stopping;
     generation++;
+    alertClaims.clear();
     revoke("read");
     revoke("send");
     revoke("history");
@@ -1224,6 +1230,7 @@ export default async function activate(bb: BbPluginApi) {
     connect: (_, context) => {
       guard(context);
       if (stopping || signingOut || switchingAccount) return { state: "disconnecting" as const };
+      connectRequested = true;
       return connectCurrent();
     },
     password: ({ password }, context) => {
@@ -1352,6 +1359,12 @@ export default async function activate(bb: BbPluginApi) {
     },
     updateRecentSearch: (change, context) => {
       guard(context); return safe(connected().updateRecentSearch(change), "Could not update recent Telegram chats.");
+    },
+    claimMessageNotification: ({ key, chatId, topicId }, context) => {
+      guard(context); return alertClaims.claim(key, chatId, topicId);
+    },
+    viewChat: ({ view, chatId }, context) => {
+      guard(context); alertClaims.view(view, chatId); return true;
     },
     recordPerf: ({ switches }, context) => {
       guard(context);
@@ -2948,4 +2961,30 @@ export default async function activate(bb: BbPluginApi) {
     },
   ])) as typeof handlers;
   bb.rpc.register(rpcContract, registered, { experimental_discoverable: false });
+
+  // Notifications must arrive without the Telegram page, so a saved session connects by itself.
+  // One attempt; TDLib looks after the network from there.
+  async function connectSavedSession() {
+    const { sessionKey, tdlibPath, credentialsFile } = await settings.get();
+    if (!sessionKey || process.platform !== "darwin" || disposed) return;
+    const selected = accounts.selected;
+    const directory = join(dirname(bb.storage.database().name), selected === "primary" ? "tdlib" : `tdlib-${selected}`);
+    if (!existsSync(join(directory, "td.binlog"))) return;
+    if (!findTdjsonLibrary(process.env.MAKOSH_TDJSON_PATH || tdlibPath || undefined)) return;
+    try { readCredentials(process.env.MAKOSH_TELEGRAM_CREDENTIALS_FILE || credentialsFile || undefined); }
+    catch { return; }
+    await connectCurrent();
+    const current = session;
+    for (let attempt = 0; current && attempt < 120 && !disposed && session === current && !connectRequested; attempt++) {
+      const { state } = current.status();
+      if (state === "ready") return;
+      // Signed out: do not sit waiting for a QR code nobody asked for.
+      if (state === "qr" || state === "password" || state === "error") {
+        await disconnect();
+        return;
+      }
+      await new Promise((resolve) => setTimeout(resolve, 250).unref());
+    }
+  }
+  void connectSavedSession().catch(() => {});
 }

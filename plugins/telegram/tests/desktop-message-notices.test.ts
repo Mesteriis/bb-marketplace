@@ -1,14 +1,8 @@
 // @vitest-environment jsdom
 import { expect, test, vi } from "vitest";
-import { showDesktopMessageNotice, telegramWindowInBackground } from "../src/adapters/bb/desktop-message-notices.ts";
+import { createNotificationDelivery } from "../src/adapters/bb/desktop-message-notices.ts";
 
-test("routes a hidden or unfocused BB window to desktop notifications", () => {
-  expect(telegramWindowInBackground({ visibilityState: "visible", hasFocus: () => true })).toBe(false);
-  expect(telegramWindowInBackground({ visibilityState: "visible", hasFocus: () => false })).toBe(true);
-  expect(telegramWindowInBackground({ visibilityState: "hidden", hasFocus: () => true })).toBe(true);
-});
-
-test("system notifications respect permission, preserve preview privacy and open the exact alert", () => {
+test("system notifications respect permission, pass silence through and open the exact alert", () => {
   class DesktopHost {
     static permission: NotificationPermission = "denied";
     static create = vi.fn();
@@ -18,20 +12,32 @@ test("system notifications respect permission, preserve preview privacy and open
       DesktopHost.create(title, options);
     }
   }
-  const host = DesktopHost as unknown as typeof Notification;
-  const notice = { key: "1:5", chatId: "22", messageId: "88", topicId: 17 };
-  const options = { title: "Fixture chat", fallback: "New message", scope: "fixture", open: vi.fn() };
-  expect(showDesktopMessageNotice(notice, options, host)).toBeUndefined();
+  const delivery = createNotificationDelivery(() => DesktopHost as unknown as typeof Notification);
+  expect(delivery.available()).toBe(false);
   DesktopHost.permission = "granted";
-  expect(showDesktopMessageNotice({ ...notice, pendingMessage: true }, options, host)).toBeUndefined();
+  expect(delivery.available()).toBe(true);
   const focus = vi.spyOn(window, "focus").mockImplementation(() => {});
   try {
-    const banner = showDesktopMessageNotice(notice, options, host) as unknown as DesktopHost;
-    expect(DesktopHost.create).toHaveBeenCalledExactlyOnceWith("Fixture chat", { body: "New message", tag: "bb-telegram:fixture:1:5" });
+    const open = vi.fn();
+    const banner = delivery.show({ key: "fixture:1:5", title: "Fixture chat", body: "New message", silent: true }, open) as unknown as DesktopHost;
+    expect(DesktopHost.create).toHaveBeenCalledExactlyOnceWith("Fixture chat", { body: "New message", silent: true, tag: "bb-telegram:fixture:1:5" });
     banner.onclick?.();
-    expect(options.open).toHaveBeenCalledExactlyOnceWith(notice);
+    expect(focus).toHaveBeenCalledOnce();
+    expect(open).toHaveBeenCalledOnce();
     expect(banner.close).toHaveBeenCalledOnce();
   } finally {
     focus.mockRestore();
   }
+});
+
+test("a host without notifications or one that refuses to construct shows nothing", () => {
+  const missing = createNotificationDelivery(() => undefined);
+  expect(missing.available()).toBe(false);
+  expect(missing.show({ key: "a", title: "t", body: "b", silent: false }, () => {})).toBeUndefined();
+  class Refusing {
+    static permission: NotificationPermission = "granted";
+    constructor() { throw new TypeError("Illegal constructor"); }
+  }
+  const delivery = createNotificationDelivery(() => Refusing as unknown as typeof Notification);
+  expect(delivery.show({ key: "a", title: "t", body: "b", silent: false }, () => {})).toBeUndefined();
 });

@@ -3675,6 +3675,8 @@ export const schemas = {
     z.object({ action: z.literal("remove"), id: chatId }),
     z.object({ action: z.literal("clear") }),
   ]), output: z.boolean() },
+  claimMessageNotification: { input: z.object({ key: z.string().min(1).max(48), chatId, topicId: forumTopicId.optional() }).strict(), output: z.boolean() },
+  viewChat: { input: z.object({ view: z.uuid(), chatId: chatId.nullable() }).strict(), output: z.boolean() },
   recordPerf: { input: z.object({ switches: z.array(z.object({
     commit: z.number().min(0), frame: z.number().min(0) }).strict()).min(1).max(200) }).strict(), output: z.boolean() },
   storageStatus: { input: z.null(), output: storageSummary },

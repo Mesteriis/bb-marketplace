@@ -1,5 +1,6 @@
 import { TelegramEmbedOverlay } from "./src/adapters/bb/embed-overlay.tsx";
-import { showDesktopMessageNotice, telegramWindowInBackground } from "./src/adapters/bb/desktop-message-notices.ts";
+import { messageTarget } from "./src/adapters/bb/message-target.ts";
+import { TelegramMessageAlerts } from "./src/adapters/bb/message-alerts-overlay.tsx";
 import { useTelegramAiTransfer } from "./src/adapters/bb/ai-transfer.ts";
 import { TelegramAiTransfer } from "./src/ui/ai-transfer.tsx";
 import { useTelegramLocale } from "./src/ui/i18n/index.tsx";
@@ -42,7 +43,7 @@ import type { FolderActions } from "./src/ui/folder-settings.tsx";
 import type { GlobalSearchLoader } from "./src/ui/global-search.tsx";
 import { definePluginApp, experimental_saveFile, experimental_useSidebarThreads, useRealtime, useRpc, useSettings, useBbNavigate, type PluginNavPanelProps, type PluginPendingInteractionProps, type PluginRpcClient } from "@get-bb/plugin-sdk/app";
 import { InstantViewJoin, type InstantViewJoinActions } from "./src/ui/instant-view.tsx";
-import { type ComponentType, type ContextType, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type FormEvent } from "react";
+import { type ComponentType, type ContextType, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type FormEvent } from "react";
 import { TelegramLocaleProvider, resolveTelegramLanguage } from "./src/ui/i18n/index.tsx";
 import type { rpcContract } from "./server.ts";
 import { applyUpdates, chatUpdate, initialUpdates } from "./src/core/chat-updates.ts";
@@ -394,9 +395,8 @@ function TelegramPanel({ subPath }: PluginNavPanelProps) {
     rpc.call("resumeConversation", location), [rpc]);
   const [notificationState, setNotificationState] = useState<{
     connection: string;
-    entries: { notice: MessageNotification; received: number; desktop: boolean }[];
+    entries: { notice: MessageNotification }[];
   }>();
-  const desktopNotices = useRef(new Map<string, Notification>());
   const [desktopNoticeTarget, setDesktopNoticeTarget] = useState<{ connection: string; notice: MessageNotification }>();
   useEffect(() => {
     if (settingsView && desktopNoticeTarget) navigate.toPluginPanel("telegram", { replace: true });
@@ -414,7 +414,17 @@ function TelegramPanel({ subPath }: PluginNavPanelProps) {
     };
   }, []);
   const notices = notificationState?.connection === connection ? notificationState?.entries : undefined;
-  const foregroundNotices = notices?.filter(({ desktop }) => !desktop).map(({ notice }) => notice) ?? [];
+  // With permission the overlay notifies; the in-window card is only the fallback without it.
+  const foregroundNotices = desktopPermission === "granted" ? [] : notices?.map(({ notice }) => notice) ?? [];
+  const opening = useSyncExternalStore(messageTarget.subscribe, messageTarget.get);
+  useEffect(() => {
+    if (!opening || !connection) return;
+    messageTarget.set(undefined);
+    if (opening.connectionId === connectionId) setDesktopNoticeTarget({ connection, notice: opening.notice });
+  }, [opening, connection, connectionId]);
+  const setViewedChat = useCallback((view: string, chatId: string | null) => {
+    void rpc.call("viewChat", { view, chatId }).catch(() => {});
+  }, [rpc]);
   const [signInRevision, setSignInRevision] = useState(0);
   const [signInNotice, setSignInNotice] = useState<{ connection: string; count: number }>();
   const [devicesReview, setDevicesReview] = useState<{ connection: string; revision: number }>();
@@ -441,8 +451,6 @@ function TelegramPanel({ subPath }: PluginNavPanelProps) {
     const delivery = messageNotificationDelivery.safeParse(payload);
     if (!connection || !delivery.success || delivery.data.connectionId !== connectionId) return;
     const { event } = delivery.data;
-    const received = Date.now();
-    const desktop = telegramWindowInBackground(document);
     setNotificationState((previous) => {
       const entries = previous?.connection === connection ? previous.entries : [];
       if ("removed" in event) return { connection, entries: entries.filter(({ notice }) => !event.removed.includes(notice.key)) };
@@ -452,7 +460,7 @@ function TelegramPanel({ subPath }: PluginNavPanelProps) {
         return { connection, entries: entries.map((entry) => entry.notice.key === next.key ? { ...entry, notice: next } : entry) };
       }
       if (entries.some(({ notice }) => notice.key === event.key)) return previous;
-      return { connection, entries: [{ notice: event, received, desktop }, ...entries].slice(0, 30) };
+      return { connection, entries: [{ notice: event }, ...entries].slice(0, 30) };
     });
   });
   useEffect(() => {
@@ -460,35 +468,6 @@ function TelegramPanel({ subPath }: PluginNavPanelProps) {
     window.addEventListener("focus", update);
     return () => window.removeEventListener("focus", update);
   }, []);
-  useEffect(() => {
-    const delivered = desktopNotices.current;
-    return () => {
-      for (const banner of delivered.values()) banner.close();
-      delivered.clear();
-    };
-  }, [connection]);
-  useEffect(() => {
-    if (!connection) return;
-    const delivered = desktopNotices.current;
-    const available = new Set(notices?.map(({ notice }) => notice.key));
-    for (const [key, banner] of delivered) {
-      if (!available.has(key)) {
-        banner.close();
-        delivered.delete(key);
-      }
-    }
-    for (const { notice, received, desktop } of notices ?? []) {
-      if (!desktop || delivered.has(notice.key) || received + 15_000 <= Date.now()) continue;
-      const title = chats.find(({ id }) => id === notice.chatId)?.name ?? "Telegram";
-      const banner = showDesktopMessageNotice(notice, {
-        title, fallback: tr("New message"), scope: connectionId ?? "telegram",
-        open: (target) => {
-          setDesktopNoticeTarget({ connection, notice: target });
-        },
-      });
-      if (banner) delivered.set(notice.key, banner);
-    }
-  }, [chats, connection, connectionId, desktopPermission, notices, tr]);
   async function requestDesktopPermission() {
     if (!globalThis.Notification) return;
     try { setDesktopPermission(await Notification.requestPermission()); }
@@ -2313,6 +2292,7 @@ function TelegramPanel({ subPath }: PluginNavPanelProps) {
         openMessage(chat, messageId, topicId);
         return true;
       })} />, accountLabel: auth.accountLabel, storyActions, communityActions, communityRevision, collapsedCommunities, folderCommunities, exportChat, unreadBadges, messageDoubleClick, foregroundNotices,
+      setViewedChat,
       desktopNoticeTarget: desktopNoticeTarget?.connection === connection ? desktopNoticeTarget?.notice : undefined,
       completeDesktopNotice: () => setDesktopNoticeTarget(undefined),
       desktopAlertPermission: desktopPermission, requestDesktopAlertPermission: requestDesktopPermission,
@@ -2405,6 +2385,7 @@ function withTelegramLanguage<Props extends object>(Component: ComponentType<Pro
 
 export default definePluginApp((app) => {
   app.slots.experimental_appOverlay({ id: "chertog-chat", component: withTelegramLanguage(TelegramEmbedOverlay) });
+  app.slots.experimental_appOverlay({ id: "message-alerts", component: withTelegramLanguage(TelegramMessageAlerts) });
   app.slots.pendingInteraction({
     id: historyAccessRenderer,
     component: withTelegramLanguage(({ interaction, submit, cancel }: PluginPendingInteractionProps) =>

@@ -29,6 +29,7 @@ import type { MessageEffectChoice } from "../core/contract.ts";
 import { ChatTheme, type ChatThemeActions } from "./chat-theme.tsx";
 import type { CSSProperties } from "react";
 import type { SwitchTimer } from "./switch-timing.ts";
+import { useViewedChat, type ReportViewedChat } from "./viewed-chat.ts";
 import { OpenTelegramMessageLink } from "./telegram-message-link.tsx";
 import { canonicalTelegramManagedBotLink, telegramInstantViewLink, telegramShareDraft } from "../core/telegram-content-link.ts";
 import type { ManagedBotReview } from "../core/contract.ts";
@@ -229,6 +230,7 @@ type Live = MessageSelectionActions & PinnedForumTopicActions & Partial<Pick<For
   mediaCollection?: MediaCollectionActions;
   messageNotification?: MessageNotification;
   foregroundNotices?: readonly MessageNotification[];
+  setViewedChat?: ReportViewedChat;
   desktopNoticeTarget?: MessageNotification;
   completeDesktopNotice?: () => void;
   desktopAlertPermission?: NotificationPermission | "unsupported";
@@ -686,6 +688,7 @@ export function TelegramPage({ live, boundChat, draftStorage, navigation, connec
   const [discussion, setDiscussion] = useState<{ chatId: string; postId: string }>();
   const activeDiscussion = discussion?.chatId === activeId ? discussion : undefined;
   const overlayOpen = browsingSaved || (searching && !sharedLibraryOpen) || topicsOpen || !!activeDiscussion;
+  useViewedChat(showConversation && !overlayOpen && activeId ? activeId : null, live?.setViewedChat);
   const [editing, setEditing] = useState<{ chat: string; message: Message; text: string; busy: boolean; error?: string }>();
   const [joinStatus, setJoinStatus] = useState<Record<string, ChatJoinResult | "joining" | undefined>>({});
   const [paidReview, setPaidReview] = useState<{ key: string; attachment?: DraftAttachment }>();

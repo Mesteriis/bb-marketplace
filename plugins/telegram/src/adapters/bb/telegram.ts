@@ -2425,6 +2425,13 @@ export function createTelegram(
   const watchedPresence = new Map<number, number>();
   let activityAccount: Promise<string> | undefined;
   const recentNotifications = new Map<string, MessageNotification | null>();
+  // A notification carries no chat name, and the document that shows it has no chat list.
+  const chatTitles = new Map<number, string>();
+  function rememberChatTitle(event: TdObject) {
+    const chat = event["@type"] === "updateNewChat" ? object(event.chat)
+      : event["@type"] === "updateChatTitle" ? { id: event.chat_id, title: event.title } : undefined;
+    if (typeof chat?.id === "number" && typeof chat.title === "string") chatTitles.set(chat.id, chat.title.slice(0, 256));
+  }
   let state: Auth = { state: "connecting" };
   let acceptsCalls: boolean | undefined;
   const privateCalls = createPrivateCalls({ python: options.callsPython, request: (...args) => request(...args),
@@ -3826,6 +3833,11 @@ export function createTelegram(
     return true;
   }
 
+  function alertDetails(chatId: number, notification: TdObject): Pick<MessageNotification, "title" | "silent"> {
+    const title = chatTitles.get(chatId);
+    return { ...(title ? { title } : {}), ...(notification.is_silent === true ? { silent: true as const } : {}) };
+  }
+
   function readMessageNotice(group: number, notification: TdObject | undefined, groupChatId?: string): MessageNotification | undefined {
     if (notification?.["@type"] !== "notification" || !Number.isInteger(notification.id)) return;
     const key = `${group}:${notification.id}`;
@@ -3833,7 +3845,8 @@ export function createTelegram(
     if (type?.["@type"] === "notificationTypeNewPushMessage") {
       const id = type.message_id;
       if (groupChatId && type.is_outgoing === false && typeof id === "number" && Number.isSafeInteger(id) && id > 0) {
-        return { key, chatId: groupChatId, messageId: String(id), pendingMessage: true, canMarkRead: false };
+        return { key, chatId: groupChatId, messageId: String(id), pendingMessage: true, canMarkRead: false,
+          ...alertDetails(Number(groupChatId), notification) };
       }
       return;
     }
@@ -3847,7 +3860,7 @@ export function createTelegram(
     const topicId = forumTopicId(raw);
     const topicType = object(raw.topic_id)?.["@type"];
     const canMarkRead = !topicType || topicType === "messageTopicThread" || topicId !== undefined;
-    return { key, chatId: String(chatId), messageId: String(messageId),
+    return { key, chatId: String(chatId), messageId: String(messageId), ...alertDetails(Number(chatId), notification),
       ...(topicId === undefined ? {} : { topicId }), ...(preview ? { preview } : {}),
       ...(canMarkRead ? {} : { canMarkRead: false }) };
   }
@@ -4586,6 +4599,7 @@ export function createTelegram(
   }
 
   transport = open(options.library, (event) => {
+    rememberChatTitle(event);
     void apply(event).catch((error) => fail(error instanceof TdError
       ? `Telegram could not start sign-in (TDLib ${error.code}).` : "TDLib could not start sign-in."));
   }, () => {

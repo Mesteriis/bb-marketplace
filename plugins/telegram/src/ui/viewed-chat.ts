@@ -1,0 +1,30 @@
+import { useEffect } from "react";
+
+export type ReportViewedChat = (view: string, chatId: string | null) => void;
+
+/** Tells the host which conversation this document shows while it is visible and focused. */
+export function useViewedChat(chatId: string | null, report: ReportViewedChat | undefined) {
+  useEffect(() => {
+    if (!chatId || !report) return;
+    const view = crypto.randomUUID();
+    let shown = false;
+    const update = () => {
+      const next = document.visibilityState !== "hidden" && document.hasFocus();
+      if (next || shown) report(view, next ? chatId : null);
+      shown = next;
+    };
+    update();
+    // The host forgets a view that stops reporting, such as a closed window.
+    const timer = setInterval(update, 15_000);
+    window.addEventListener("focus", update);
+    window.addEventListener("blur", update);
+    document.addEventListener("visibilitychange", update);
+    return () => {
+      clearInterval(timer);
+      window.removeEventListener("focus", update);
+      window.removeEventListener("blur", update);
+      document.removeEventListener("visibilitychange", update);
+      if (shown) report(view, null);
+    };
+  }, [chatId, report]);
+}
