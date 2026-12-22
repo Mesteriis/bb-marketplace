@@ -30,6 +30,8 @@ import { createReplyTokens } from "./src/adapters/bb/reply-tokens.ts";
 import { agentFindChatsTool, agentFindTopicsTool, agentSearchMessagesTool, agentHistoryTool, registerAgentHistory, registerAgentRead } from "./src/adapters/bb/agent-read.ts";
 import { agentSendTool, registerAgentSend } from "./src/adapters/bb/agent-send.ts";
 import { createTelegramAgentCli } from "./src/adapters/bb/agent-cli.ts";
+import { countRpcTime } from "./src/adapters/bb/perf-rpc.ts";
+import { createPerfStats } from "./src/core/perf.ts";
 import { findTdjsonLibrary } from "./src/adapters/bb/tdjson.ts";
 import { createTelegram } from "./src/adapters/bb/telegram.ts";
 import { createLocalStore, localMigrations } from "./src/adapters/bb/local-store.ts";
@@ -61,7 +63,10 @@ export default async function activate(bb: BbPluginApi) {
     credentialsFile: { type: "string", label: "Path to the private Telegram API credentials file on the BB server", default: "" },
     sessionKey: { type: "string", label: "TDLib database key", secret: true },
     telegramAccounts: { type: "string", label: "Telegram account selection", default: "", secret: true },
+    performanceCounters: { type: "boolean", label: "Telegram performance counters (timings only)", default: false },
   });
+  const perf = createPerfStats(Object.keys(schemas));
+  perf.active = (await settings.get()).performanceCounters === true;
   const savedAccounts = (await settings.get()).telegramAccounts;
   let accounts: TelegramAccountSelection = savedAccounts
     ? telegramAccountSelection.parse(JSON.parse(savedAccounts))
@@ -94,6 +99,7 @@ export default async function activate(bb: BbPluginApi) {
   }
   let configuredAccess: AgentAccess | undefined;
   settings.onChange((next, previous) => {
+    perf.active = next.performanceCounters === true;
     configuredAccess = { read: next.agentReadOwnNotes === true, send: next.agentSend === true, history: historyGrants(next.agentHistoryChats).some(({ chatIds }) => chatIds.length > 0) };
     if (previous.agentReadOwnNotes && !next.agentReadOwnNotes) revoke("read");
     if (previous.agentSend && !next.agentSend) revoke("send");
@@ -242,7 +248,7 @@ export default async function activate(bb: BbPluginApi) {
         }
         pendingProgress = undefined;
       };
-      session = createTelegram({ ...credentials, library, directory, key, localStore: createLocalStore(database, key), channelPosts, privateHistory, miniAppStorage, miniAppSecureStorage,
+      session = createTelegram({ ...credentials, library, directory, key, localStore: createLocalStore(database, key), perf, channelPosts, privateHistory, miniAppStorage, miniAppSecureStorage,
         callsPython: privateCallPython(), notifyPrivateCallChanged: () => {
           if (!disposed && generation === attempt) bb.realtime.publish(privateCallChangedChannel, {});
         },
@@ -465,7 +471,7 @@ export default async function activate(bb: BbPluginApi) {
   const agentSession = () => signingOut || switchingAccount ? undefined : session;
   const readPreview = registerAgentRead(bb, async () => (await agentAccess()).read,
     agentSession, replyTokens, () => permissions.read.signal, approvals, allowedChats);
-  const agentCli = createTelegramAgentCli(bb);
+  const agentCli = createTelegramAgentCli(bb, perf);
   function changeChatAccess(current: ReturnType<typeof createTelegram>, id: string, enabled: boolean, valid = () => true) {
     const change = scopeChanges.then(async () => {
       const accountId = await current.accountId();
@@ -1346,6 +1352,16 @@ export default async function activate(bb: BbPluginApi) {
     },
     updateRecentSearch: (change, context) => {
       guard(context); return safe(connected().updateRecentSearch(change), "Could not update recent Telegram chats.");
+    },
+    recordPerf: ({ switches }, context) => {
+      guard(context);
+      if (!perf.active) return false;
+      for (const { commit, frame } of switches) {
+        perf.stage("switch.commit", commit);
+        perf.stage("switch.frame", frame);
+        perf.stage("switch.total", commit + frame);
+      }
+      return true;
     },
     storageStatus: (_, context) => {
       guard(context);
@@ -2914,6 +2930,8 @@ export default async function activate(bb: BbPluginApi) {
       guard(context); return safe(connected().unreadHistory(id, after, topicId, openLatest), "Could not load unread messages.");
     },
   };
+  // sessionRpc only forwards to another handler, and recordPerf is the counters themselves.
+  countRpcTime(handlers, perf, ["sessionRpc", "recordPerf"]);
   const unscoped = new Set<keyof typeof schemas>(["status", "connect", "accountSelection", "selectTelegramAccount",
     "renameTelegramAccount", "sessionRpc", "readPreview"]);
   const registered = Object.fromEntries(Object.entries(handlers).map(([method, handle]) => [

@@ -1,0 +1,116 @@
+// Aggregated timings only. Keys come from a closed set of stage and method names
+// and values are numbers, so a report cannot carry message text, titles or IDs.
+
+export const millisecondBounds = [
+  0.5, 1, 2, 3, 5, 8, 10, 15, 20, 25, 30, 40, 50, 60, 75, 100, 125, 150, 200, 250, 300, 400, 500, 750,
+  1000, 1500, 2000, 3000, 5000, 10000, 20000, 30000,
+] as const;
+export const byteBounds = [
+  256, 512, 1024, 2048, 4096, 8192, 16384, 32768, 65536, 131072, 262144, 524288, 1048576, 4194304, 16777216,
+] as const;
+
+export const switchStages = ["switch.commit", "switch.frame", "switch.total"] as const;
+export const bridgeStages = ["bridge.node.parse", "bridge.node.bytes"] as const;
+export type PerfStage = (typeof switchStages)[number] | (typeof bridgeStages)[number];
+
+export type PerfSummary = { n: number; median: number | null; p95: number | null; max: number | null };
+export type PerfReport = {
+  stages: Record<string, PerfSummary>;
+  python: { events: number; loadsMs: number; printMs: number };
+};
+
+/** What a transport reports while the counters are on. */
+export type PerfProbe = {
+  readonly active: boolean;
+  stage(name: PerfStage, value: number): void;
+  tdlib(method: string, milliseconds: number): void;
+  python(events: number, loadsMs: number, printMs: number): void;
+};
+
+// Method names TDLib is asked for are literals in our own code.
+const tdlibMethod = /^[a-z][A-Za-z]{0,79}$/;
+const maxTdlibMethods = 1000;
+const round = (value: number) => Math.round(value * 1000) / 1000;
+const valid = (value: number) => Number.isFinite(value) && value >= 0;
+
+export function createHistogram(bounds: readonly number[]) {
+  const counts = new Array<number>(bounds.length + 1).fill(0);
+  let n = 0;
+  let max = 0;
+  function quantile(part: number) {
+    const rank = Math.ceil(n * part);
+    let seen = 0;
+    for (let index = 0; index < bounds.length; index++) {
+      seen += counts[index]!;
+      if (seen >= rank) return round(Math.min(bounds[index]!, max));
+    }
+    return round(max);
+  }
+  return {
+    add(value: number) {
+      if (!valid(value)) return;
+      let index = 0;
+      while (index < bounds.length && value > bounds[index]!) index++;
+      counts[index]!++;
+      n++;
+      if (value > max) max = value;
+    },
+    summary(): PerfSummary {
+      return n ? { n, median: quantile(0.5), p95: quantile(0.95), max: round(max) }
+        : { n: 0, median: null, p95: null, max: null };
+    },
+  };
+}
+
+export function createPerfStats(rpcMethods: readonly string[]) {
+  const methods = new Set(rpcMethods);
+  const histograms = new Map<string, ReturnType<typeof createHistogram>>();
+  let tdlibMethods = 0;
+  let python = { events: 0, loadsMs: 0, printMs: 0 };
+  function add(name: string, value: number, bounds: readonly number[] = millisecondBounds) {
+    let histogram = histograms.get(name);
+    if (!histogram) histograms.set(name, histogram = createHistogram(bounds));
+    histogram.add(value);
+  }
+  return {
+    active: false,
+    stage(name: PerfStage, value: number) {
+      add(name, value, name === "bridge.node.bytes" ? byteBounds : millisecondBounds);
+    },
+    rpc(method: string, milliseconds: number) {
+      if (methods.has(method)) add(`rpc.${method}`, milliseconds);
+    },
+    tdlib(method: string, milliseconds: number) {
+      if (!tdlibMethod.test(method)) return;
+      const name = `tdlib.${method}`;
+      if (!histograms.has(name)) {
+        if (tdlibMethods >= maxTdlibMethods) return;
+        tdlibMethods++;
+      }
+      add(name, milliseconds);
+    },
+    python(events: number, loadsMs: number, printMs: number) {
+      if (![events, loadsMs, printMs].every(valid)) return;
+      python = { events: python.events + events, loadsMs: round(python.loadsMs + loadsMs), printMs: round(python.printMs + printMs) };
+    },
+    report(): PerfReport {
+      const names = [...histograms.keys()].sort();
+      const stages = Object.fromEntries(names.map((name) => [name, histograms.get(name)!.summary()]));
+      return { stages, python: { ...python } };
+    },
+    reset() {
+      histograms.clear();
+      tdlibMethods = 0;
+      python = { events: 0, loadsMs: 0, printMs: 0 };
+    },
+  };
+}
+
+export function formatPerfReport({ stages, python }: PerfReport): string {
+  return [
+    "stage  n  median  p95  max",
+    ...Object.entries(stages).map(([name, { n, median, p95, max }]) => `${name}  ${n}  ${median}  ${p95}  ${max}`),
+    `python bridge: events ${python.events}, json.loads ${python.loadsMs} ms, print ${python.printMs} ms`,
+    "",
+  ].join("\n");
+}

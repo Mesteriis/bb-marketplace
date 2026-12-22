@@ -1,5 +1,6 @@
 import { cliCommand, defineCli, PluginCliError, type BbPluginApi, type PluginAgentToolContext } from "@get-bb/plugin-sdk";
 import type { z } from "zod";
+import { formatPerfReport, type PerfReport } from "../../core/perf.ts";
 
 export type TelegramToolRegistrar = <Schema extends z.ZodObject>(tool: {
   name: string;
@@ -9,8 +10,24 @@ export type TelegramToolRegistrar = <Schema extends z.ZodObject>(tool: {
   execute(args: z.output<Schema>, context: PluginAgentToolContext): string | Promise<string>;
 }) => void;
 
-export function createTelegramAgentCli(bb: Pick<BbPluginApi, "agents" | "cli" | "sdk">) {
-  const commands: Record<string, ReturnType<typeof command>> = {};
+function perfCommand(perf: { report(): PerfReport; reset(): void }) {
+  return cliCommand({
+    summary: "Show Telegram timing counters. Enable them with the plugin setting. Numbers only, no content.",
+    options: {
+      json: { type: "boolean", description: "Print the report as JSON." },
+      reset: { type: "boolean", description: "Clear the counters after printing." },
+    },
+    async run({ options }) {
+      const report = perf.report();
+      if (options.reset) perf.reset();
+      return { exitCode: 0, stdout: options.json ? `${JSON.stringify(report)}\n` : formatPerfReport(report) };
+    },
+  });
+}
+
+export function createTelegramAgentCli(bb: Pick<BbPluginApi, "agents" | "cli" | "sdk">,
+  perf: Parameters<typeof perfCommand>[0]) {
+  const commands: Record<string, ReturnType<typeof command> | ReturnType<typeof perfCommand>> = { perf: perfCommand(perf) };
 
   function command(summary: string, fields: string, run: (input: unknown, context: PluginAgentToolContext) => string | Promise<string>) {
     return cliCommand({
