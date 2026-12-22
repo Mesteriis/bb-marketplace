@@ -37,26 +37,33 @@ test("the report only holds known stage and method names", () => {
   stats.tdlib("-1001234", 3);
   stats.python(5, 1.5, 0.5);
   stats.python(5, 1, 0.25);
+  stats.unanswered("getChat", "timeout");
+  stats.unanswered("getChat", "timeout");
+  stats.unanswered("getChat", "cancelled");
+  stats.unanswered("Secret chat 42", "timeout");
   expect(stats.report()).toEqual({
     stages: {
       "rpc.history": { n: 1, median: 8, p95: 8, max: 8 },
       "switch.total": { n: 1, median: 30, p95: 30, max: 30 },
       "tdlib.getChatHistory": { n: 1, median: 3, p95: 3, max: 3 },
     },
+    unanswered: { "tdlib.getChat": { timeouts: 2, cancelled: 1 } },
     python: { events: 10, loadsMs: 2.5, printMs: 0.75 },
   });
   stats.reset();
-  expect(stats.report()).toEqual({ stages: {}, python: { events: 0, loadsMs: 0, printMs: 0 } });
+  expect(stats.report()).toEqual({ stages: {}, unanswered: {}, python: { events: 0, loadsMs: 0, printMs: 0 } });
 });
 
 test("the text form has one line per stage", () => {
   const stats = createPerfStats([]);
   stats.stage("bridge.node.bytes", 100);
   stats.stage("switch.frame", 8);
+  stats.unanswered("getChat", "timeout");
   expect(formatPerfReport(stats.report())).toBe([
     "stage  n  median  p95  max",
     "bridge.node.bytes  1  100  100  100",
     "switch.frame  1  8  8  8",
+    "tdlib.getChat  unanswered: timeouts 1, cancelled 0",
     "python bridge: events 0, json.loads 0 ms, print 0 ms",
     "",
   ].join("\n"));

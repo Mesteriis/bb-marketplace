@@ -156,12 +156,17 @@ export function connectTdJson(library: string, onUpdate: (event: TdObject) => vo
       const started = perf?.active ? performance.now() : 0;
       return new Promise((resolve, reject) => {
         const timer = setTimeout(() => finish(new TdTimeoutError()), timeoutMs);
-        const abort = () => finish(new Error("TDLib request cancelled"));
+        let cancelled = false;
+        const abort = () => { cancelled = true; finish(new Error("TDLib request cancelled")); };
         function finish(result: TdObject | Error) {
           signal?.removeEventListener("abort", abort);
           clearTimeout(timer);
           pending.delete(id);
-          if (started && !(result instanceof Error)) perf!.tdlib(query["@type"], performance.now() - started);
+          if (started) {
+            if (result instanceof TdTimeoutError) perf!.unanswered(query["@type"], "timeout");
+            else if (cancelled) perf!.unanswered(query["@type"], "cancelled");
+            else if (!(result instanceof Error)) perf!.tdlib(query["@type"], performance.now() - started);
+          }
           if (result instanceof Error) reject(result);
           else if (result["@type"] === "error") reject(new TdError(Number(result.code), result.message));
           else resolve(result);

@@ -103,7 +103,7 @@ test.runIf(process.platform === "darwin")("reports every stage after 100 chat sw
     await call("history", { id: String(invented.chatId) });
     await expect(call("recordPerf", { switches: [{ commit: 20, frame: 12 }] })).resolves.toBe(false);
     const off = await harness.behavior.runCli(["perf", "--json"], cliContext) as { stdout: string };
-    expect(JSON.parse(off.stdout)).toEqual({ stages: {}, python: { events: 0, loadsMs: 0, printMs: 0 } });
+    expect(JSON.parse(off.stdout)).toEqual({ stages: {}, unanswered: {}, python: { events: 0, loadsMs: 0, printMs: 0 } });
 
     // One impossible sample must not cost the rest of its batch.
     await harness.behavior.setSettings({ performanceCounters: true });

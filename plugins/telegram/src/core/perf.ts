@@ -14,8 +14,11 @@ export const bridgeStages = ["bridge.node.parse", "bridge.node.bytes"] as const;
 export type PerfStage = (typeof switchStages)[number] | (typeof bridgeStages)[number];
 
 export type PerfSummary = { n: number; median: number | null; p95: number | null; max: number | null };
+export type PerfUnanswered = "timeout" | "cancelled";
 export type PerfReport = {
   stages: Record<string, PerfSummary>;
+  /** Requests that got no answer; they are not part of the durations. */
+  unanswered: Record<string, { timeouts: number; cancelled: number }>;
   python: { events: number; loadsMs: number; printMs: number };
 };
 
@@ -25,6 +28,7 @@ export type PerfProbe = {
   stage(name: PerfStage, value: number): void;
   tdlib(method: string, milliseconds: number): void;
   python(events: number, loadsMs: number, printMs: number): void;
+  unanswered(method: string, reason: PerfUnanswered): void;
 };
 
 // Method names TDLib is asked for are literals in our own code.
@@ -66,6 +70,7 @@ export function createPerfStats(rpcMethods: readonly string[]) {
   const methods = new Set(rpcMethods);
   const histograms = new Map<string, ReturnType<typeof createHistogram>>();
   let tdlibMethods = 0;
+  const unanswered = new Map<string, { timeouts: number; cancelled: number }>();
   let python = { events: 0, loadsMs: 0, printMs: 0 };
   function add(name: string, value: number, bounds: readonly number[] = millisecondBounds) {
     let histogram = histograms.get(name);
@@ -89,6 +94,16 @@ export function createPerfStats(rpcMethods: readonly string[]) {
       }
       add(name, milliseconds);
     },
+    unanswered(method: string, reason: PerfUnanswered) {
+      if (!tdlibMethod.test(method)) return;
+      const name = `tdlib.${method}`;
+      let counts = unanswered.get(name);
+      if (!counts) {
+        if (unanswered.size >= maxTdlibMethods) return;
+        unanswered.set(name, counts = { timeouts: 0, cancelled: 0 });
+      }
+      counts[reason === "timeout" ? "timeouts" : "cancelled"]++;
+    },
     python(events: number, loadsMs: number, printMs: number) {
       if (![events, loadsMs, printMs].every(valid)) return;
       python = { events: python.events + events, loadsMs: round(python.loadsMs + loadsMs), printMs: round(python.printMs + printMs) };
@@ -96,20 +111,24 @@ export function createPerfStats(rpcMethods: readonly string[]) {
     report(): PerfReport {
       const names = [...histograms.keys()].sort();
       const stages = Object.fromEntries(names.map((name) => [name, histograms.get(name)!.summary()]));
-      return { stages, python: { ...python } };
+      const lost = Object.fromEntries([...unanswered.keys()].sort().map((name) => [name, { ...unanswered.get(name)! }]));
+      return { stages, unanswered: lost, python: { ...python } };
     },
     reset() {
       histograms.clear();
+      unanswered.clear();
       tdlibMethods = 0;
       python = { events: 0, loadsMs: 0, printMs: 0 };
     },
   };
 }
 
-export function formatPerfReport({ stages, python }: PerfReport): string {
+export function formatPerfReport({ stages, unanswered, python }: PerfReport): string {
   return [
     "stage  n  median  p95  max",
     ...Object.entries(stages).map(([name, { n, median, p95, max }]) => `${name}  ${n}  ${median}  ${p95}  ${max}`),
+    ...Object.entries(unanswered).map(([name, { timeouts, cancelled }]) =>
+      `${name}  unanswered: timeouts ${timeouts}, cancelled ${cancelled}`),
     `python bridge: events ${python.events}, json.loads ${python.loadsMs} ms, print ${python.printMs} ms`,
     "",
   ].join("\n");

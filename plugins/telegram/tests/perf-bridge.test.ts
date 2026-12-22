@@ -17,6 +17,7 @@ static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
 int td_create_client_id(void) { return 1; }
 const char *td_execute(const char *request) { return 0; }
 void td_send(int client, const char *request) {
+  if (strstr(request, "getSilence")) return;
   pthread_mutex_lock(&lock);
   if (strstr(request, "\\"close\\""))
     request = "{\\"@type\\":\\"updateAuthorizationState\\",\\"authorization_state\\":{\\"@type\\":\\"authorizationStateClosed\\"}}";
@@ -78,6 +79,21 @@ describe.runIf(process.platform === "darwin")("TDLib bridge timings", () => {
   test("records nothing while the counters are off", async () => {
     const { report, updates } = await exchange(false);
     expect(updates).toEqual(["updateAuthorizationState"]);
-    expect(report).toEqual({ stages: {}, python: { events: 0, loadsMs: 0, printMs: 0 } });
+    expect(report).toEqual({ stages: {}, unanswered: {}, python: { events: 0, loadsMs: 0, printMs: 0 } });
+  }, 30_000);
+
+  test("counts requests that time out or are cancelled apart from the durations", async () => {
+    const perf = createPerfStats([]);
+    perf.active = true;
+    const transport = connectTdJson(library, () => {}, () => {}, perf);
+    await expect(transport.request({ "@type": "getSilence" }, 50)).rejects.toThrow("TDLib request timed out");
+    const cancel = new AbortController();
+    const waiting = transport.request({ "@type": "getSilence" }, 20_000, cancel.signal);
+    cancel.abort();
+    await expect(waiting).rejects.toThrow("TDLib request cancelled");
+    await transport.close();
+    const report = perf.report();
+    expect(report.unanswered).toEqual({ "tdlib.getSilence": { timeouts: 1, cancelled: 1 } });
+    expect(report.stages["tdlib.getSilence"]).toBeUndefined();
   }, 30_000);
 });
