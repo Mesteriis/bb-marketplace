@@ -1393,6 +1393,15 @@ individual message or conversation overrides that default. Under
 **Notifications → On this device**, review or request the browser's system
 notification permission. Each browser or BB client keeps its own permission.
 
+### Performance counters
+
+The plugin setting **Telegram performance counters** (off by default) collects timings only:
+chat switches in the panel (click to React commit, commit to the second animation frame),
+RPC handlers, TDLib requests and the Python bridge. `bb telegram perf` prints count, median,
+p95 and maximum per stage (`--json` for JSON, `--reset` to clear). The report holds stage and
+method names with numbers, never message text, chat titles or IDs. Counters live in memory and
+are cleared when the plugin restarts.
+
 ### Recent messages and chat archives
 
 After BB confirms the account, Telegram can display a saved first page of up
