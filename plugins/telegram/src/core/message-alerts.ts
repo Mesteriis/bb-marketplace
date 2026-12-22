@@ -9,7 +9,8 @@ export type AlertDelivery = {
 };
 
 const claimMs = 10 * 60_000;
-const viewMs = 45_000;
+// Viewers report every 10 seconds; a vanished window stops silencing its chat soon after.
+const viewMs = 25_000;
 const freshMs = 15_000;
 const remembered = 128;
 

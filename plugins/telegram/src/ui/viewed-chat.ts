@@ -15,7 +15,7 @@ export function useViewedChat(chatId: string | null, report: ReportViewedChat | 
     };
     update();
     // The host forgets a view that stops reporting, such as a closed window.
-    const timer = setInterval(update, 15_000);
+    const timer = setInterval(update, 10_000);
     window.addEventListener("focus", update);
     window.addEventListener("blur", update);
     document.addEventListener("visibilitychange", update);

@@ -6,13 +6,13 @@ import { useViewedChat } from "../src/ui/viewed-chat.ts";
 
 afterEach(() => { cleanup(); vi.useRealTimers(); vi.restoreAllMocks(); });
 
-test("reports the focused conversation and its topic on a timer", () => {
+test("reports the focused conversation and its topic every ten seconds", () => {
   vi.useFakeTimers();
   vi.spyOn(document, "hasFocus").mockReturnValue(true);
   const report = vi.fn();
   const view = renderHook(() => useViewedChat("-42", report, 17));
   expect(report.mock.calls).toEqual([[expect.any(String), "-42", 17]]);
-  vi.advanceTimersByTime(14_999);
+  vi.advanceTimersByTime(9_999);
   expect(report).toHaveBeenCalledTimes(1);
   vi.advanceTimersByTime(1);
   expect(report).toHaveBeenCalledTimes(2);

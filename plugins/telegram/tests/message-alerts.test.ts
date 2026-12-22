@@ -28,7 +28,9 @@ test("refuses every document while any document has that conversation focused", 
   claims.view("window-a", null);
   expect(claims.claim("1:11", "-42")).toBe(true);
   claims.view("window-b", "-42");
-  time = 45_000;
+  time = 24_999;
+  expect(claims.claim("1:13", "-42")).toBe(false);
+  time = 25_000;
   expect(claims.claim("1:12", "-42")).toBe(true);
 });
 
