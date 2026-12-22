@@ -1345,10 +1345,13 @@ removes the corresponding notices.
 
 With the browser's notification permission granted, Telegram messages raise one system
 notification from whichever BB page is open, not only Telegram, whether or not BB has
-focus. With several BB windows exactly one of them shows it. Messages in a conversation
-that is open, visible and focused stay quiet, and a notification Telegram marks as silent
-is shown without sound. Clicking it opens the message in BB. A saved Telegram session
-connects when the BB server starts, so no one has to open the Telegram page first. Use
+focus. With several BB windows exactly one of them shows it: the BB desktop app first, another
+window 400 ms later if no desktop window took it, and the next one if a window cannot show
+notifications. Messages in a conversation, forum topic or embedded Telegram tile that is
+open, visible and focused stay quiet, and a notification Telegram marks as silent is shown
+without sound. Clicking it opens the message in BB. A saved Telegram session connects when
+the BB server starts, so no one has to open the Telegram page first; a failed start is tried
+again after 2, 5 and 10 seconds, and a signed-out session is closed. Use
 **Enable system notifications** in the Telegram notification center if BB asks for
 permission.
 
