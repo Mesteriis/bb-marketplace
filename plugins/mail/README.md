@@ -670,7 +670,24 @@ Off by default. Turn on `agentPropose` ("Let agents propose mail for you to
 send"); it is separate from `agentTools`. Then agents in a thread get
 `mail_propose`: a new message, a reply, a reply to all or a forward of
 a message they found with `mail_search`, `mail_read` or a mention. The body
-is plain text; a forward can carry only the original's own attachments.
+is plain text.
+
+When you ask for a file, an agent can attach it from the current BB thread's
+storage. For example, `threadAttachments: [{ path: "exports/report.zip" }]`
+adds a ZIP to any kind of proposal. An optional `sha256` on each entry pins
+the exact file you checked. Mail reads the bytes once, verifies the size and
+digest reported by BB and keeps a copy in the hidden draft. Editing the
+source file later leaves the proposed email unchanged. The recipient gets
+the filename without its directory.
+
+The tool accepts up to 50 nonempty thread files with distinct names. Use
+relative paths with at most 8 parts and 240 characters. Mail refuses hidden
+paths, paths that climb out of the thread, and names that look like keys or
+credentials. A forward also includes the original attachments by default.
+`forwardAttachments` selects specific ones by zero-based index, or `[]`
+omits them. With thread files, a missing file, a digest mismatch or a total
+over 25 MiB including the selected originals stops the whole proposal.
+BB may set a lower limit on individual files.
 
 When you say "write to accounting", the agent looks the address up with
 `mail_contacts` (offered while `agentTools` or `agentPropose` is on). It
@@ -722,8 +739,9 @@ thread with all of it:
   "Includes the template «name»", the signature (under `-- ` only on a new
   message), every link in the agent's text, template and signature by host (also ones without `https://`,
   any `scheme://`, and `mailto:`, `tel:`, `javascript:`, `data:` and the
-  like by scheme), and the attachments with their full names and their
-  extension shown apart.
+  like by scheme), and the attachments with their full names, source,
+  size, MIME type and separate extension. Verify the files and recipients
+  before sending.
 - **Before sending**: the attachment, subject and outside-the-conversation
   checks, as warnings that never disable Send.
 - **Send** stays disabled for 1.5 seconds, until every new address is

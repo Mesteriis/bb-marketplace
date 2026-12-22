@@ -36,6 +36,7 @@ import {
   ComposeError,
   MAX_RECIPIENTS,
   accountIdentities,
+  addComposeAttachment,
   createComposeDraft,
   identityOfDraft,
   ownAddresses,
@@ -51,6 +52,7 @@ import { identityOf, ownerAddressSets, type Identity } from "./identities.ts";
 import { composeKindSchema, noLineBreaks, type DraftRecord, type MailAddress, type ProposalView } from "./model.ts";
 import type { MailStore, ProposalRecord } from "./ports.ts";
 import { bbOriginLabels, cardChecks, inheritedSubject, presendIssues } from "./presend.ts";
+import { proposalFiles, threadAttachmentsSchema, type FileRefusal, type ProposalContext } from "./proposal-files.ts";
 import { replyToElsewhereOf } from "./sender-view.ts";
 import { TEMPLATE_NAME_MAX, templateBlocks, templateNameKey } from "./templates.ts";
 
@@ -66,7 +68,7 @@ export type ProposalDeps = QueueDeps & {
 // ---------------------------------------------------------------------------
 
 /** The mail_propose tool's parameters (spec "Agent tool"). Recipients refuse CR, LF and NUL at this boundary. */
-export const mailProposeParamsSchema = z.object({
+export const mailProposeParamsSchema = z.strictObject({
   kind: composeKindSchema,
   /** reply / reply_all / forward: a message id from mail_search, mail_read or a mention. */
   sourceMessageId: z.string().min(1).max(200).optional(),
@@ -87,6 +89,7 @@ export const mailProposeParamsSchema = z.object({
   body: z.string().max(AGENT_BODY_MAX_CHARS),
   /** forward only: which of the source's attachments to carry (indexes); default all. */
   forwardAttachments: z.array(z.number().int().min(0)).max(50).optional(),
+  threadAttachments: threadAttachmentsSchema.optional().describe("Files from this thread for the owner to review. Up to 25 MiB total including forwarded parts."),
   /** One of the owner's templates by name (mail_templates): its text follows the body (slice 3d). */
   template: z.string().min(1).max(TEMPLATE_NAME_MAX).optional(),
 });
@@ -97,7 +100,7 @@ export type MailProposeParams = z.output<typeof mailProposeParamsSchema>;
 // ---------------------------------------------------------------------------
 
 export type ProposalErrorKind =
-  | "off"
+  | FileRefusal
   | "vault"
   | "account"
   | "account_required"
@@ -109,7 +112,6 @@ export type ProposalErrorKind =
   | "too_many_recipients"
   | "no_recipients"
   | "subject_missing"
-  | "too_large"
   | "source_not_found"
   | "attachment_index"
   | "hidden_text"
@@ -146,6 +148,9 @@ const ERROR_TEXT: Record<string, string> = {
   too_large: "The email is too large.",
   source_not_found: "The source message was not found.",
   attachment_index: "An attachment index is not one of the source message's attachments.",
+  attachment_path: "Use safe relative paths in this thread's storage and distinct attachment names. Hidden and credential files are refused.",
+  attachment_read: "A thread attachment was unavailable, empty or incomplete. No proposal was created.",
+  attachment_changed: "A thread attachment does not match the expected SHA-256. Check the file again before proposing.",
   hidden_text: "The subject or text holds invisible tag or filler characters; write it without them.",
   template_unknown: "No template has that name; call mail_templates for the names.",
 };
@@ -210,7 +215,7 @@ export const AGENT_RESULT = {
 export async function proposeMail(
   deps: ProposalDeps,
   params: MailProposeParams,
-  ctx: { threadId: string },
+  ctx: ProposalContext,
 ): Promise<{ proposalId: string; contentHash: string }> {
   const now = deps.clock.now();
   if (!deps.vaultReady()) throw new ProposalError("vault");
@@ -297,12 +302,21 @@ export async function proposeMail(
   if (new TextEncoder().encode(JSON.stringify(doc)).length > DOC_MAX_BYTES) throw new ProposalError("too_large");
 
   let attachments = plan.attachments;
+  // A forward normally includes the original's files. Do not silently
+  // replace them with only the thread files if the original was unavailable.
+  if (params.kind === "forward" && params.threadAttachments && params.forwardAttachments === undefined && plan.warning === "original_unavailable") {
+    throw new ProposalError("source_not_found");
+  }
   if (params.kind === "forward" && params.forwardAttachments !== undefined) {
     const wanted = [...new Set(params.forwardAttachments)].sort((a, b) => a - b);
     if (wanted.some((index) => index >= plan.attachments.length)) throw new ProposalError("attachment_index");
     attachments = wanted.map((index) => plan.attachments[index]!);
   }
 
+  const extra = params.threadAttachments === undefined
+    ? { files: [] }
+    : await proposalFiles(params.threadAttachments, attachments, ctx);
+  if ("error" in extra) throw new ProposalError(extra.error);
   const proposalId = deps.newId();
   const created = await createComposeDraft(
     deps,
@@ -319,9 +333,11 @@ export async function proposeMail(
     { origin: "agent", proposalId },
   );
   try {
+    for (const file of extra.files) addComposeAttachment(deps.store, created.draftId, file);
     const draft = deps.store.getDraft(created.draftId);
     const hash = draft === null ? null : await draftHash(deps.store, draft);
     if (hash === null) throw new ProposalError("account");
+    if (ctx.allowed?.() === false) throw new ProposalError("off");
     // The caps again, atomically with the insert: the awaits above let
     // concurrent calls past the first check.
     const admit = (rows: Parameters<typeof checkProposalCaps>[0]) => {
@@ -565,7 +581,10 @@ function buildView(store: MailStore, proposal: ProposalRecord, draft: DraftRecor
     bodyText: shown(body),
     quoteText: quote === null ? null : shown(quote),
     links: cardLinks(`${body}\n${signature}`, doc),
-    attachments: attachments.map((a) => ({ fileName: a.fileName, mimeType: a.mimeType, size: a.size })),
+    attachments: attachments.map((a) => ({
+      fileName: a.fileName, mimeType: a.mimeType, size: a.size,
+      ...(a.origin?.startsWith("bb:thread:") ? { fromThread: true as const } : {}),
+    })),
     leftOut: proposal.leftOut,
     expiresAt: proposal.expiresAt,
     fromAlias: !from.identity.primary,
@@ -766,7 +785,8 @@ export async function queueConfirmed(
   const sender = draftFrom(deps.store, draft);
   if (sender === null) return changed();
   const from = { name: sender.name, address: sender.address };
-  const hashed = await contentHash(proposalContent(draft, from.name, from.address, deps.store.attachmentData(draft.id)));
+  const attachments = deps.store.attachmentData(draft.id).map(({ data: _data, ...meta }) => meta);
+  const hashed = await contentHash(proposalContent(draft, from.name, from.address, attachments));
   if (hashed !== proposal.contentSha256) return changed();
   let outboxId: string;
   try {
@@ -776,14 +796,12 @@ export async function queueConfirmed(
       requestId: proposalId,
       origin: "agent",
       expectFrom: from,
+      expectAttachments: attachments,
     }));
   } catch (error) {
     const kind = error instanceof ComposeError ? error.kind : null;
-    // expectFrom's refusal: the account or identity changed between the hash and the build.
-    const now = draftFrom(deps.store, draft);
-    const sameFrom =
-      now !== null && now.name === from.name && now.address.trim().toLowerCase() === from.address.trim().toLowerCase();
-    if ((kind === "conflict" || kind === "from_unknown") && !sameFrom) return changed();
+    // The draft, sender or actual file bytes changed since confirmation.
+    if (kind === "conflict" || kind === "from_unknown") return changed();
     return release(kind === "rate_limited" ? "rate_limited" : kind === "too_large" ? "too_large" : "account");
   }
   deps.store.transitionProposal(proposalId, ["confirming"], "queued", at(), { outboxId });

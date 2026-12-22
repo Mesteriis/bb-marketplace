@@ -4,11 +4,13 @@ import { installTestPluginRuntime } from "@get-bb/plugin-sdk/testing/app";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ProposalView } from "../core/model.ts";
 import { RECIPIENT_ROW_COLLAPSE, revealHidden } from "../core/agent-propose.ts";
+import { setLanguage } from "./i18n/index.ts";
 import { AgentSendCard, ROW_COLLAPSE, SEND_DWELL_MS, shownText, type AgentSendCardProps, type ProposalViewResult } from "./agent-send-card.tsx";
 
 installTestPluginRuntime();
 afterEach(() => {
   cleanup();
+  setLanguage("en");
   vi.useRealTimers();
 });
 
@@ -70,6 +72,36 @@ async function passDwell() {
 }
 
 describe("AgentSendCard", () => {
+  it("shows a Russian source and review reminder for a new message with a thread attachment", async () => {
+    setLanguage("ru");
+    await mountReady(view({
+      kind: "new", source: null,
+      attachments: [{ fileName: "план.zip", mimeType: "application/zip", size: 2048, fromThread: true }],
+      checks: [{ kind: "bb_files", count: 1, origins: ["a BB thread"] }],
+    }));
+    expect(screen.getByText("Из этого треда")).toBeTruthy();
+    expect(screen.getByText("Сверьте имена и размеры вложений с файлами в треде.")).toBeTruthy();
+    expect(screen.queryByText("Из пересылаемого письма")).toBeNull();
+    expect(screen.queryByText(/a BB thread/)).toBeNull();
+  });
+
+  it("labels the source of each attachment in a mixed forward", async () => {
+    await mountReady(view({
+      kind: "forward",
+      attachments: [
+        { fileName: "original.pdf", mimeType: "application/pdf", size: 1024 },
+        { fileName: "report.zip", mimeType: "application/zip", size: 2048, fromThread: true },
+      ],
+    }));
+    const list = within(screen.getByRole("region", { name: "Attachments" }));
+    const rows = list.getAllByRole("listitem");
+    expect(rows[0]!.textContent).toContain("From the forwarded message");
+    expect(rows[1]!.textContent).toContain("From this thread");
+    expect(rows[1]!.textContent).not.toContain("forwarded");
+    expect(rows[1]!.textContent).toContain("report.zip");
+    expect(rows[1]!.textContent).toContain("application/zip");
+  });
+
   it("renders every field of the frozen message", async () => {
     await mountReady(
       view({

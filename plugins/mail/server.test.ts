@@ -2911,7 +2911,90 @@ async function answer(host: Host, p: ProposedCard, value: JsonValue) {
 
 const hiddenDraftOf = (host: Host, proposalId: string) => sqlStore(host).getProposal(proposalId)!.draftId!;
 
+const ZIP_DIGEST = "f9709437c1e4db38aea43d39f66e9bf4604398d2ddf60dd38df4368de1b35fcd";
+const THREAD_ZIP = { path: "exports/plan.zip", sha256: ZIP_DIGEST };
+
+function stubThreadZip(host: Host) {
+  host.harness.sdk.stub("threads.storageLocation", async () => ({ hostId: "host_1", storageRootPath: "/store/current" }));
+  host.harness.sdk.stub("files.read", async ({ path }: { path: string }) => ({
+    path, content: "UEsDBP8A", contentEncoding: "base64", mimeType: "application/zip", sizeBytes: 6, sha256: ZIP_DIGEST,
+  }));
+}
+
 describe("agent proposals", () => {
+  it("mail_propose reads no thread attachments when proposals are off", async () => {
+    const host = await loadPropose({ settings: { agentPropose: false } });
+    stubThreadZip(host);
+    const request = { ...PROPOSAL, threadAttachments: [THREAD_ZIP] };
+    expect(await host.harness.behavior.callAgentTool("mail_propose", request, { threadId: THREAD })).toMatchObject({ isError: true });
+    expect(sdkCalls(host, "threads.storageLocation")).toEqual([]);
+    expect(sdkCalls(host, "files.read")).toEqual([]);
+    expect(host.harness.inspection.pendingInteractions).toEqual([]);
+  });
+
+  it("mail_propose refuses a partial set of thread attachments without a card, draft or content in the log", async () => {
+    const host = await loadPropose();
+    stubThreadZip(host);
+    host.harness.sdk.stub("files.read", async ({ path }: { path: string }) => {
+      if (path.endsWith("missing.pdf")) throw new Error("host detail: " + path);
+      return { path, content: "UEsDBP8A", contentEncoding: "base64", mimeType: "application/zip", sizeBytes: 6, sha256: ZIP_DIGEST };
+    });
+    const request = { ...PROPOSAL, threadAttachments: [THREAD_ZIP, { path: "exports/missing.pdf" }] };
+    const result = await host.harness.behavior.callAgentTool("mail_propose", request, { threadId: THREAD });
+    expect(result).toMatchObject({ isError: true });
+    expect(sdkCalls(host, "files.read")).toHaveLength(2);
+    expect(host.harness.inspection.pendingInteractions).toEqual([]);
+    expect(sqlStore(host).listOutbox(null)).toEqual([]);
+    expect(sqlStore(host).proposalCapRows(NOW.toISOString())).toEqual([]);
+    const db = host.bb.storage.database();
+    expect(db.prepare("SELECT COUNT(*) AS n FROM compose_drafts").get()).toEqual({ n: 0 });
+    expect(db.prepare("SELECT COUNT(*) AS n FROM compose_attachments").get()).toEqual({ n: 0 });
+    const seen = JSON.stringify([result, host.harness.inspection.logEntries, host.harness.inspection.realtimeSignals]);
+    for (const secret of ["host detail", "plan.zip", "missing.pdf", "/store/current", "exports/", ZIP_DIGEST]) expect(seen).not.toContain(secret);
+  });
+
+  it("mail_propose freezes a thread attachment before review and sends exactly those bytes after confirmation", async () => {
+    const host = await loadPropose();
+    stubThreadZip(host);
+    const p = await proposeCard(host, { ...PROPOSAL, threadAttachments: [THREAD_ZIP] });
+    const card = await call(host, "proposal_view", { proposalId: p.proposalId, contentHash: p.contentHash });
+    expect(card).toMatchObject({
+      state: "ready",
+      view: {
+        attachments: [{ fileName: "plan.zip", mimeType: "application/zip", size: 6, fromThread: true }],
+        checks: expect.arrayContaining([{ kind: "bb_files", count: 1, origins: ["a BB thread"] }]),
+        leftOut: 0,
+      },
+    });
+    expect(sdkCalls(host, "threads.storageLocation")).toEqual([[{ threadId: THREAD }]]);
+    expect(sdkCalls(host, "files.read")[0]![0]).toMatchObject({
+      hostId: "host_1", rootPath: "/store/current", path: "/store/current/exports/plan.zip",
+    });
+    expect(sqlStore(host).getOutbox(p.proposalId)).toBeNull();
+    expect(host.transport.sent).toHaveLength(0);
+    expect(JSON.stringify(card)).not.toContain("exports/");
+    host.harness.sdk.stub("files.read", async () => { throw new Error("file moved after review"); });
+    const service = host.harness.behavior.runService("sync");
+    try {
+      const { result, described } = await answer(host, p, submitValue("send", p, (card as { viewToken: string }).viewToken));
+      expect(result).toBe(AGENT_RESULT.sent);
+      expect(host.transport.sent).toHaveLength(0);
+      host.clock.set(new Date(NOW.getTime() + UNDO_MS));
+      await vi.waitFor(() => expect(host.transport.sent).toHaveLength(1));
+      const raw = host.transport.sent[0]!.raw;
+      const mail = await parseMail(raw);
+      expect(mail.attachments).toMatchObject([{ filename: "plan.zip", mimeType: "application/zip" }]);
+      expect(new Uint8Array(mail.attachments[0]!.content as ArrayBuffer)).toEqual(new Uint8Array([80, 75, 3, 4, 255, 0]));
+      expect(new TextDecoder().decode(raw)).not.toContain("exports/");
+      expect(sdkCalls(host, "files.read")).toHaveLength(1);
+      const seen = JSON.stringify([p.card.payload, result, described, host.harness.inspection.logEntries, host.harness.inspection.realtimeSignals]);
+      for (const secret of ["plan.zip", ZIP_DIGEST, "UEsDBP8A", "/store/current"]) expect(seen).not.toContain(secret);
+    } finally {
+      service.controller.abort();
+      await service.done;
+    }
+  });
+
   it("mail_propose is offered only while agentPropose is on, independent of agentTools, and refuses when off", async () => {
     const off = await load({ settings: { vaultKey: COMPOSE_KEY, agentTools: true }, seed: (bb) => seedCompose(bb), server: composeServer });
     const offResolved = await off.harness.behavior.resolveAgentConfiguration(makePluginAgentConfigurationContext());
@@ -7894,7 +7977,7 @@ describe("slice 3g: BB files as draft attachments", () => {
     expect(sdkCalls(host, "projects.fileContent")).toHaveLength(contentCalls);
     expect(sdkCalls(host, "threads.storageLocation")).toEqual([]);
     expect(sdkCalls(host, "files.read")).toEqual([]);
-    host.harness.sdk.stub("files.read", async (args: { path: string }) => ({ content: "aGk=", contentEncoding: "base64", path: args.path, sha256: "f".repeat(64), sizeBytes: 2 }));
+    host.harness.sdk.stub("files.read", async (args: { path: string }) => ({ content: "aGk=", contentEncoding: "base64", path: args.path, sha256: "8f434346648f6b96df89dda901c5176b10a6d83961dd3c1ac88b59b2dc327aa4", sizeBytes: 2 }));
     await expect(call(host, "compose_attach_bb", { draftId, source: { kind: "thread", bbThreadId: "bb_t1", path: "out.txt" } })).resolves.toMatchObject({
       fileName: "out.txt",
       origin: "bb:thread:bb_t1",

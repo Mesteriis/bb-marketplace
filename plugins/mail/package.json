@@ -1,7 +1,7 @@
 {
   "name": "bb-plugin-makosh-mail",
   "version": "0.1.0",
-  "description": "iCloud, Gmail and IMAP mail with search, sending, sender warnings, scoped AI, BB threads and tasks, opt-in attachment saves and agent log.",
+  "description": "iCloud, Gmail and IMAP mail with search, sender warnings, scoped AI and email proposals with attachments from your BB thread.",
   "private": true,
   "type": "module",
   "license": "MIT",
@@ -27,7 +27,7 @@
   },
   "bb": {
     "name": "Makosh Mail [Experimental]",
-    "description": "iCloud, Gmail and IMAP mail with search, sending, sender warnings, scoped AI, BB threads and tasks, opt-in attachment saves and agent log.",
+    "description": "iCloud, Gmail and IMAP mail with search, sender warnings, scoped AI and email proposals with attachments from your BB thread.",
     "branding": {
       "icon": "./assets/icon.svg"
     },

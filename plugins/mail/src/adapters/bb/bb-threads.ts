@@ -7,12 +7,12 @@
 // (reconciling rule starts). The SDK shapes are the installed declarations'
 // (spec resolution 7): text items carry `mentions: []`, send passes `mode`,
 // and storage `limit` is a string. Errors carry codes only.
+import { createHash } from "node:crypto";
 import type { BbPluginApi } from "@get-bb/plugin-sdk";
 import { underGit, withinTree } from "../../core/project-paths.ts";
 import {
   BbPortError,
   type BbEnvironment,
-  type BbFileBytes,
   type BbInputItem,
   type BbPermissionMode,
   type BbThreadInfo,
@@ -105,24 +105,29 @@ export function createBbThreads(sdk: ThreadsSdk): BbThreads {
       };
     },
 
-    async readStorageFile(threadId, path): Promise<BbFileBytes> {
+    async readStorageFile(threadId, path, signal) {
       const location = await sdk.threads.storageLocation({ threadId });
       const root = location.storageRootPath.replace(/\/+$/, "");
       const absolute = path.startsWith("/") ? path : `${root}/${path}`;
-      if (path.includes("\\") || underGit(path) || !withinTree(root, absolute)) {
+      if (!location.hostId || !root || path.includes("\\") || underGit(path) || !withinTree(root, absolute)) {
         throw new BbPortError("refused", "The file is not in the thread's storage");
       }
       let read;
       try {
-        read = await sdk.files.read({ hostId: location.hostId, rootPath: root, path: absolute });
+        signal?.throwIfAborted();
+        read = await sdk.files.read({ hostId: location.hostId, rootPath: root, path: absolute, signal });
       } catch {
         throw new BbPortError("failed", "BB could not read the thread file");
       }
-      if (typeof read.path === "string" && read.path.replace(/\/+$/, "") !== absolute.replace(/\/+$/, "")) {
-        throw new BbPortError("refused", "The path goes through a symbolic link");
+      if (read.path !== absolute || (read.contentEncoding !== "base64" && read.contentEncoding !== "utf8")) {
+        throw new BbPortError("refused", "BB returned an unexpected file");
       }
-      const bytes = read.contentEncoding === "base64" ? Buffer.from(read.content, "base64") : Buffer.from(read.content, "utf8");
-      return { bytes: new Uint8Array(bytes), mimeType: read.mimeType ?? null, sizeBytes: bytes.byteLength };
+      const bytes = Buffer.from(read.content, read.contentEncoding);
+      const sha256 = createHash("sha256").update(bytes).digest("hex");
+      if (read.sizeBytes !== bytes.byteLength || read.sha256 !== sha256) {
+        throw new BbPortError("failed", "The thread file did not match its metadata");
+      }
+      return { bytes: new Uint8Array(bytes), mimeType: read.mimeType ?? null, sizeBytes: bytes.byteLength, sha256 };
     },
 
     async uploadAttachment(projectId, bytes, filename, mimeType): Promise<BbInputItem> {

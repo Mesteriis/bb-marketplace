@@ -332,21 +332,21 @@ export function AgentSendCard({ load, submit, cancel, openDraft, registerAction 
         {v.attachments.length === 0 ? (
           <p className="text-xs text-muted-foreground">{tx("No attachments")}</p>
         ) : (
-          <>
-            <ul className="flex flex-col gap-0.5">
-              {v.attachments.map((a, i) => (
-                <li key={`${i}-${a.fileName}`} className="flex min-w-0 flex-wrap items-baseline gap-x-2 gap-y-0.5 text-xs">
-                  <span className="min-w-0 whitespace-pre-wrap break-all text-foreground">{shownText(a.fileName)}</span>
-                  <span className="shrink-0 rounded-sm border border-border px-1 font-medium text-foreground">
+          <ul className="flex min-w-0 flex-col gap-2">
+            {v.attachments.map((a, i) => (
+              <li key={`${i}-${a.fileName}`} className="grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-baseline gap-x-2 gap-y-0.5 text-xs">
+                <span className="min-w-0 whitespace-pre-wrap break-all font-medium text-foreground">{shownText(a.fileName)}</span>
+                <span className="whitespace-nowrap tabular-nums text-muted-foreground">{formatBytes(a.size)}</span>
+                <div className="col-span-2 flex min-w-0 flex-wrap items-baseline gap-x-2 gap-y-0.5 text-muted-foreground">
+                  <span className="min-w-0 break-all rounded-sm border border-border px-1 font-medium text-foreground">
                     {extensionOf(shownText(a.fileName)) ?? tx("no extension")}
                   </span>
-                  <span className="shrink-0 text-muted-foreground">{a.mimeType}</span>
-                  <span className="shrink-0 text-muted-foreground">{formatBytes(a.size)}</span>
-                </li>
-              ))}
-            </ul>
-            <p className="text-xs text-muted-foreground">{tx("From the forwarded message")}</p>
-          </>
+                  <span>{a.fromThread ? tx("From this thread") : tx("From the forwarded message")}</span>
+                  <span className="min-w-0 break-all">{shownText(a.mimeType)}</span>
+                </div>
+              </li>
+            ))}
+          </ul>
         )}
         {v.leftOut > 0 ? (
           <p className="text-xs text-muted-foreground">
@@ -362,7 +362,11 @@ export function AgentSendCard({ load, submit, cancel, openDraft, registerAction 
             {v.checks.map((issue, index) => (
               <li key={`${issue.kind}-${index}`} className="flex items-start gap-1.5 text-xs text-foreground">
                 <Icon name="TriangleAlert" fallback="Info" className="mt-0.5 size-3.5 shrink-0 text-muted-foreground" aria-hidden />
-                <span className="min-w-0 break-words">{shownText(presendIssueText(issue).text)}</span>
+                <span className="min-w-0 break-words">
+                  {issue.kind === "bb_files"
+                    ? tx("Check the attachment names and sizes against the files in this thread.")
+                    : shownText(presendIssueText(issue).text)}
+                </span>
               </li>
             ))}
           </ul>

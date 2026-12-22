@@ -1056,7 +1056,10 @@ export const proposalViewSchema = z.object({
   quoteText: z.string().nullable(),
   /** Links in the agent's own text, by host. */
   links: z.array(z.object({ url: z.string(), host: z.string() })),
-  attachments: z.array(z.object({ fileName: z.string(), mimeType: z.string(), size: z.number().int() })),
+  attachments: z.array(z.object({
+    fileName: z.string(), mimeType: z.string(), size: z.number().int(),
+    fromThread: z.literal(true).optional(),
+  })),
   /** Forwarded attachments left out over the size cap. */
   leftOut: z.number().int(),
   /** ISO 8601. */

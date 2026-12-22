@@ -89,7 +89,7 @@ describe("createBbThreads", () => {
           storageLocation: async () => ({ hostId: "host_1", storageRootPath: "/store/bb_1" }),
         },
         files: {
-          read: async (args: { path: string }) => ({ content: "aGk=", contentEncoding: "base64", mimeType: "text/markdown", path: args.path, sha256: "a".repeat(64), sizeBytes: 2 }),
+          read: async (args: { path: string }) => ({ content: "aGk=", contentEncoding: "base64", mimeType: "text/markdown", path: args.path, sha256: "8f434346648f6b96df89dda901c5176b10a6d83961dd3c1ac88b59b2dc327aa4", sizeBytes: 2 }),
         },
       },
     });
@@ -103,6 +103,30 @@ describe("createBbThreads", () => {
       await expect(threads.readStorageFile("bb_1", path), path).rejects.toMatchObject({ code: "refused" });
     }
     expect(harness.callsTo("files.read")).toHaveLength(1);
+  });
+
+  it("verifies the thread attachment's host path, size and digest, including UTF-8 reads", async () => {
+    const metadata = {
+      content: "hi", contentEncoding: "utf8" as const, sizeBytes: 2, path: "/store/current/note.txt",
+      sha256: "8f434346648f6b96df89dda901c5176b10a6d83961dd3c1ac88b59b2dc327aa4",
+    };
+    const { sdk, harness } = createFakeSdk({
+      pluginId: "mail",
+      overrides: {
+        threads: { storageLocation: async () => ({ hostId: "host_1", storageRootPath: "/store/current" }) },
+        files: { read: async () => metadata },
+      },
+    });
+    const threads = createBbThreads(sdk);
+    const read = () => threads.readStorageFile("current", "note.txt");
+    expect(await read()).toMatchObject({ bytes: new Uint8Array([104, 105]), sha256: metadata.sha256 });
+    for (const change of [{ sizeBytes: 1 }, { content: "no" }, { path: "/store/other/note.txt" }]) {
+      harness.stub("files.read", async () => ({ ...metadata, ...change }));
+      await expect(read()).rejects.toMatchObject({ name: "BbPortError" });
+    }
+    harness.stub("threads.storageLocation", async () => ({ hostId: "host_1", storageRootPath: "/" }));
+    await expect(read()).rejects.toMatchObject({ code: "refused" });
+    expect(harness.callsTo("files.read")).toHaveLength(4);
   });
 
   it("uploads an attachment as a localFile item", async () => {

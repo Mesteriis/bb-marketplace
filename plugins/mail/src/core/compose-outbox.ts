@@ -18,11 +18,12 @@ import {
   removeServerCopy,
   requireAccount,
   roleFolder,
+  sha256Hex,
   type ComposeDeps,
 } from "./compose.ts";
 import { sendCheckOnAccepted, type SendCheck } from "./identities.ts";
 import { validSendAt } from "./send-later.ts";
-import type { DraftOrigin, OutboxRecord, OutboxState, SendErrorKind, StoredAccount } from "./model.ts";
+import type { DraftOrigin, OutboxRecord, OutboxState, OutgoingAttachment, SendErrorKind, StoredAccount } from "./model.ts";
 import {
   SendError,
   type Clock,
@@ -237,6 +238,8 @@ export async function queueSend(
     origin: DraftOrigin;
     /** An agent send: the From the owner confirmed; a different From actually used is `conflict`. */
     expectFrom?: { name: string | null; address: string };
+    /** Compare the MIME builder's actual inputs with the files on the confirmed card. */
+    expectAttachments?: readonly (Omit<OutgoingAttachment, "bytes"> & { size: number; sha256: string })[];
     /**
      * A reply reminder (slice 3f): created `queued` in the same transaction as
      * the outbox row; skipped (`reminder: false`) at the live cap.
@@ -286,6 +289,16 @@ export async function queueSend(
   if (envelopeTo.length === 0 || envelopeTo.length > MAX_RECIPIENTS) throw new ComposeError("invalid");
   const attached = message.attachments.reduce((sum, a) => sum + a.bytes.length, 0);
   if (attached > ATTACHMENT_CAP_BYTES) throw new ComposeError("too_large");
+  if (input.expectAttachments !== undefined) {
+    if (input.expectAttachments.length !== message.attachments.length) throw new ComposeError("conflict");
+    for (const [i, file] of message.attachments.entries()) {
+      const expected = input.expectAttachments[i]!;
+      if (file.fileName !== expected.fileName || file.mimeType !== expected.mimeType || file.contentId !== expected.contentId ||
+          file.bytes.byteLength !== expected.size || await sha256Hex(file.bytes) !== expected.sha256) {
+        throw new ComposeError("conflict");
+      }
+    }
+  }
   if (!deps.rate.take(account.id)) throw new ComposeError("rate_limited");
 
   const wantsPgp = input.protect !== undefined && (input.protect.sign || input.protect.encrypt);

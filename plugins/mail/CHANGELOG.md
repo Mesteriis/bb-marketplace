@@ -6,6 +6,12 @@ All notable changes to Makosh Mail are recorded here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- `mail_propose` accepts files from the current BB thread for new mail,
+  replies and forwards. The review card shows each file's source, name,
+  type and size. You can pin a file to its SHA-256 digest.
+
 ### Changed
 
 - `readStatusOrigin` is empty by default: read statuses work only after you

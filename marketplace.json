@@ -840,7 +840,7 @@
     {
       "id": "makosh-mail",
       "displayName": "Makosh Mail [Experimental]",
-      "description": "iCloud, Gmail and IMAP mail with search, sending, sender warnings, scoped AI, BB threads and tasks, opt-in attachment saves and agent log.",
+      "description": "iCloud, Gmail and IMAP mail with search, sender warnings, scoped AI and email proposals with attachments from your BB thread.",
       "icon": {
         "url": "./plugins/mail/assets/icon.svg"
       },

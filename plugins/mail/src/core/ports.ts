@@ -1673,8 +1673,8 @@ export interface BbThreads {
   /** Existing, not deleted threads (archived ones marked). */
   list(query: { threadIds: string[] } | { projectId: string; limit: number }): Promise<BbThreadInfo[]>;
   storageFiles(threadId: string, query: string, limit: number): Promise<{ files: BbFileEntry[]; truncated: boolean }>;
-  /** A file inside the thread's storage root only. */
-  readStorageFile(threadId: string, path: string): Promise<BbFileBytes>;
+  /** Bytes inside the thread's storage root, checked against the host's size and SHA-256. */
+  readStorageFile(threadId: string, path: string, signal?: AbortSignal): Promise<BbFileBytes & { sha256: string }>;
   uploadAttachment(projectId: string, bytes: Uint8Array, filename: string, mimeType: string): Promise<BbInputItem>;
   /** The project's default permission mode, null when none is set. */
   defaultPermissionMode(projectId: string): Promise<BbPermissionMode | null>;

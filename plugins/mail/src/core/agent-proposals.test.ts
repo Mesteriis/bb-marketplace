@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { PROPOSAL_TTL_MS } from "./agent-propose.ts";
 import {
   AGENT_RESULT,
@@ -70,6 +70,125 @@ async function refusal(promise: Promise<unknown>): Promise<ProposalError> {
   }
   throw new Error("not refused");
 }
+
+describe("thread attachments", () => {
+  const file = {
+    bytes: new Uint8Array([104, 105]), mimeType: "text/html", sizeBytes: 2,
+    sha256: "8f434346648f6b96df89dda901c5176b10a6d83961dd3c1ac88b59b2dc327aa4",
+  };
+  const request = { path: "reports/План.txt" };
+
+  it("refuses unknown attachment fields, other thread ids, invalid hashes and unbounded lists", () => {
+    for (const extra of [
+      { attachments: [request] },
+      { threadAttachments: [{ ...request, threadId: "somewhere_else" }] },
+      { threadAttachments: [{ ...request, sha256: "123" }] },
+      { threadAttachments: [{ ...request, content: "aGk=" }] },
+      { threadAttachments: Array(51).fill(request) },
+    ]) expect(mailProposeParamsSchema.safeParse({ ...params(), ...extra }).success).toBe(false);
+  });
+
+  it.each([
+    "/etc/hosts", "../other/doc", "docs/../doc", "C:/file", "a\\doc", "a//b.pdf", "~/doc.txt",
+    ".git/config", ".env", "credentials.json", "docs/id_rsa", "secrets/note.txt", "a.pem",
+    "https://example.org/a", "evil\n.pdf", "foo\u202eexe.pdf", "copy\u3164.pdf", "copy\u034f.pdf", "other/план.TXT",
+  ])("rejects unsafe or ambiguous names before reading any file (%s)", async (path) => {
+    const readFile = vi.fn(async () => file);
+    const error = await refusal(proposeMail(d, params({ threadAttachments: [request, { path }] }), { threadId: THREAD, readFile }));
+    expect(error.kind).toBe("attachment_path");
+    expect(error.message).not.toContain(path);
+    expect(readFile).not.toHaveBeenCalled();
+  });
+
+  it("requires a trusted thread reader and refuses a changed file", async () => {
+    expect((await refusal(propose({ threadAttachments: [request] }))).kind).toBe("attachment_read");
+    const p = params({ threadAttachments: [{ ...request, sha256: "a".repeat(64) }] });
+    const error = await refusal(proposeMail(d, p, { threadId: THREAD, readFile: async () => file }));
+    expect(error.kind).toBe("attachment_changed");
+    expect(error.message).not.toContain("План");
+    expect(h.store.proposalCapRows(h.clock.now().toISOString())).toEqual([]);
+  });
+
+  it("does not offer an incomplete forward when the source files could not be read", async () => {
+    const sourceMessageId = stored();
+    h.reader.originals.set(sourceMessageId, new Error("offline"));
+    const p = params({ kind: "forward", sourceMessageId, threadAttachments: [request] });
+    const readFile = vi.fn(async () => file);
+    expect((await refusal(proposeMail(d, p, { threadId: THREAD, readFile }))).kind).toBe("source_not_found");
+    expect(readFile).not.toHaveBeenCalled();
+    const created = await proposeMail(d, { ...p, forwardAttachments: [] }, { threadId: THREAD, readFile });
+    expect(h.store.listAttachments(h.store.getProposal(created.proposalId)!.draftId!)).toHaveLength(1);
+  });
+
+  it("refuses an empty file or a permission change during the read and stops before reading the next file", async () => {
+    const p = params({ threadAttachments: [request, { path: "another.zip" }] });
+    const empty = async () => ({ ...file, bytes: new Uint8Array(), sizeBytes: 0 });
+    expect((await refusal(proposeMail(d, p, { threadId: THREAD, readFile: empty }))).kind).toBe("attachment_read");
+    let enabled = true;
+    const readFile = vi.fn(async () => {
+      enabled = false;
+      return file;
+    });
+    const error = await refusal(proposeMail(d, p, { threadId: THREAD, readFile, allowed: () => enabled }));
+    expect(error.kind).toBe("off");
+    expect(readFile).toHaveBeenCalledTimes(1);
+    expect(h.store.proposalCapRows(h.clock.now().toISOString())).toEqual([]);
+  });
+
+  it("compares the final bytes going into MIME with the approved digest even if stored metadata is unchanged", async () => {
+    const p = params({ threadAttachments: [request] });
+    const created = await proposeMail(d, p, { threadId: THREAD, readFile: async () => file });
+    const v = await viewProposal(d, created);
+    if (v.state !== "ready") throw new Error(v.state);
+    expect(await checkSubmit(d, created.proposalId, submit("send", { ...created, token: v.viewToken }))).toEqual({ action: "send" });
+    const read = h.store.attachmentData.bind(h.store);
+    h.store.attachmentData = (id) => read(id).map((a) => ({ ...a, data: new Uint8Array([0, 0]) }));
+    expect(await queueConfirmed(d, created.proposalId)).toEqual({ refused: "changed" });
+    expect(h.store.getProposal(created.proposalId)).toMatchObject({ state: "refused", draftId: null });
+    expect(h.store.listOutbox(null)).toEqual([]);
+  });
+
+  it.each(["reply", "reply_all"] as const)("adds only the requested thread file on %s and keeps it when opened for editing", async (kind) => {
+    const p = params({ kind, sourceMessageId: stored(), threadAttachments: [request] });
+    const created = await proposeMail(d, p, { threadId: THREAD, readFile: async () => file });
+    const v = await viewProposal(d, created);
+    if (v.state !== "ready") throw new Error(v.state);
+    expect(v.view.attachments).toEqual([{ fileName: "План.txt", mimeType: "application/octet-stream", size: 2, fromThread: true }]);
+    await checkSubmit(d, created.proposalId, submit("open", { ...created, token: v.viewToken }));
+    expect(h.store.getDraft(v.view.draftId)).toMatchObject({ proposalId: null });
+    expect(h.store.attachmentData(v.view.draftId)).toMatchObject([{ origin: "bb:thread:thread_1", data: file.bytes }]);
+    expect(h.store.listOutbox(null)).toEqual([]);
+  });
+
+  it("retains the selected forward parts before the files from the current thread", async () => {
+    const sourceMessageId = stored();
+    h.reader.originals.set(sourceMessageId, {
+      replyTo: [], bcc: [], html: null,
+      attachments: ["skip.txt", "include.txt"].map((fileName) => ({ fileName, mimeType: "text/plain", bytes: file.bytes, contentId: null })),
+    });
+    const p = params({ kind: "forward", sourceMessageId, forwardAttachments: [1], threadAttachments: [request] });
+    const created = await proposeMail(d, p, { threadId: THREAD, readFile: async () => file });
+    const v = await viewProposal(d, created);
+    if (v.state !== "ready") throw new Error(v.state);
+    expect(v.view.attachments).toEqual([
+      { fileName: "include.txt", mimeType: "text/plain", size: 2 },
+      { fileName: "План.txt", mimeType: "application/octet-stream", size: 2, fromThread: true },
+    ]);
+  });
+
+  it("refuses the whole mixed forward if the combined payload exceeds 25 MiB", async () => {
+    const sourceMessageId = stored();
+    h.reader.originals.set(sourceMessageId, {
+      replyTo: [], bcc: [], html: null,
+      attachments: [{ fileName: "first.txt", mimeType: "text/plain", bytes: file.bytes, contentId: null }],
+    });
+    const bytes = new Uint8Array(25 * 1024 * 1024 - 1);
+    const p = params({ kind: "forward", sourceMessageId, threadAttachments: [request] });
+    const readFile = async () => ({ ...file, bytes, sizeBytes: bytes.length });
+    expect((await refusal(proposeMail(d, p, { threadId: THREAD, readFile }))).kind).toBe("too_large");
+    expect(h.store.proposalCapRows(h.clock.now().toISOString())).toEqual([]);
+  });
+});
 
 describe("proposeMail", () => {
   it("creates one hidden agent draft and a pending proposal; agent display names are dropped", async () => {

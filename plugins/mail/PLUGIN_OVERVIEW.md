@@ -40,7 +40,7 @@ never addresses or files.
 
 - **New thread…** shows the exact prompt and permission mode first;
   **Make a task…** on Taskboard or in Mail.
-- Save attachments to projects, or let agents save indexed attachments to their thread with opt-in. **Attach from BB** picks files.
+- Save files to projects or let agents save indexed attachments to a thread. **Attach from BB** picks files.
 - **Email the result** drafts a thread's answer.
 - **Dev** groups GitHub, CI and monitoring mail; code and diffs use BB's
   highlighter.
@@ -65,8 +65,8 @@ your own endpoint: when sent mail was read.
 ## Agent access
 
 `mail_search`, `mail_read` and the `mail` skill are off until you turn on
-`agentTools`. `mail_propose` (off) proposes mail on a card; only **Send**
-sends it. `mail_triage` (off) proposes inbox actions you tick.
+`agentTools`. `mail_propose` (off) lets you review mail with files from the
+current thread before **Send**. `mail_triage` (off) proposes inbox actions you tick.
 
 An agent with a shell can still call the page's methods. Other plugins
 get nothing without your grant in **Plugin access**.
