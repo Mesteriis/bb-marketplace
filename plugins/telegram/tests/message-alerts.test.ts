@@ -32,6 +32,15 @@ test("refuses every document while any document has that conversation focused", 
   expect(claims.claim("1:12", "-42")).toBe(true);
 });
 
+test("an open forum topic covers its own messages and no others", () => {
+  const claims = createAlertClaims(() => 0);
+  claims.view("window-a", "-42", 17);
+  expect(claims.claim("1:1", "-42", 17)).toBe(false);
+  expect(claims.claim("1:2", "-42", 18)).toBe(true);
+  expect(claims.claim("1:3", "-42")).toBe(true);
+  expect(claims.claim("1:4", "-43", 17)).toBe(true);
+});
+
 function presenter(options: { available?: boolean; claim?: (key: string) => boolean } = {}) {
   let time = 1_000;
   const shown: { key: string; title: string; body: string; silent: boolean; closed: boolean; click: () => void }[] = [];

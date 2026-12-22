@@ -9,7 +9,7 @@ import { TelegramPortals, type EmbedPanel } from "./embed-portals.tsx";
 import { EmbedConversation, type BoundCall } from "./embed-conversation.tsx";
 import { omitUndefinedRpcFields } from "./rpc-wire.ts";
 
-type Method = "embedChatChoices" | "forumTopics" | "bindEmbedChat" | "resolveEmbedChat" | "embedChatAction";
+type Method = "embedChatChoices" | "forumTopics" | "bindEmbedChat" | "resolveEmbedChat" | "embedChatAction" | "viewChat";
 type SessionCall = <K extends Method>(method: K, input: z.input<(typeof schemas)[K]["input"]>) => Promise<z.output<(typeof schemas)[K]["output"]>>;
 
 export function TelegramEmbedOverlay() {
@@ -113,6 +113,9 @@ function Resolved({ call, resourceRef, connection, panel }: { call: SessionCall;
     return schemas[method].output.parse(value) as never;
   }, [call, resourceRef]);
   const updates = useEmbedHistory(connection, target, bound);
+  const viewed = useCallback((view: string, chatId: string | null, topicId?: number) => {
+    void call("viewChat", { view, chatId, ...(topicId === undefined ? {} : { topicId }) }).catch(() => {});
+  }, [call]);
   return failed ? <p role="alert">Чат недоступен для текущего аккаунта.</p> : !target ? <p>Открываем чат…</p>
-    : <EmbedConversation target={target} call={bound} revision={revision} updates={updates} draftStorage={panel.drafts(resourceRef)} />;
+    : <EmbedConversation target={target} call={bound} revision={revision} updates={updates} draftStorage={panel.drafts(resourceRef)} report={panel.visible ? viewed : undefined} />;
 }

@@ -1,3 +1,4 @@
+import { useViewedChat, type ReportViewedChat } from "./viewed-chat.ts";
 import { useTelegramLocale } from "./i18n/index.tsx";
 import { ComposerActionMenu, ComposerActions } from "./composer-actions.tsx";
 import { useHistoryMessageUpdates } from "./history-message-updates.ts";
@@ -112,7 +113,7 @@ type TopicMessageActions = MessageSelectionActions & PinnedForumTopicActions & P
   loadMessageContext?: ComponentProps<typeof ConversationSearch>["loadContext"];
 };
 
-export function ForumTopics({ chatId, chat, loadAvatar, loadMessageLink, loadTopicLink, topics, initialTopic, onActiveTopic, liveRevision, loadForumTopics, manageTopic, deleteTopic, markTopicRead, markForumRead, loadTopicDraft, saveTopicDraft, loadTopicPage, loadTopicHistory, sendTopicText, scheduleActions, sendDocument, sendPhoto, sendPoll, allowVideoAttachment, allowDocumentAttachment = true, loadGroupEmoji, mediaComposer, mediaPermissions, postingSender, postingSenderKey, loadPhoto, loadMedia, loadVideoStream, transcribeVoice, saveDocument, voteInPoll, stopPoll, reactionActions, forwardActions, messageActions, deletedIds, readingPlaces, historyView, draftStorage, draftStash, linkDraft, dismissLinkDraft, inlineDraft, dismissInlineDraft, openReplyPicker, focusReply, close }: Omit<ForumActions, "sendTopicText"> & {
+export function ForumTopics({ setViewedChat, chatId, chat, loadAvatar, loadMessageLink, loadTopicLink, topics, initialTopic, onActiveTopic, liveRevision, loadForumTopics, manageTopic, deleteTopic, markTopicRead, markForumRead, loadTopicDraft, saveTopicDraft, loadTopicPage, loadTopicHistory, sendTopicText, scheduleActions, sendDocument, sendPhoto, sendPoll, allowVideoAttachment, allowDocumentAttachment = true, loadGroupEmoji, mediaComposer, mediaPermissions, postingSender, postingSenderKey, loadPhoto, loadMedia, loadVideoStream, transcribeVoice, saveDocument, voteInPoll, stopPoll, reactionActions, forwardActions, messageActions, deletedIds, readingPlaces, historyView, draftStorage, draftStash, linkDraft, dismissLinkDraft, inlineDraft, dismissInlineDraft, openReplyPicker, focusReply, close }: Omit<ForumActions, "sendTopicText"> & {
   openReplyPicker?: (message: ComposerReply, topicId: number) => void;
   focusReply?: number;
   readingPlaces?: ReadingPlaces;
@@ -125,6 +126,7 @@ export function ForumTopics({ chatId, chat, loadAvatar, loadMessageLink, loadTop
   dismissLinkDraft?: () => void;
   initialTopic?: ForumTopic;
   onActiveTopic?: (topic?: ForumTopic) => void;
+  setViewedChat?: ReportViewedChat;
   sendTopicText?: ForumActions["sendTopicText"];
   scheduleActions?: Pick<ComponentProps<typeof ScheduledMessages>, "load" | "change" | "cancel" | "checkRepeat">;
   sendPoll?: PollSender;
@@ -186,6 +188,7 @@ export function ForumTopics({ chatId, chat, loadAvatar, loadMessageLink, loadTop
   const [sent, setSent] = useState<Record<number, Message[]>>({});
   const sending = useRef(new Set<number>());
   const [selected, setSelected] = useState<ForumTopic | undefined>(initialTopic);
+  useViewedChat(selected ? chatId : null, setViewedChat, selected?.id);
   const captureSendMotion = useSentTextMotion(`${chatId}:${selected?.id ?? ""}`);
   useLayoutEffect(() => {
     if (initialTopic && focusReply === initialTopic.id) setSelected(initialTopic);

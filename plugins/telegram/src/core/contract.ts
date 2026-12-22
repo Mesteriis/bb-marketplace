@@ -3680,7 +3680,7 @@ export const schemas = {
   ]), output: z.boolean() },
   claimMessageNotification: { input: z.object({ key: z.string().min(1).max(48), chatId, topicId: forumTopicId.optional(), claimant: z.uuid() }).strict(), output: z.boolean() },
   releaseMessageNotification: { input: z.object({ key: z.string().min(1).max(48), claimant: z.uuid() }).strict(), output: z.boolean() },
-  viewChat: { input: z.object({ view: z.uuid(), chatId: chatId.nullable() }).strict(), output: z.boolean() },
+  viewChat: { input: z.object({ view: z.uuid(), chatId: chatId.nullable(), topicId: forumTopicId.optional() }).strict(), output: z.boolean() },
   recordPerf: { input: z.object({ switches: z.array(z.object({
     commit: z.number().min(0), frame: z.number().min(0) }).strict()).min(1).max(200) }).strict(), output: z.boolean() },
   storageStatus: { input: z.null(), output: storageSummary },

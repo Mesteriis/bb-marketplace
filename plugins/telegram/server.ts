@@ -1373,8 +1373,8 @@ export default async function activate(bb: BbPluginApi) {
       bb.realtime.publish(messageNotificationReleasedChannel, { connectionId, key });
       return true;
     },
-    viewChat: ({ view, chatId }, context) => {
-      guard(context); alertClaims.view(view, chatId); return true;
+    viewChat: ({ view, chatId, topicId }, context) => {
+      guard(context); alertClaims.view(view, chatId, topicId); return true;
     },
     recordPerf: ({ switches }, context) => {
       guard(context);

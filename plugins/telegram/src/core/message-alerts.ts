@@ -16,24 +16,24 @@ const remembered = 128;
 /** Shared by all documents: one claim per notification, none for a conversation somebody is looking at. */
 export function createAlertClaims(now: () => number) {
   const claimed = new Map<string, { until: number; claimant?: string }>();
-  const views = new Map<string, { chatId: string; until: number }>();
-  function viewed(chatId: string) {
+  const views = new Map<string, { chatId: string; topicId?: number; until: number }>();
+  // An open chat covers its messages outside topics, an open topic only its own.
+  function viewed(chatId: string, topicId?: number) {
     for (const [view, entry] of views) {
       if (entry.until <= now()) views.delete(view);
-      else if (entry.chatId === chatId) return true;
+      else if (entry.chatId === chatId && entry.topicId === topicId) return true;
     }
     return false;
   }
   return {
-    view(view: string, chatId: string | null) {
+    view(view: string, chatId: string | null, topicId?: number) {
       if (chatId === null) views.delete(view);
-      else if (views.size < 64 || views.has(view)) views.set(view, { chatId, until: now() + viewMs });
+      else if (views.size < 64 || views.has(view)) views.set(view, { chatId, topicId, until: now() + viewMs });
     },
     claim(key: string, chatId: string, topicId?: number, claimant?: string): boolean {
       if ((claimed.get(key)?.until ?? 0) > now()) return false;
-      // The open conversation covers its own messages, not those of a forum topic. A refusal is
-      // kept as nobody's claim, so no other document announces what was already on screen.
-      const granted = topicId !== undefined || !viewed(chatId);
+      // A refusal is kept as nobody's claim, so no other document announces what was on screen.
+      const granted = !viewed(chatId, topicId);
       claimed.delete(key);
       claimed.set(key, { until: now() + claimMs, ...(granted ? { claimant } : {}) });
       if (claimed.size > remembered) claimed.delete(claimed.keys().next().value!);

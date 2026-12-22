@@ -3502,7 +3502,7 @@ export function TelegramPage({ live, boundChat, draftStorage, navigation, connec
             })}
             close={() => { setSavedSourcesChat(undefined); heading.current?.focus(); }} />}
           {!sharedLibraryOpen && conversationSearch}
-          {topicsOpen && openTopics && loadForumTopics && loadTopicHistory && <ForumTopics draftStorage={forumDrafts.forum(activeId)} focusReply={forumView?.focusReply}
+          {topicsOpen && openTopics && loadForumTopics && loadTopicHistory && <ForumTopics setViewedChat={live?.setViewedChat} draftStorage={forumDrafts.forum(activeId)} focusReply={forumView?.focusReply}
             openReplyPicker={live?.externalReplyDraft && active?.subtitle === "Group" ? openReplyPicker : undefined} draftStash={draftStash} readingPlaces={readingPlaces} historyView={historyView} key={`${activeId}:${forumView?.revision ?? 0}`} initialTopic={linkedTopic} onActiveTopic={reportActiveForumTopic} chatId={activeId} chat={active} loadAvatar={live?.loadAvatar} loadMessageLink={live?.loadMessageLink} loadTopicLink={live?.loadForumTopicLink} topics={openTopics} liveRevision={liveRevision}
             loadForumTopics={loadForumTopics} loadTopicHistory={loadTopicHistory} sendTopicText={canSendText ? live?.sendTopicText : undefined}
             linkDraft={preparedDraft} dismissLinkDraft={() => setLinkDraft(undefined)}

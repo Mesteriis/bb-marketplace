@@ -422,8 +422,8 @@ function TelegramPanel({ subPath }: PluginNavPanelProps) {
     messageTarget.set(undefined);
     if (opening.connectionId === connectionId) setDesktopNoticeTarget({ connection, notice: opening.notice });
   }, [opening, connection, connectionId]);
-  const setViewedChat = useCallback((view: string, chatId: string | null) => {
-    void rpc.call("viewChat", { view, chatId }).catch(() => {});
+  const setViewedChat = useCallback((view: string, chatId: string | null, topicId?: number) => {
+    void rpc.call("viewChat", { view, chatId, ...(topicId === undefined ? {} : { topicId }) }).catch(() => {});
   }, [rpc]);
   const [signInRevision, setSignInRevision] = useState(0);
   const [signInNotice, setSignInNotice] = useState<{ connection: string; count: number }>();

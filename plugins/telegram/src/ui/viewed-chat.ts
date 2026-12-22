@@ -1,16 +1,16 @@
 import { useEffect } from "react";
 
-export type ReportViewedChat = (view: string, chatId: string | null) => void;
+export type ReportViewedChat = (view: string, chatId: string | null, topicId?: number) => void;
 
 /** Tells the host which conversation this document shows while it is visible and focused. */
-export function useViewedChat(chatId: string | null, report: ReportViewedChat | undefined) {
+export function useViewedChat(chatId: string | null, report: ReportViewedChat | undefined, topicId?: number) {
   useEffect(() => {
     if (!chatId || !report) return;
     const view = crypto.randomUUID();
     let shown = false;
     const update = () => {
       const next = document.visibilityState !== "hidden" && document.hasFocus();
-      if (next || shown) report(view, next ? chatId : null);
+      if (next || shown) report(view, next ? chatId : null, next ? topicId : undefined);
       shown = next;
     };
     update();
@@ -24,7 +24,7 @@ export function useViewedChat(chatId: string | null, report: ReportViewedChat | 
       window.removeEventListener("focus", update);
       window.removeEventListener("blur", update);
       document.removeEventListener("visibilitychange", update);
-      if (shown) report(view, null);
+      if (shown) report(view, null, undefined);
     };
-  }, [chatId, report]);
+  }, [chatId, report, topicId]);
 }

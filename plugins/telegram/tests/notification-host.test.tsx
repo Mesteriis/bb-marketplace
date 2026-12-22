@@ -119,11 +119,12 @@ async function start({ saved = true, authorization = "authorizationStateReady", 
   const ready = () => vi.waitFor(async () => {
     expect((await harness.behavior.callRpc("status", null) as { state: string }).state).toBe("ready");
   }, { timeout: 30_000 });
-  function notify(id: number, { silent = false, preview = true } = {}) {
+  function notify(id: number, { silent = false, preview = true, topic = undefined as number | undefined } = {}) {
     receive({ "@type": "updateNewChat", chat: { "@type": "chat", id: chatId, title: "Вымышленный чат" } });
     receive({ "@type": "updateNotificationGroup", notification_group_id: 1, chat_id: chatId, removed_notification_ids: [],
       added_notifications: [{ "@type": "notification", id, date: Math.floor(Date.now() / 1000), is_silent: silent,
-        type: { "@type": "notificationTypeNewMessage", show_preview: preview, message: message(20 + id) } }] });
+        type: { "@type": "notificationTypeNewMessage", show_preview: preview, message: { ...message(20 + id),
+          ...(topic ? { topic_id: { "@type": "messageTopicForum", forum_topic_id: topic } } : {}) } } }] });
   }
   const remove = (id: number) => receive({ "@type": "updateNotificationGroup", notification_group_id: 1, chat_id: chatId,
     added_notifications: [], removed_notification_ids: [id] });
@@ -225,6 +226,21 @@ describe.runIf(process.platform === "darwin")("notifications without an open Tel
     await settle();
     host.notify(2);
     await vi.waitFor(() => expect(FakeNotification.shown).toHaveLength(1), { timeout: 2000 });
+  }, 45_000);
+
+  test("stays quiet about the focused forum topic and announces its neighbour", async () => {
+    const host = await start();
+    await host.ready();
+    host.overlay();
+    const { connectionId } = await host.harness.behavior.callRpc("status", null) as { connectionId: string };
+    await host.harness.behavior.callRpc("sessionRpc", { connectionId, method: "viewChat",
+      payload: { view: "00000000-0000-4000-8000-000000000009", chatId: String(chatId), topicId: 17 } });
+    host.notify(1, { topic: 17 });
+    await vi.waitFor(() => expect(host.claims).toHaveLength(1), { timeout: 2000 });
+    host.notify(2, { topic: 18 });
+    await vi.waitFor(() => expect(FakeNotification.shown).toHaveLength(1), { timeout: 2000 });
+    await settle();
+    expect(host.claims.map(({ claimed }) => claimed)).toEqual([false, true]);
   }, 45_000);
 
   test("keeps the in-window card only as the fallback without permission", async () => {

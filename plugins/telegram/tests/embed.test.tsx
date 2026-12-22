@@ -219,3 +219,25 @@ it("names each conversation region after the chat in its own tile", async () => 
     }
   } finally { view.lifecycle.unmount(); }
 });
+
+it("marks the conversation of a visible tile as looked at, with its topic, only while the document has focus", async () => {
+  const focus = vi.spyOn(document, "hasFocus").mockReturnValue(true);
+  const reports: unknown[] = [];
+  const { node, view } = openTile((method, payload) => {
+    if (method === "resolveEmbedChat") return { chat: fixtureChat, list: "main", topic: { id: 17, name: "Fixture topic", closed: false } };
+    if (method === "viewChat") { reports.push([payload.chatId, payload.topicId]); return true; }
+    if (payload.method === "history") return { messages: [fixtureRow], before: null };
+    return null;
+  });
+  try {
+    await waitFor(() => expect(reports).toContainEqual(["21", 17]));
+    reports.length = 0;
+    announce(node, { ...base, kind: "visibility", visible: false });
+    await waitFor(() => expect(reports).toEqual([[null, undefined]]));
+    reports.length = 0;
+    focus.mockReturnValue(false);
+    announce(node, { ...base, kind: "visibility", visible: true });
+    await new Promise(resolve => setTimeout(resolve, 100));
+    expect(reports).toEqual([]);
+  } finally { view.lifecycle.unmount(); focus.mockRestore(); }
+});
