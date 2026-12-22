@@ -50,11 +50,13 @@ export function createAlertClaims(now: () => number) {
 
 type Entry = { notice: MessageNotification; received: number; announced: boolean; failed?: true; handle?: AlertHandle };
 
-export function createAlertPresenter({ delivery, claim, release, open, now, fallback }: {
+export function createAlertPresenter({ delivery, claim, release, open, now, fallback, delayMs = 0 }: {
   delivery: AlertDelivery;
   claim: (connectionId: string, notice: MessageNotification) => Promise<boolean>;
   /** Gives back a claim this document took and did not use. */
   release: (connectionId: string, notice: MessageNotification) => void;
+  /** How long to let a preferred document claim first. */
+  delayMs?: number;
   open: (connectionId: string, notice: MessageNotification) => void;
   now: () => number;
   fallback: () => string;
@@ -68,6 +70,10 @@ export function createAlertPresenter({ delivery, claim, release, open, now, fall
   async function announce(connectionId: string, notice: MessageNotification, entry: Entry) {
     if (entry.announced || notice.pendingMessage || !delivery.available()) return;
     entry.announced = true;
+    if (delayMs) {
+      await new Promise((resolve) => setTimeout(resolve, delayMs));
+      if (entries.get(notice.key) !== entry) return;
+    }
     if (!await claim(connectionId, notice).catch(() => false)) return;
     // Removed or replaced while the claim was on its way: the server has dropped the claim too.
     if (entries.get(notice.key) !== entry) return;

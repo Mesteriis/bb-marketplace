@@ -124,10 +124,10 @@ test("only the document that claimed a notification can give it up", () => {
 });
 
 // Documents of one BB server: one registry, and a release is told to every one of them.
-function documents(options: { broken?: boolean }[]) {
+function documents(options: { delayMs?: number; broken?: boolean }[]) {
   const claims = createAlertClaims(() => Date.now());
   const shown: number[] = [];
-  const all = options.map(({ broken }, index) => createAlertPresenter({
+  const all = options.map(({ delayMs, broken }, index) => createAlertPresenter({
     delivery: {
       available: () => true,
       show: () => {
@@ -140,14 +140,17 @@ function documents(options: { broken?: boolean }[]) {
     release: (connectionId, next) => {
       if (claims.giveUp(next.key, String(index))) for (const other of all) void other.released(connectionId, next.key);
     },
-    open: () => {}, now: () => Date.now(), fallback: () => "New message",
+    open: () => {}, now: () => Date.now(), fallback: () => "New message", delayMs,
   }));
   return { shown, receive: () => { for (const one of all) void one.receive(connection, notice); } };
 }
 
 test.each([
   ["the next document takes over when the claimer cannot show", [{ broken: true }, {}], [1]],
-  ["two documents show it once", [{}, {}], [0]],
+  ["the desktop app wins over another document", [{ delayMs: 400 }, { delayMs: 0 }], [1]],
+  ["two ordinary documents show it once", [{ delayMs: 400 }, { delayMs: 400 }], [0]],
+  ["an ordinary document alone still shows it", [{ delayMs: 400 }], [0]],
+  ["ordinary documents take over from a desktop app that cannot show", [{ delayMs: 400 }, { delayMs: 0, broken: true }], [0]],
   ["nobody loops when no document can show", [{ broken: true }, { broken: true }], []],
 ])("%s", async (_name, options, expected) => {
   vi.useFakeTimers();

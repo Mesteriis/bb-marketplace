@@ -38,6 +38,7 @@ afterEach(async () => {
   FakeNotification.shown = [];
   FakeNotification.permission = "granted";
   FakeNotification.failures = 0;
+  delete (window as { bbDesktop?: unknown }).bbDesktop;
   // The panel restores the last conversation, which would then count as open and stay quiet.
   localStorage.clear();
   sessionStorage.clear();
@@ -184,6 +185,18 @@ describe.runIf(process.platform === "darwin")("notifications without an open Tel
     await settle();
     expect(FakeNotification.shown).toHaveLength(1);
     expect(host.claims.filter(({ claimed }) => claimed === true)).toHaveLength(2);
+  }, 45_000);
+
+  test("lets the desktop app claim first and other documents only after it", async () => {
+    const host = await start();
+    await host.ready();
+    host.overlay(); // An ordinary browser, mounted first.
+    (window as { bbDesktop?: unknown }).bbDesktop = {};
+    host.overlay(); // The BB desktop app.
+    host.notify(1);
+    await vi.waitFor(() => expect(FakeNotification.shown).toHaveLength(1), { timeout: 2000 });
+    await vi.waitFor(() => expect(host.claims).toHaveLength(2), { timeout: 2000 });
+    expect(host.claims).toEqual([{ page: 1, claimed: true }, { page: 0, claimed: false }]);
   }, 45_000);
 
   test("says nothing about the conversation that is open, visible and focused", async () => {
