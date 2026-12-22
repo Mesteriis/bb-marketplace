@@ -21735,10 +21735,12 @@ const hdrCoverTestSupported = videoTestBin && (() => {
   }
 })();
 
+// One test per scenario: each is its own transcoding run of several ffmpeg processes.
 test.skipIf(!hdrCoverTestSupported).each([
   { transfer: "smpte2084", unsupported: true },
   { transfer: "arib-std-b67", unsupported: false },
-])("retains $transfer HDR in original and trimmed video and tone-maps the cover and GIF to SDR", async ({ transfer, unsupported }) => {
+].flatMap((fixture) => (["original send", "trimmed send", "GIF"] as const).map((scenario) => ({ ...fixture, scenario }))))(
+  "retains $transfer HDR and tone-maps to SDR: $scenario", async ({ transfer, unsupported, scenario }) => {
   const directory = await mkdtemp(join(tmpdir(), "makosh-hdr-cover-"));
   const name = "hdr-fixture.mp4";
   const clip = join(directory, name);
@@ -21823,20 +21825,19 @@ test.skipIf(!hdrCoverTestSupported).each([
       return session.sendDocumentStream("42", name, "Fixture HDR GIF", blob.size, blob.stream(), () => true, undefined, undefined,
         undefined, { mediaKind: "animation", animationTrim: { startMs: 200, endMs: 700 } });
     };
+    const attempt = (bytes: Buffer) => scenario === "GIF" ? sendGif(bytes)
+      : send(bytes, scenario === "original send" ? "original" : "720");
     if (unsupported) {
       const ambiguous = join(directory, "ambiguous.mp4");
       generate(ambiguous, "bt709");
       const ambiguousBytes = await readFile(ambiguous);
-      await expect(send(ambiguousBytes, "original")).resolves.toEqual({ state: "failed", uploadRejection: "video_preparation_failed" });
-      await expect(send(ambiguousBytes, "720")).resolves.toEqual({ state: "failed", uploadRejection: "video_preparation_failed" });
-      await expect(sendGif(ambiguousBytes)).resolves.toEqual({ state: "failed", uploadRejection: "media_preparation_failed" });
+      await expect(attempt(ambiguousBytes)).resolves.toEqual({ state: "failed",
+        uploadRejection: scenario === "GIF" ? "media_preparation_failed" : "video_preparation_failed" });
     }
     expect(request.mock.calls.filter(([query]) => query["@type"] === "sendMessage")).toHaveLength(0);
-    await expect(send(source, "original")).resolves.toMatchObject({ state: "sent" });
-    trimming = true;
-    await expect(send(source, "720")).resolves.toMatchObject({ state: "sent" });
-    await expect(sendGif(source)).resolves.toMatchObject({ state: "sent" });
-    expect(request.mock.calls.filter(([query]) => query["@type"] === "sendMessage")).toHaveLength(3);
+    trimming = scenario === "trimmed send";
+    await expect(attempt(source)).resolves.toMatchObject({ state: "sent" });
+    expect(request.mock.calls.filter(([query]) => query["@type"] === "sendMessage")).toHaveLength(1);
   } finally {
     await session.close();
     await rm(directory, { recursive: true, force: true });
@@ -21855,7 +21856,8 @@ const dolbyVisionEditSupported = hdrCoverTestSupported && videoTestBin && (() =>
 test.skipIf(!dolbyVisionEditSupported).each([
   { profile: "8.1", compatibility: 1, transfer: "smpte2084" },
   { profile: "8.4", compatibility: 4, transfer: "arib-std-b67" },
-])("retains Dolby Vision $profile during original sends, covers and trimmed sends", async ({ profile, compatibility, transfer }) => {
+].flatMap((fixture) => (["original", "720"] as const).map((quality) => ({ ...fixture, quality }))))(
+  "retains Dolby Vision $profile in the video and cover of a $quality send", async ({ profile, compatibility, transfer, quality }) => {
   const directory = await mkdtemp(join(tmpdir(), "makosh-dolby-vision-"));
   // These clips are generated gray frames with synthetic Dolby Vision metadata.
   const bytes = await readFile(new URL(`./fixtures/dolby-vision/profile-${profile}.mp4`, import.meta.url));
@@ -21902,12 +21904,10 @@ test.skipIf(!dolbyVisionEditSupported).each([
       () => true, undefined, undefined, true, { videoEdit: quality === "original"
         ? { startMs: 0, endMs: 750, quality, coverMs: 250 }
         : { startMs: 250, endMs: 750, quality, coverMs: 500 } });
-    await expect(send("original")).resolves.toMatchObject({ state: "sent" });
+    trimming = quality === "720";
+    await expect(send(quality)).resolves.toMatchObject({ state: "sent" });
     if (probeFailure) throw probeFailure;
-    trimming = true;
-    await expect(send("720")).resolves.toMatchObject({ state: "sent" });
-    if (probeFailure) throw probeFailure;
-    expect(request.mock.calls.filter(([query]) => query["@type"] === "sendMessage")).toHaveLength(2);
+    expect(request.mock.calls.filter(([query]) => query["@type"] === "sendMessage")).toHaveLength(1);
   } finally {
     await session.close();
     await rm(directory, { recursive: true, force: true });
