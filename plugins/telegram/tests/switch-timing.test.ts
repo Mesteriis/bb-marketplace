@@ -8,9 +8,13 @@ function fixture() {
   let time = 0;
   const frames: (() => void)[] = [];
   const send = vi.fn();
-  const timer = createSwitchTimer({ now: () => time, frame: (run) => { frames.push(run); }, send });
+  const watchers = new Set<() => void>();
+  const timer = createSwitchTimer({ now: () => time, frame: (run) => { frames.push(run); }, send,
+    watchHidden: (lost) => { watchers.add(lost); return () => { watchers.delete(lost); }; } });
   return {
     timer, send,
+    hide() { watchers.forEach((lost) => lost()); },
+    watching: () => watchers.size,
     at(value: number) { time = value; },
     paint() { frames.splice(0).forEach((run) => run()); },
     pending: () => frames.length,
@@ -68,4 +72,29 @@ test("counts only the latest clicked chat, once, and drops one that never render
   expect(send).toHaveBeenCalledExactlyOnceWith([{ commit: 0, frame: 0 }]);
   timer.flush();
   expect(send).toHaveBeenCalledOnce();
+});
+
+test("drops a switch whose frame came too late or while the window was hidden, and keeps the rest of the batch", () => {
+  const { timer, send, at, paint, hide, watching } = fixture();
+  timer.start("chat-a");
+  at(10);
+  timer.committed("chat-a");
+  paint();
+  at(20_000);
+  paint();
+  timer.start("chat-b");
+  at(20_010);
+  timer.committed("chat-b");
+  hide();
+  paint();
+  paint();
+  timer.start("chat-c");
+  at(20_030);
+  timer.committed("chat-c");
+  paint();
+  at(20_046);
+  paint();
+  expect(watching()).toBe(0);
+  timer.flush();
+  expect(send).toHaveBeenCalledExactlyOnceWith([{ commit: 20, frame: 16 }]);
 });

@@ -188,7 +188,13 @@ function TelegramPanel({ subPath }: PluginNavPanelProps) {
   const counting = settingsValues?.performanceCounters === true;
   const switchTimer = useMemo(() => counting ? createSwitchTimer({ now: () => performance.now(),
     frame: (run) => { requestAnimationFrame(run); },
-    send: (switches) => { void rpc.call("recordPerf", { switches }).catch(() => {}); } }) : undefined, [counting, rpc]);
+    send: (switches) => { void rpc.call("recordPerf", { switches }).catch(() => {}); },
+    watchHidden: (lost) => {
+      const check = () => { if (document.hidden) lost(); };
+      check();
+      document.addEventListener("visibilitychange", check);
+      return () => document.removeEventListener("visibilitychange", check);
+    } }) : undefined, [counting, rpc]);
   const [busy, setBusy] = useState(false);
   const [readyRevision, setReadyRevision] = useState(0);
   const readyDuringAction = useRef(false);

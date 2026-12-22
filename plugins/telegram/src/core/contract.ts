@@ -3676,7 +3676,7 @@ export const schemas = {
     z.object({ action: z.literal("clear") }),
   ]), output: z.boolean() },
   recordPerf: { input: z.object({ switches: z.array(z.object({
-    commit: z.number().min(0).max(600_000), frame: z.number().min(0).max(600_000) }).strict()).min(1).max(200) }).strict(), output: z.boolean() },
+    commit: z.number().min(0), frame: z.number().min(0) }).strict()).min(1).max(200) }).strict(), output: z.boolean() },
   storageStatus: { input: z.null(), output: storageSummary },
   configureStorage: { input: storageCommand, output: storageSummary },
   localChatPage: { input: z.object({ list: chatListSchema }), output: z.object({ chats: z.array(chatSchema), nextOffset: z.null() }).nullable() },

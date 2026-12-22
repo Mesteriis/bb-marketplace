@@ -6,13 +6,15 @@ export type SwitchTimer = ReturnType<typeof createSwitchTimer>;
 
 const batchSize = 20;
 const batchDelayMs = 10_000;
-// A chat that has not rendered by then (a topic list, a refused open) is not a switch.
+// A chat that has not rendered or painted by then (a topic list, a refused open) is not a switch.
 const abandonedMs = 10_000;
 
-export function createSwitchTimer({ now, frame, send }: {
+export function createSwitchTimer({ now, frame, send, watchHidden }: {
   now: () => number;
   frame: (run: () => void) => void;
   send: (switches: SwitchSample[]) => void;
+  /** Calls `lost` when the document is or becomes hidden; frames stop there. Returns the unsubscribe. */
+  watchHidden: (lost: () => void) => () => void;
 }) {
   let pending: { id: string; at: number } | undefined;
   let batch: SwitchSample[] = [];
@@ -34,8 +36,13 @@ export function createSwitchTimer({ now, frame, send }: {
       const commit = committed - pending.at;
       pending = undefined;
       if (commit > abandonedMs) return;
+      let hidden = false;
+      const stopWatching = watchHidden(() => { hidden = true; });
       frame(() => frame(() => {
-        batch.push({ commit, frame: now() - committed });
+        stopWatching();
+        const painted = now() - committed;
+        if (hidden || painted > abandonedMs) return;
+        batch.push({ commit, frame: painted });
         if (batch.length >= batchSize) flush();
         else scheduled ??= setTimeout(flush, batchDelayMs);
       }));

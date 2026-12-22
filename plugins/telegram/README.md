@@ -1400,7 +1400,8 @@ chat switches in the panel (click to React commit, commit to the second animatio
 RPC handlers, TDLib requests and the Python bridge. `bb telegram perf` prints count, median,
 p95 and maximum per stage (`--json` for JSON, `--reset` to clear). The report holds stage and
 method names with numbers, never message text, chat titles or IDs. Counters live in memory and
-are cleared when the plugin restarts.
+are cleared when the plugin restarts. A chat switch that took over 10 seconds, or during which
+the window was hidden before the frame, is not recorded.
 
 ### Recent messages and chat archives
 

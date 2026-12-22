@@ -1357,6 +1357,8 @@ export default async function activate(bb: BbPluginApi) {
       guard(context);
       if (!perf.active) return false;
       for (const { commit, frame } of switches) {
+        // One impossible sample is skipped, not the batch it came in.
+        if (commit > 600_000 || frame > 600_000) continue;
         perf.stage("switch.commit", commit);
         perf.stage("switch.frame", frame);
         perf.stage("switch.total", commit + frame);
