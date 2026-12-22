@@ -23,7 +23,7 @@ export const switchStages = ["switch.commit", "switch.frame", "switch.total"] as
 export const bridgeStages = ["bridge.node.parse", "bridge.node.bytes"] as const;
 export type PerfStage = (typeof switchStages)[number] | (typeof bridgeStages)[number];
 
-export type PerfSummary = { n: number; median: number | null; p95: number | null; max: number | null };
+export type PerfSummary = { n: number; median: number | null; p95: number | null; max: number | null; sum: number };
 export type PerfUnanswered = "timeout" | "cancelled";
 export type PerfReport = {
   stages: Record<string, PerfSummary>;
@@ -53,6 +53,7 @@ export function createHistogram(bounds: readonly number[]) {
   const counts = new Uint32Array(bounds.length + 1);
   let n = 0;
   let max = 0;
+  let sum = 0;
   function quantile(part: number) {
     const rank = Math.ceil(n * part);
     let seen = 0;
@@ -74,11 +75,12 @@ export function createHistogram(bounds: readonly number[]) {
       }
       counts[low]!++;
       n++;
+      sum += value;
       if (value > max) max = value;
     },
     summary(): PerfSummary {
-      return n ? { n, median: quantile(0.5), p95: quantile(0.95), max }
-        : { n: 0, median: null, p95: null, max: null };
+      return n ? { n, median: quantile(0.5), p95: quantile(0.95), max, sum: Math.round(sum * 1e6) / 1e6 }
+        : { n: 0, median: null, p95: null, max: null, sum: 0 };
     },
   };
 }
@@ -142,8 +144,9 @@ export function createPerfStats(rpcMethods: readonly string[]) {
 
 export function formatPerfReport({ stages, unanswered, python }: PerfReport): string {
   return [
-    "stage  n  median  p95  max",
-    ...Object.entries(stages).map(([name, { n, median, p95, max }]) => `${name}  ${n}  ${median}  ${p95}  ${max}`),
+    "stage  n  median  p95  max  sum",
+    ...Object.entries(stages).map(([name, { n, median, p95, max, sum }]) =>
+      `${name}  ${n}  ${median}  ${p95}  ${max}  ${sum}`),
     ...Object.entries(unanswered).map(([name, { timeouts, cancelled }]) =>
       `${name}  unanswered: timeouts ${timeouts}, cancelled ${cancelled}`),
     `python bridge: events ${python.events}, json.loads ${python.loadsMs} ms, print ${python.printMs} ms`,

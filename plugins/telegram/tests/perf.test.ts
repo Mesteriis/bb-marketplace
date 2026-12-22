@@ -8,7 +8,7 @@ function summary(values: number[]) {
 }
 
 test("an empty sample has no quantiles", () => {
-  expect(summary([])).toEqual({ n: 0, median: null, p95: null, max: null });
+  expect(summary([])).toEqual({ n: 0, median: null, p95: null, max: null, sum: 0 });
 });
 
 test.each([
@@ -20,13 +20,14 @@ test.each([
   expect(median).toBeLessThanOrEqual(high);
 });
 
-test("resolves hundredths of a millisecond and keeps the exact maximum", () => {
-  const { n, median, p95, max } = summary([...Array<number>(999).fill(0.01), 4]);
+test("resolves hundredths of a millisecond and keeps the exact sum and maximum", () => {
+  const { n, median, p95, max, sum } = summary([...Array<number>(999).fill(0.01), 4]);
   expect(n).toBe(1000);
   expect(median).toBeGreaterThanOrEqual(0.01);
   expect(median).toBeLessThanOrEqual(0.0105);
   expect(p95).toBeLessThanOrEqual(0.0105);
   expect(max).toBe(4);
+  expect(sum).toBe(13.99);
 });
 
 test.each([60, 150, 230, 360])("the %s ms threshold is a bucket edge", (threshold) => {
@@ -35,8 +36,8 @@ test.each([60, 150, 230, 360])("the %s ms threshold is a bucket edge", (threshol
 });
 
 test("values beyond the last edge report the maximum and invalid values are ignored", () => {
-  expect(summary([700_000])).toEqual({ n: 1, median: 700_000, p95: 700_000, max: 700_000 });
-  expect(summary([-1, Number.NaN, Number.POSITIVE_INFINITY])).toEqual({ n: 0, median: null, p95: null, max: null });
+  expect(summary([700_000])).toEqual({ n: 1, median: 700_000, p95: 700_000, max: 700_000, sum: 700_000 });
+  expect(summary([-1, Number.NaN, Number.POSITIVE_INFINITY])).toEqual({ n: 0, median: null, p95: null, max: null, sum: 0 });
 });
 
 test("the report only holds known stage and method names", () => {
@@ -55,9 +56,9 @@ test("the report only holds known stage and method names", () => {
   stats.unanswered("Secret chat 42", "timeout");
   expect(stats.report()).toEqual({
     stages: {
-      "rpc.history": { n: 1, median: 8, p95: 8, max: 8 },
-      "switch.total": { n: 1, median: 30, p95: 30, max: 30 },
-      "tdlib.getChatHistory": { n: 1, median: 3, p95: 3, max: 3 },
+      "rpc.history": { n: 1, median: 8, p95: 8, max: 8, sum: 8 },
+      "switch.total": { n: 1, median: 30, p95: 30, max: 30, sum: 30 },
+      "tdlib.getChatHistory": { n: 1, median: 3, p95: 3, max: 3, sum: 3 },
     },
     unanswered: { "tdlib.getChat": { timeouts: 2, cancelled: 1 } },
     python: { events: 10, loadsMs: 2.5, printMs: 0.75 },
@@ -72,9 +73,9 @@ test("the text form has one line per stage", () => {
   stats.stage("switch.frame", 8);
   stats.unanswered("getChat", "timeout");
   expect(formatPerfReport(stats.report())).toBe([
-    "stage  n  median  p95  max",
-    "bridge.node.bytes  1  100  100  100",
-    "switch.frame  1  8  8  8",
+    "stage  n  median  p95  max  sum",
+    "bridge.node.bytes  1  100  100  100  100",
+    "switch.frame  1  8  8  8  8",
     "tdlib.getChat  unanswered: timeouts 1, cancelled 0",
     "python bridge: events 0, json.loads 0 ms, print 0 ms",
     "",

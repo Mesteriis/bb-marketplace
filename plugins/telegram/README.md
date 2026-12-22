@@ -1398,7 +1398,7 @@ notification permission. Each browser or BB client keeps its own permission.
 The plugin setting **Telegram performance counters** (off by default) collects timings only:
 chat switches in the panel (click to React commit, commit to the second animation frame),
 RPC handlers, TDLib requests and the Python bridge. `bb telegram perf` prints count, median,
-p95 and maximum per stage in milliseconds (bytes for `bridge.node.bytes`; `--json` for
+p95, maximum and sum per stage in milliseconds (bytes for `bridge.node.bytes`; `--json` for
 JSON, `--reset` to clear). Median and p95 are the upper edge of a histogram bucket, at most 5%
 above the real value for times. TDLib requests that timed out or were cancelled are counted per
 method and left out of the durations. A chat switch that took over 10 seconds, or during which

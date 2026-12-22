@@ -78,8 +78,8 @@ test.runIf(process.platform === "darwin")("reports every stage after 100 chat sw
     expect(output.exitCode).toBe(0);
     const report = JSON.parse(output.stdout) as { stages: Record<string, Record<string, number>>; python: Record<string, number> };
     for (const name of ["switch.commit", "switch.frame", "switch.total", "rpc.history"]) expect(report.stages[name]?.n).toBe(100);
-    expect(report.stages["switch.commit"]).toEqual({ n: 100, median: 20, p95: 20, max: 20 });
-    expect(report.stages["switch.total"]).toEqual({ n: 100, median: 32, p95: 32, max: 32 });
+    expect(report.stages["switch.commit"]).toEqual({ n: 100, median: 20, p95: 20, max: 20, sum: 2000 });
+    expect(report.stages["switch.total"]).toEqual({ n: 100, median: 32, p95: 32, max: 32, sum: 3200 });
     expect(report.stages["tdlib.getChatHistory"]?.n).toBeGreaterThanOrEqual(100);
     expect(report.stages["bridge.node.parse"]?.n).toBeGreaterThanOrEqual(100);
     expect(report.stages["bridge.node.bytes"]?.n).toBeGreaterThanOrEqual(100);
@@ -89,14 +89,14 @@ test.runIf(process.platform === "darwin")("reports every stage after 100 chat sw
     for (const [name, summary] of Object.entries(report.stages)) {
       expect(name).toMatch(/^(switch\.(commit|frame|total)|bridge\.node\.(parse|bytes)|rpc\.[A-Za-z0-9]+|tdlib\.[A-Za-z]+)$/);
       if (name.startsWith("rpc.")) expect(Object.keys(schemas)).toContain(name.slice(4));
-      expect(Object.keys(summary)).toEqual(["n", "median", "p95", "max"]);
+      expect(Object.keys(summary)).toEqual(["n", "median", "p95", "max", "sum"]);
       for (const value of Object.values(summary)) expect(typeof value).toBe("number");
     }
     const text = await harness.behavior.runCli(["perf"], cliContext) as { stdout: string };
     for (const printed of [output.stdout, text.stdout]) {
       for (const secret of ["Вымышлен", "1009990001", "9990001", "1048576"]) expect(printed).not.toContain(secret);
     }
-    expect(text.stdout).toContain("switch.total  100  32  32  32");
+    expect(text.stdout).toContain("switch.total  100  32  32  32  3200");
 
     await harness.behavior.runCli(["perf", "--reset"], cliContext);
     await harness.behavior.setSettings({ performanceCounters: false });
@@ -109,7 +109,7 @@ test.runIf(process.platform === "darwin")("reports every stage after 100 chat sw
     await harness.behavior.setSettings({ performanceCounters: true });
     await expect(call("recordPerf", { switches: [{ commit: 5, frame: 900_000 }, { commit: 20, frame: 12 }] })).resolves.toBe(true);
     const after = await harness.behavior.runCli(["perf", "--json"], cliContext) as { stdout: string };
-    expect(JSON.parse(after.stdout).stages["switch.total"]).toEqual({ n: 1, median: 32, p95: 32, max: 32 });
+    expect(JSON.parse(after.stdout).stages["switch.total"]).toEqual({ n: 1, median: 32, p95: 32, max: 32, sum: 32 });
   } finally {
     await harness.lifecycle.dispose();
     database.close();
