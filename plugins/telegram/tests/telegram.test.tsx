@@ -1623,61 +1623,62 @@ test("offers the main Mini App directly in a bot chat without a menu app", async
 
 test("refreshes a sticker pack requested by the Mini App only after opening the reviewed link", async () => {
   const restoreTimers = skipTimers(300); // the search debounce
-  const prototype = HTMLDialogElement.prototype;
-  const showModal = Object.getOwnPropertyDescriptor(prototype, "showModal");
-  const closeDialog = Object.getOwnPropertyDescriptor(prototype, "close");
-  Object.defineProperty(prototype, "showModal", { configurable: true, value(this: HTMLDialogElement) { this.open = true; } });
-  Object.defineProperty(prototype, "close", { configurable: true, value(this: HTMLDialogElement) { this.open = false; } });
-  const bot = { id: "42", name: "Sticker bot fixture", initials: "S", color: "#246dbd", subtitle: "Direct message", messages: [] };
-  const loadLinkedStickerPack = vi.fn(async (_url: string, _offset?: number, refresh?: true) => ({
-    id: "123", title: refresh ? "Refreshed sticker pack" : "Cached sticker pack", installed: false, choices: [], next: null,
-  }));
-  const installLinkedStickerPack = vi.fn();
-  const url = "https://t.me/addstickers/fixture_pack";
   try {
-    render(<TelegramPage live={{
-      chats: [bot], folders: [], list: "main", selectList: () => {}, refresh: () => {}, loading: false, error: "", liveRevision: 0,
-      findChats: async () => [], loadHistory: async () => ({ messages: [], before: null }), sendText: async () => ({ state: "failed" }),
-      loadLinkedStickerPack, installLinkedStickerPack,
-      botMiniAppMenu: {
-        read: async () => ({ label: "Fixture menu", revision: "a".repeat(64) }),
-        launch: async () => ({ url: "https://fixture.example.com/", session: "fixture-session" }), close: async () => true,
-      },
-    }} />);
-    const search = screen.getByRole("searchbox", { name: "Search Telegram chats" });
-    fireEvent.change(search, { target: { value: url } });
-    await screen.findByText("Cached sticker pack");
-    fireEvent.change(search, { target: { value: "" } });
-    fireEvent.click(screen.getByRole("button", { name: /Sticker bot fixture/ }));
-    fireEvent.click(await within(screen.getByRole("group", { name: "Conversation actions" })).findByRole("button", { name: "Fixture menu" }));
-    fireEvent.click(screen.getByRole("button", { name: "Open Mini App" }));
-    const frame = await screen.findByTitle<HTMLIFrameElement>("Telegram Mini App content");
-    const emit = (source: MessageEventSource, path: string) => fireEvent(window, new MessageEvent("message", {
-      origin: "null", source, data: JSON.stringify({ eventType: "web_app_open_tg_link", eventData: { path_full: path, force_request: true } }),
+    const prototype = HTMLDialogElement.prototype;
+    const showModal = Object.getOwnPropertyDescriptor(prototype, "showModal");
+    const closeDialog = Object.getOwnPropertyDescriptor(prototype, "close");
+    Object.defineProperty(prototype, "showModal", { configurable: true, value(this: HTMLDialogElement) { this.open = true; } });
+    Object.defineProperty(prototype, "close", { configurable: true, value(this: HTMLDialogElement) { this.open = false; } });
+    const bot = { id: "42", name: "Sticker bot fixture", initials: "S", color: "#246dbd", subtitle: "Direct message", messages: [] };
+    const loadLinkedStickerPack = vi.fn(async (_url: string, _offset?: number, refresh?: true) => ({
+      id: "123", title: refresh ? "Refreshed sticker pack" : "Cached sticker pack", installed: false, choices: [], next: null,
     }));
-    emit(window, "/addstickers/fixture_pack");
-    emit(frame.contentWindow!, "//example.test/addstickers/fixture_pack");
-    expect(screen.queryByRole("button", { name: "Open in BB" })).toBeNull();
-    emit(frame.contentWindow!, "/addstickers/fixture_pack");
-    expect(loadLinkedStickerPack.mock.calls).toEqual([[url]]);
-    fireEvent.click(screen.getByRole("button", { name: "Cancel link" }));
-    emit(frame.contentWindow!, "/addstickers/fixture_pack");
-    fireEvent.click(screen.getByRole("button", { name: "Open in BB" }));
-    await screen.findByText("Refreshed sticker pack");
-    expect(loadLinkedStickerPack.mock.calls).toEqual([[url], [url, 0, true]]);
-    expect(installLinkedStickerPack).not.toHaveBeenCalled();
-    fireEvent.click(await screen.findByRole("button", { name: "Resume Mini App Fixture menu" }));
-    emit(frame.contentWindow!, "/addstickers/fixture_pack");
-    fireEvent.click(screen.getByRole("button", { name: "Open in BB" }));
-    await screen.findByText("Refreshed sticker pack");
-    expect(loadLinkedStickerPack.mock.calls).toEqual([[url], [url, 0, true], [url, 0, true]]);
-  } finally {
-    if (showModal) Object.defineProperty(prototype, "showModal", showModal);
-    else Reflect.deleteProperty(prototype, "showModal");
-    if (closeDialog) Object.defineProperty(prototype, "close", closeDialog);
-    else Reflect.deleteProperty(prototype, "close");
-  }
-  restoreTimers();
+    const installLinkedStickerPack = vi.fn();
+    const url = "https://t.me/addstickers/fixture_pack";
+    try {
+      render(<TelegramPage live={{
+        chats: [bot], folders: [], list: "main", selectList: () => {}, refresh: () => {}, loading: false, error: "", liveRevision: 0,
+        findChats: async () => [], loadHistory: async () => ({ messages: [], before: null }), sendText: async () => ({ state: "failed" }),
+        loadLinkedStickerPack, installLinkedStickerPack,
+        botMiniAppMenu: {
+          read: async () => ({ label: "Fixture menu", revision: "a".repeat(64) }),
+          launch: async () => ({ url: "https://fixture.example.com/", session: "fixture-session" }), close: async () => true,
+        },
+      }} />);
+      const search = screen.getByRole("searchbox", { name: "Search Telegram chats" });
+      fireEvent.change(search, { target: { value: url } });
+      await screen.findByText("Cached sticker pack");
+      fireEvent.change(search, { target: { value: "" } });
+      fireEvent.click(screen.getByRole("button", { name: /Sticker bot fixture/ }));
+      fireEvent.click(await within(screen.getByRole("group", { name: "Conversation actions" })).findByRole("button", { name: "Fixture menu" }));
+      fireEvent.click(screen.getByRole("button", { name: "Open Mini App" }));
+      const frame = await screen.findByTitle<HTMLIFrameElement>("Telegram Mini App content");
+      const emit = (source: MessageEventSource, path: string) => fireEvent(window, new MessageEvent("message", {
+        origin: "null", source, data: JSON.stringify({ eventType: "web_app_open_tg_link", eventData: { path_full: path, force_request: true } }),
+      }));
+      emit(window, "/addstickers/fixture_pack");
+      emit(frame.contentWindow!, "//example.test/addstickers/fixture_pack");
+      expect(screen.queryByRole("button", { name: "Open in BB" })).toBeNull();
+      emit(frame.contentWindow!, "/addstickers/fixture_pack");
+      expect(loadLinkedStickerPack.mock.calls).toEqual([[url]]);
+      fireEvent.click(screen.getByRole("button", { name: "Cancel link" }));
+      emit(frame.contentWindow!, "/addstickers/fixture_pack");
+      fireEvent.click(screen.getByRole("button", { name: "Open in BB" }));
+      await screen.findByText("Refreshed sticker pack");
+      expect(loadLinkedStickerPack.mock.calls).toEqual([[url], [url, 0, true]]);
+      expect(installLinkedStickerPack).not.toHaveBeenCalled();
+      fireEvent.click(await screen.findByRole("button", { name: "Resume Mini App Fixture menu" }));
+      emit(frame.contentWindow!, "/addstickers/fixture_pack");
+      fireEvent.click(screen.getByRole("button", { name: "Open in BB" }));
+      await screen.findByText("Refreshed sticker pack");
+      expect(loadLinkedStickerPack.mock.calls).toEqual([[url], [url, 0, true], [url, 0, true]]);
+    } finally {
+      if (showModal) Object.defineProperty(prototype, "showModal", showModal);
+      else Reflect.deleteProperty(prototype, "showModal");
+      if (closeDialog) Object.defineProperty(prototype, "close", closeDialog);
+      else Reflect.deleteProperty(prototype, "close");
+    }
+  } finally { restoreTimers(); }
 });
 
 test("opens an attachment Mini App in the active conversation after a destination review", async () => {
@@ -10673,32 +10674,33 @@ test("keeps date and chat filters when loading another page of global media", as
 
 test("repeats a recent public tag and removes a cashtag without submitting any search", async () => {
   const restoreTimers = skipTimers(250); // the search debounce
-  const load = vi.fn(async (prefix: string) => prefix ? ["#fixture"] : ["#fixture", "$FIXTURE"]);
-  const remove = vi.fn(async (_tag: string) => true);
-  const globalSearch = vi.fn(async (_input: Parameters<import("../src/ui/global-search.tsx").GlobalSearchLoader>[0]) => ({ hits: [], next: null }));
-  render(<TelegramPage live={{
-    chats: [], folders: [], list: "main", selectList: () => {}, refresh: () => {}, loading: false, liveRevision: 0, error: "",
-    loadHistory: async () => ({ before: null, messages: [] }), findChats: async () => [],
-    globalSearch, recentPublicTags: { load, remove, clear: vi.fn() }, sendText: vi.fn(),
-  }} />);
-  selectChatSearchScope("Public posts");
-  fireEvent.click(await screen.findByRole("button", { name: "Remove $FIXTURE from recent searches" }));
-  await waitFor(() => expect(screen.queryByRole("button", { name: "$FIXTURE" })).toBeNull());
-  expect(remove.mock.calls).toEqual([["$FIXTURE"]]);
-  expect(globalSearch).not.toHaveBeenCalled();
+  try {
+    const load = vi.fn(async (prefix: string) => prefix ? ["#fixture"] : ["#fixture", "$FIXTURE"]);
+    const remove = vi.fn(async (_tag: string) => true);
+    const globalSearch = vi.fn(async (_input: Parameters<import("../src/ui/global-search.tsx").GlobalSearchLoader>[0]) => ({ hits: [], next: null }));
+    render(<TelegramPage live={{
+      chats: [], folders: [], list: "main", selectList: () => {}, refresh: () => {}, loading: false, liveRevision: 0, error: "",
+      loadHistory: async () => ({ before: null, messages: [] }), findChats: async () => [],
+      globalSearch, recentPublicTags: { load, remove, clear: vi.fn() }, sendText: vi.fn(),
+    }} />);
+    selectChatSearchScope("Public posts");
+    fireEvent.click(await screen.findByRole("button", { name: "Remove $FIXTURE from recent searches" }));
+    await waitFor(() => expect(screen.queryByRole("button", { name: "$FIXTURE" })).toBeNull());
+    expect(remove.mock.calls).toEqual([["$FIXTURE"]]);
+    expect(globalSearch).not.toHaveBeenCalled();
 
-  const field = screen.getByRole<HTMLInputElement>("searchbox", { name: "Search Telegram messages" });
-  fireEvent.change(field, { target: { value: "#fix" } });
-  fireEvent.click(await screen.findByRole("button", { name: "#fixture" }));
-  expect(field.value).toBe("#fixture");
-  await waitFor(() => expect(globalSearch.mock.calls).toEqual([[{ query: "#fixture", mode: "public" }]]));
-  fireEvent.change(field, { target: { value: "manually typed" } });
-  const submit = screen.getByRole("button", { name: "Search public posts" });
-  expect(globalSearch).toHaveBeenCalledTimes(1);
-  fireEvent.click(submit);
-  await waitFor(() => expect(globalSearch).toHaveBeenLastCalledWith({ query: "manually typed", mode: "public" }));
-  expect(load.mock.calls).toEqual([[""], ["#fix"]]);
-  restoreTimers();
+    const field = screen.getByRole<HTMLInputElement>("searchbox", { name: "Search Telegram messages" });
+    fireEvent.change(field, { target: { value: "#fix" } });
+    fireEvent.click(await screen.findByRole("button", { name: "#fixture" }));
+    expect(field.value).toBe("#fixture");
+    await waitFor(() => expect(globalSearch.mock.calls).toEqual([[{ query: "#fixture", mode: "public" }]]));
+    fireEvent.change(field, { target: { value: "manually typed" } });
+    const submit = screen.getByRole("button", { name: "Search public posts" });
+    expect(globalSearch).toHaveBeenCalledTimes(1);
+    fireEvent.click(submit);
+    await waitFor(() => expect(globalSearch).toHaveBeenLastCalledWith({ query: "manually typed", mode: "public" }));
+    expect(load.mock.calls).toEqual([[""], ["#fix"]]);
+  } finally { restoreTimers(); }
 });
 
 test("confirms clearing only the selected tag history and can retry a refusal", async () => {
@@ -10867,49 +10869,50 @@ function selectChatSearchScope(name: string) {
 
 test("discovers Mini Apps, public channels and public groups through separate search scopes", async () => {
   const restoreTimers = skipTimers(300); // the search debounce
-  const source = { id: "42", name: "Fixture source", initials: "FS", color: "#246dbd", subtitle: "Direct message", messages: [] };
-  const app = { ...source, id: "54", name: "Fixture bot" };
-  const channel = { ...source, id: "-53", name: "Fixture public channel", subtitle: "Channel" };
-  const group = { ...source, id: "-52", name: "Fixture public group", subtitle: "Group" };
-  const searchPublicDiscovery = vi.fn(async (_query: string, mode: import("../src/core/contract.ts").PublicDiscoveryMode) =>
-    [mode === "apps" ? app : mode === "channels" ? channel : group]);
-  const findChats = vi.fn(async () => []);
-  const launchProfileMiniApp = vi.fn(async () => ({ url: "https://fixture.example.com" }));
-  const prototype = HTMLDialogElement.prototype;
-  const showModal = Object.getOwnPropertyDescriptor(prototype, "showModal");
-  Object.defineProperty(prototype, "showModal", { configurable: true, value(this: HTMLDialogElement) { this.open = true; } });
   try {
-    render(<TelegramPage live={{
-      chats: [source], folders: [], list: "main", selectList: () => {}, refresh: () => {}, loading: false, liveRevision: 0, error: "",
-      loadHistory: async () => ({ before: null, messages: [] }), searchPublicDiscovery, findChats, launchProfileMiniApp, sendText: vi.fn(),
-    }} />);
-    selectChatSearchScope("Mini Apps");
-    expect(searchPublicDiscovery).not.toHaveBeenCalled();
-    fireEvent.change(screen.getByRole("searchbox", { name: "Search Telegram Mini Apps" }), { target: { value: "Fixture" } });
-    fireEvent.click(await screen.findByRole("button", { name: "Open Mini App Fixture bot" }));
-    expect(launchProfileMiniApp).not.toHaveBeenCalled();
-    const dialog = await screen.findByRole("dialog", { name: "Telegram Mini App" });
-    fireEvent.click(within(dialog).getByRole("button", { name: "Open Mini App" }));
-    await waitFor(() => expect(launchProfileMiniApp).toHaveBeenCalledExactlyOnceWith("54"));
-    fireEvent.click(within(dialog).getByRole("button", { name: "Close Mini App" }));
-    selectChatSearchScope("Public channels");
-    const rows = await screen.findByRole("list", { name: "Telegram public channels" });
-    fireEvent.click(await within(rows).findByRole("button", { name: "Fixture public channel" }));
-    expect(await screen.findByRole("heading", { name: "Fixture public channel" })).toBeTruthy();
-    selectChatSearchScope("Public groups");
-    const groups = within(screen.getByRole("list", { name: "Telegram public groups" }));
-    const catalog = groups.getByRole("link", { name: "Open TGStat catalog" });
-    expect(catalog.getAttribute("href")).toBe("https://tgstat.com/ratings/chats");
-    expect(catalog.getAttribute("rel")).toContain("noreferrer");
-    fireEvent.click(await groups.findByRole("button", { name: group.name }));
-    expect(await screen.findByRole("heading", { name: group.name })).toBeTruthy();
-    expect(searchPublicDiscovery.mock.calls).toEqual([["Fixture", "apps"], ["Fixture", "channels"], ["Fixture", "groups"]]);
-    expect(findChats).not.toHaveBeenCalled();
-  } finally {
-    if (showModal) Object.defineProperty(prototype, "showModal", showModal);
-    else Reflect.deleteProperty(prototype, "showModal");
-  }
-  restoreTimers();
+    const source = { id: "42", name: "Fixture source", initials: "FS", color: "#246dbd", subtitle: "Direct message", messages: [] };
+    const app = { ...source, id: "54", name: "Fixture bot" };
+    const channel = { ...source, id: "-53", name: "Fixture public channel", subtitle: "Channel" };
+    const group = { ...source, id: "-52", name: "Fixture public group", subtitle: "Group" };
+    const searchPublicDiscovery = vi.fn(async (_query: string, mode: import("../src/core/contract.ts").PublicDiscoveryMode) =>
+      [mode === "apps" ? app : mode === "channels" ? channel : group]);
+    const findChats = vi.fn(async () => []);
+    const launchProfileMiniApp = vi.fn(async () => ({ url: "https://fixture.example.com" }));
+    const prototype = HTMLDialogElement.prototype;
+    const showModal = Object.getOwnPropertyDescriptor(prototype, "showModal");
+    Object.defineProperty(prototype, "showModal", { configurable: true, value(this: HTMLDialogElement) { this.open = true; } });
+    try {
+      render(<TelegramPage live={{
+        chats: [source], folders: [], list: "main", selectList: () => {}, refresh: () => {}, loading: false, liveRevision: 0, error: "",
+        loadHistory: async () => ({ before: null, messages: [] }), searchPublicDiscovery, findChats, launchProfileMiniApp, sendText: vi.fn(),
+      }} />);
+      selectChatSearchScope("Mini Apps");
+      expect(searchPublicDiscovery).not.toHaveBeenCalled();
+      fireEvent.change(screen.getByRole("searchbox", { name: "Search Telegram Mini Apps" }), { target: { value: "Fixture" } });
+      fireEvent.click(await screen.findByRole("button", { name: "Open Mini App Fixture bot" }));
+      expect(launchProfileMiniApp).not.toHaveBeenCalled();
+      const dialog = await screen.findByRole("dialog", { name: "Telegram Mini App" });
+      fireEvent.click(within(dialog).getByRole("button", { name: "Open Mini App" }));
+      await waitFor(() => expect(launchProfileMiniApp).toHaveBeenCalledExactlyOnceWith("54"));
+      fireEvent.click(within(dialog).getByRole("button", { name: "Close Mini App" }));
+      selectChatSearchScope("Public channels");
+      const rows = await screen.findByRole("list", { name: "Telegram public channels" });
+      fireEvent.click(await within(rows).findByRole("button", { name: "Fixture public channel" }));
+      expect(await screen.findByRole("heading", { name: "Fixture public channel" })).toBeTruthy();
+      selectChatSearchScope("Public groups");
+      const groups = within(screen.getByRole("list", { name: "Telegram public groups" }));
+      const catalog = groups.getByRole("link", { name: "Open TGStat catalog" });
+      expect(catalog.getAttribute("href")).toBe("https://tgstat.com/ratings/chats");
+      expect(catalog.getAttribute("rel")).toContain("noreferrer");
+      fireEvent.click(await groups.findByRole("button", { name: group.name }));
+      expect(await screen.findByRole("heading", { name: group.name })).toBeTruthy();
+      expect(searchPublicDiscovery.mock.calls).toEqual([["Fixture", "apps"], ["Fixture", "channels"], ["Fixture", "groups"]]);
+      expect(findChats).not.toHaveBeenCalled();
+    } finally {
+      if (showModal) Object.defineProperty(prototype, "showModal", showModal);
+      else Reflect.deleteProperty(prototype, "showModal");
+    }
+  } finally { restoreTimers(); }
 });
 
 test("browses recent and popular Mini Apps and recommended channels without a search query", async () => {
