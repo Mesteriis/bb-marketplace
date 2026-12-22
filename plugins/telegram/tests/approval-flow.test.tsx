@@ -11,6 +11,9 @@ import { createReplyTokens } from "../src/adapters/bb/reply-tokens.ts";
 import type { connectTdJson, TdObject } from "../src/adapters/bb/tdjson.ts";
 import { createTelegram } from "../src/adapters/bb/telegram.ts";
 
+// Transforming the whole app takes seconds on a busy machine: load it before any test's clock starts.
+await import("../app.tsx");
+
 test("finds a group, reads all authors without approval and requires approval to reply", async () => {
   const { bb, harness: host } = createFakePluginHost({ pluginId: "makosh-telegram" });
   const start = Date.parse("2026-10-01") / 1000;

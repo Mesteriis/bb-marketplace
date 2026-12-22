@@ -17,6 +17,9 @@ import * as credentials from "../src/adapters/bb/credentials.ts";
 import { privateHistoryMigration, privateMediaMigration } from "../src/adapters/bb/private-history.ts";
 import { channelPostReceiptMigrations } from "../src/adapters/bb/channel-post-receipts.ts";
 
+// Transforming the whole app takes seconds on a busy machine: load it before any test's clock starts.
+await import("../app.tsx");
+
 // The real panel and server; only TDLib is replaced.
 test.runIf(process.platform === "darwin")("counts chat switches made in the panel and reports them through the CLI", async () => {
   const app = await loadPluginApp(() => import("../app.tsx"));

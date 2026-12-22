@@ -17,6 +17,9 @@ import * as credentials from "../src/adapters/bb/credentials.ts";
 import { privateHistoryMigration, privateMediaMigration } from "../src/adapters/bb/private-history.ts";
 import { channelPostReceiptMigrations } from "../src/adapters/bb/channel-post-receipts.ts";
 
+// Transforming the whole app takes seconds on a busy machine: load it before any test's clock starts.
+await import("../app.tsx");
+
 test.runIf(process.platform === "darwin")("refreshes the changed row without fetching unrelated history and opens read chats in one RPC", async () => {
   const app = await loadPluginApp(() => import("../app.tsx"));
   const panel = app.navPanels.find(({ id }) => id === "telegram")!;

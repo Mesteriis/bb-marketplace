@@ -57,6 +57,9 @@ import { ChatEvents, type ChatEventLoader } from "../src/ui/chat-events.tsx";
 import { ChatReport, type ChatReportActions } from "../src/ui/chat-report.tsx";
 import { ChatLeave } from "../src/ui/chat-leave.tsx";
 
+// Transforming the whole app takes seconds on a busy machine: load it before any test's clock starts.
+await import("../app.tsx");
+
 function revealComposerActions() {
   const trigger = screen.queryByRole("button", { name: "Attachments and actions" });
   if (trigger?.getAttribute("aria-expanded") === "false") fireEvent.click(trigger);

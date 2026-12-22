@@ -5,6 +5,9 @@ import { expect, test, vi } from "vitest";
 import type { HistoryPage, MessagesDeleted } from "../src/core/contract.ts";
 import { TelegramPage } from "../src/ui/telegram-page.tsx";
 
+// Transforming the whole app takes seconds on a busy machine: load it before any test's clock starts.
+await import("../app.tsx");
+
 function delayed<T>() {
   let resolve!: (value: T) => void;
   let reject!: (error: Error) => void;
