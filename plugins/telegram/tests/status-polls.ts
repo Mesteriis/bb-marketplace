@@ -19,3 +19,22 @@ export function holdStatusPolls(milliseconds: number) {
     restore: () => spy.mockRestore(),
   };
 }
+
+/**
+ * Fires the plugin's own real timers of exactly these periods at once: debounces and retry
+ * pauses that a test would otherwise sit through. `restore` fails when a period never came
+ * up, so a changed period in the code does not pass unnoticed.
+ */
+export function skipTimers(...periods: number[]) {
+  const real = globalThis.setTimeout;
+  const seen = new Set<number>();
+  const spy = vi.spyOn(globalThis, "setTimeout").mockImplementation(((run: () => void, delay?: number) => {
+    if (delay === undefined || !periods.includes(delay)) return real(run, delay);
+    seen.add(delay);
+    return real(run, 0);
+  }) as typeof setTimeout);
+  return () => {
+    spy.mockRestore();
+    expect([...seen].sort()).toEqual([...periods].sort());
+  };
+}

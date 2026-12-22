@@ -8,6 +8,7 @@ import { cleanup, fireEvent, waitFor } from "@testing-library/react";
 import Database from "better-sqlite3";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import activate from "../server.ts";
+import { skipTimers } from "./status-polls.ts";
 import * as credentials from "../src/adapters/bb/credentials.ts";
 import * as tdjson from "../src/adapters/bb/tdjson.ts";
 import * as telegram from "../src/adapters/bb/telegram.ts";
@@ -133,10 +134,17 @@ async function start({ saved = true, authorization = "authorizationStateReady", 
 }
 
 const shown = () => FakeNotification.shown.map(({ title, options }) => ({ title, body: options.body, silent: options.silent }));
-const settle = () => new Promise((resolve) => setTimeout(resolve, 300));
+// The plugin's own delays fire at once (skipDelays), so anything still coming is queued ahead of this.
+const settle = () => new Promise((resolve) => setTimeout(resolve, 50));
+// The claim delay (400 ms) and the autostart retry pause (2 s), checked to have come up.
+function skipDelays(...periods: number[]) {
+  const restore = skipTimers(...periods);
+  cleanups.unshift(async () => restore());
+}
 
 describe.runIf(process.platform === "darwin")("notifications without an open Telegram page", () => {
   test("connects a saved session by itself and announces each notification once, from the overlay", async () => {
+    skipDelays(400);
     const host = await start();
     await host.ready();
     const page = host.overlay();
@@ -166,6 +174,7 @@ describe.runIf(process.platform === "darwin")("notifications without an open Tel
   }, 45_000);
 
   test("lets exactly one of two BB documents announce, and the other take over when it closes", async () => {
+    skipDelays(400);
     const host = await start();
     await host.ready();
     const pages = [host.overlay(), host.overlay()];
@@ -182,6 +191,7 @@ describe.runIf(process.platform === "darwin")("notifications without an open Tel
   }, 45_000);
 
   test("hands the notification to the other document when the claimer cannot show it", async () => {
+    skipDelays(400);
     const host = await start();
     await host.ready();
     host.overlay();
@@ -195,6 +205,7 @@ describe.runIf(process.platform === "darwin")("notifications without an open Tel
   }, 45_000);
 
   test("lets the desktop app claim first and other documents only after it", async () => {
+    skipDelays(400);
     const host = await start();
     await host.ready();
     host.overlay(); // An ordinary browser, mounted first.
@@ -207,6 +218,7 @@ describe.runIf(process.platform === "darwin")("notifications without an open Tel
   }, 45_000);
 
   test("says nothing about the conversation that is open, visible and focused", async () => {
+    skipDelays(400);
     const host = await start();
     await host.ready();
     vi.spyOn(document, "hasFocus").mockReturnValue(true);
@@ -229,6 +241,7 @@ describe.runIf(process.platform === "darwin")("notifications without an open Tel
   }, 45_000);
 
   test("stays quiet about the focused forum topic and announces its neighbour", async () => {
+    skipDelays(400);
     const host = await start();
     await host.ready();
     host.overlay();
@@ -244,6 +257,7 @@ describe.runIf(process.platform === "darwin")("notifications without an open Tel
   }, 45_000);
 
   test("keeps the in-window card only as the fallback without permission", async () => {
+    skipDelays(400);
     const host = await start();
     await host.ready();
     FakeNotification.permission = "default";
@@ -265,6 +279,7 @@ describe.runIf(process.platform === "darwin")("notifications without an open Tel
   }, 45_000);
 
   test("tries again when TDLib refuses the database of a just restarted server", async () => {
+    skipDelays(400, 2_000);
     // One start asks twice (new and old parameter form).
     const host = await start({ refusedParameters: 2 });
     await host.ready();

@@ -17,7 +17,7 @@ import { OpenChatStatus, type SubscribeToGroupOnline } from "../src/ui/open-chat
 import { PeerPresence, type SubscribeToPresence } from "../src/ui/peer-presence.tsx";
 import { ChatActivityIndicator, type SubscribeToActivity } from "../src/ui/chat-activity.tsx";
 import { deviceSignInsChangedChannel, messageNotificationChannel, type InstantViewArticle, type MessagesDeleted } from "../src/core/contract.ts";
-import { holdStatusPolls } from "./status-polls.ts";
+import { holdStatusPolls, skipTimers } from "./status-polls.ts";
 import { TelegramPage } from "../src/ui/telegram-page.tsx";
 import { captureHistoryScroll, observeHistoryResize, restoreHistoryScroll } from "../src/ui/history-scroll.ts";
 import { useVisibleHistoryRead } from "../src/ui/visible-history-read.ts";
@@ -1622,6 +1622,7 @@ test("offers the main Mini App directly in a bot chat without a menu app", async
 });
 
 test("refreshes a sticker pack requested by the Mini App only after opening the reviewed link", async () => {
+  const restoreTimers = skipTimers(300); // the search debounce
   const prototype = HTMLDialogElement.prototype;
   const showModal = Object.getOwnPropertyDescriptor(prototype, "showModal");
   const closeDialog = Object.getOwnPropertyDescriptor(prototype, "close");
@@ -1676,6 +1677,7 @@ test("refreshes a sticker pack requested by the Mini App only after opening the 
     if (closeDialog) Object.defineProperty(prototype, "close", closeDialog);
     else Reflect.deleteProperty(prototype, "close");
   }
+  restoreTimers();
 });
 
 test("opens an attachment Mini App in the active conversation after a destination review", async () => {
@@ -10670,6 +10672,7 @@ test("keeps date and chat filters when loading another page of global media", as
 });
 
 test("repeats a recent public tag and removes a cashtag without submitting any search", async () => {
+  const restoreTimers = skipTimers(250); // the search debounce
   const load = vi.fn(async (prefix: string) => prefix ? ["#fixture"] : ["#fixture", "$FIXTURE"]);
   const remove = vi.fn(async (_tag: string) => true);
   const globalSearch = vi.fn(async (_input: Parameters<import("../src/ui/global-search.tsx").GlobalSearchLoader>[0]) => ({ hits: [], next: null }));
@@ -10695,6 +10698,7 @@ test("repeats a recent public tag and removes a cashtag without submitting any s
   fireEvent.click(submit);
   await waitFor(() => expect(globalSearch).toHaveBeenLastCalledWith({ query: "manually typed", mode: "public" }));
   expect(load.mock.calls).toEqual([[""], ["#fix"]]);
+  restoreTimers();
 });
 
 test("confirms clearing only the selected tag history and can retry a refusal", async () => {
@@ -10862,6 +10866,7 @@ function selectChatSearchScope(name: string) {
 }
 
 test("discovers Mini Apps, public channels and public groups through separate search scopes", async () => {
+  const restoreTimers = skipTimers(300); // the search debounce
   const source = { id: "42", name: "Fixture source", initials: "FS", color: "#246dbd", subtitle: "Direct message", messages: [] };
   const app = { ...source, id: "54", name: "Fixture bot" };
   const channel = { ...source, id: "-53", name: "Fixture public channel", subtitle: "Channel" };
@@ -10904,6 +10909,7 @@ test("discovers Mini Apps, public channels and public groups through separate se
     if (showModal) Object.defineProperty(prototype, "showModal", showModal);
     else Reflect.deleteProperty(prototype, "showModal");
   }
+  restoreTimers();
 });
 
 test("browses recent and popular Mini Apps and recommended channels without a search query", async () => {
