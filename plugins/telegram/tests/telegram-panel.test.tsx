@@ -2,29 +2,13 @@
 import { act, fireEvent, waitFor, within } from "@testing-library/react";
 import { loadPluginApp, renderSlot } from "@get-bb/plugin-sdk/testing/app";
 import { expect, test, vi } from "vitest";
+import { holdStatusPolls } from "./status-polls.ts";
 import type { connectTdJson, TdObject } from "../src/adapters/bb/tdjson.ts";
 import { createTelegram } from "../src/adapters/bb/telegram.ts";
 import { downloadActivityChannel, downloadProgressChannel, type DownloadQueueSnapshot } from "../src/core/contract.ts";
 
 // Transforming the whole app takes seconds on a busy machine: load it before any test's clock starts.
 await import("../app.tsx");
-
-// The panel asks for the connection status every 1.5 s of real time (app.tsx). Tests of the
-// next poll advance that timer instead of spending their own time limit waiting for it.
-// Only that timer is held: Testing Library itself waits on real ones.
-function holdStatusPolls() {
-  const real = globalThis.setTimeout;
-  const held: (() => void)[] = [];
-  const spy = vi.spyOn(globalThis, "setTimeout").mockImplementation(((run: () => void, milliseconds?: number) =>
-    milliseconds === 1_500 ? (held.push(run), 0) : real(run, milliseconds)) as typeof setTimeout);
-  return {
-    async next() {
-      await waitFor(() => expect(held.length).toBeGreaterThan(0));
-      await act(async () => { held.splice(0).forEach((run) => run()); });
-    },
-    restore: () => spy.mockRestore(),
-  };
-}
 
 test.each([
   { mainPosition: 1, navigate: false, selected: "Fixture.default" },
@@ -209,7 +193,7 @@ test("keeps a new QR visible after a stale status poll and signs in through BB",
   const password = vi.fn()
     .mockRejectedValueOnce(new Error("Wrong fixture password"))
     .mockResolvedValueOnce({ state: "ready" });
-  const polls = holdStatusPolls();
+  const polls = holdStatusPolls(1_500);
   const page = renderSlot(panel, { subPath: "" }, { rpc: {
     status,
     connect: () => ({ state: "qr", link: "tg://login?token=fixture" }),
@@ -251,7 +235,7 @@ test("opens the QR on first entry and leaves the connection stopped after cancel
   const connect = vi.fn(() => ({ state: "qr", link: "tg://login?token=fixture" }));
   const disconnect = vi.fn(() => ({ state: "idle" }));
   const status = vi.fn(() => ({ state: "idle" }));
-  const polls = holdStatusPolls();
+  const polls = holdStatusPolls(1_500);
   const page = renderSlot(panel, { subPath: "" }, { rpc: { status, connect, disconnect } });
   try {
     expect(await page.findByRole("img", { name: "Telegram sign-in QR code" })).toBeTruthy();

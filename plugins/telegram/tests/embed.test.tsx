@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { render, act, cleanup, fireEvent, within, waitFor } from "@testing-library/react";
 import { afterEach, beforeAll, expect, it, vi } from "vitest";
+import { holdStatusPolls } from "./status-polls.ts";
 import { TelegramPortals } from "../src/adapters/bb/embed-portals.tsx";
 
 import { loadPluginApp, renderSlot } from "@get-bb/plugin-sdk/testing/app";
@@ -158,16 +159,18 @@ function fixtureSession(method: string, payload: Record<string,unknown>) {
 }
 it("keeps the same composer, selection and draft across one failed status poll and recovery", async () => {
   const status = vi.fn().mockReturnValue({state:"ready",connectionId});
+  const polls = holdStatusPolls(2_500);
   const {node,states,view} = openTile(fixtureSession,status);
   try {
     const field = await within(node).findByRole<HTMLTextAreaElement>("textbox",{name:"Write a message"});
     fireEvent.change(field,{target:{value:"unsaved fixture"}}); field.setSelectionRange(1,4);
     status.mockRejectedValueOnce(new Error("poll interrupted"));
-    await waitFor(()=>expect(status.mock.calls.length).toBeGreaterThanOrEqual(3),{timeout:12000});
+    await polls.next(); await polls.next();
+    await waitFor(()=>expect(status.mock.calls.length).toBeGreaterThanOrEqual(3));
     expect(within(node).getByRole("textbox",{name:"Write a message"})).toBe(field);
     expect([field.value,field.selectionStart,field.selectionEnd]).toEqual(["unsaved fixture",1,4]);
     expect(states).not.toContain("lost");
-  } finally { view.lifecycle.unmount(); }
+  } finally { view.lifecycle.unmount(); polls.restore(); }
 },15000);
 it("refreshes edited rows and applies only deletions for the bound chat and connection", async () => {
   const {node,view} = openTile(fixtureSession);
@@ -187,12 +190,14 @@ it("refreshes edited rows and applies only deletions for the bound chat and conn
 
 it("retains the bound draft when a new generation recovers after bounded status failures", async () => {
   const status = vi.fn().mockReturnValue({state:"ready",connectionId});
+  const polls = holdStatusPolls(2_500);
   const {node,states,view} = openTile(fixtureSession,status);
   try {
     const field = await within(node).findByRole("textbox",{name:"Write a message"});
     fireEvent.change(field,{target:{value:"recoverable draft"}});
     status.mockRejectedValueOnce(new Error()).mockRejectedValueOnce(new Error()).mockRejectedValueOnce(new Error());
-    await waitFor(()=>expect(states).toContain("lost"),{timeout:11000});
+    await polls.next(); await polls.next(); await polls.next();
+    await waitFor(()=>expect(states).toContain("lost"));
     expect(status).toHaveBeenCalledTimes(4);
     status.mockReturnValue({state:"ready",connectionId:"12345678-1234-4123-8123-123456789bbb"});
     await act(async () => { node.dataset.generation = "2"; });
@@ -200,7 +205,7 @@ it("retains the bound draft when a new generation recovers after bounded status 
     announce(node,{...base,kind:"announce",generation:2,resourceRef:uuid});
     const restored = await within(node).findByRole<HTMLTextAreaElement>("textbox",{name:"Write a message"});
     expect(restored.value).toBe("recoverable draft");
-  } finally { view.lifecycle.unmount(); }
+  } finally { view.lifecycle.unmount(); polls.restore(); }
 },15000);
 
 it("names each conversation region after the chat in its own tile", async () => {

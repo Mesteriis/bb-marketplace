@@ -17,6 +17,7 @@ import { OpenChatStatus, type SubscribeToGroupOnline } from "../src/ui/open-chat
 import { PeerPresence, type SubscribeToPresence } from "../src/ui/peer-presence.tsx";
 import { ChatActivityIndicator, type SubscribeToActivity } from "../src/ui/chat-activity.tsx";
 import { deviceSignInsChangedChannel, messageNotificationChannel, type InstantViewArticle, type MessagesDeleted } from "../src/core/contract.ts";
+import { holdStatusPolls } from "./status-polls.ts";
 import { TelegramPage } from "../src/ui/telegram-page.tsx";
 import { captureHistoryScroll, observeHistoryResize, restoreHistoryScroll } from "../src/ui/history-scroll.ts";
 import { useVisibleHistoryRead } from "../src/ui/visible-history-read.ts";
@@ -21681,6 +21682,7 @@ test("restores an account’s formatted draft without showing it in another acco
     if (method === "peerPresence") return { state: "unavailable" };
     return null;
   });
+  const polls = holdStatusPolls(1_500);
   const { getByRole, findByRole, queryByRole, getByText, queryByText, getByLabelText } = renderSlot(slot, { subPath: "" }, { rpc: {
     status: () => ({ state: "ready", connectionId, accountLabel, draftScope }),
     sessionRpc: (input) => sessionRpc(input as { method: string }),
@@ -21697,7 +21699,8 @@ test("restores an account’s formatted draft without showing it in another acco
   draftScope = "00000000-0000-4000-8000-000000000005";
   name = "Second connection";
   accountLabel = "Work fixture";
-  const second = await findByRole("button", { name: /Second connection/ }, { timeout: 3500 });
+  await polls.next();
+  const second = await findByRole("button", { name: /Second connection/ });
   expect(sessionRpc).toHaveBeenCalledWith({ connectionId, method: "chatPage", payload: { list: "main", offset: 0 } });
   expect(queryByRole("heading", { name: "First connection" })).toBeNull();
   fireEvent.click(second);
@@ -21710,9 +21713,11 @@ test("restores an account’s formatted draft without showing it in another acco
   draftScope = personal;
   name = "First connection";
   accountLabel = "Personal fixture";
-  fireEvent.click(await findByRole("button", { name: /First connection/ }, { timeout: 3500 }));
+  await polls.next();
+  fireEvent.click(await findByRole("button", { name: /First connection/ }));
   expect((getByRole("textbox", { name: "Write a message" }) as HTMLTextAreaElement).value).toBe("First connection draft");
   expect(getByLabelText("Formatted message preview").querySelector(".mtg-text-bold")?.textContent).toBe("First");
+  polls.restore();
 }, 10_000);
 
 test("clears recently sent stickers only after confirmation and reloads favorites", async () => {
