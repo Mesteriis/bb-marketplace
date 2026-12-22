@@ -173,6 +173,11 @@ export class McpOAuthProvider implements OAuthClientProvider {
   async clientInformation(ctx?: { issuer: string }): Promise<StoredOAuthClientInformation | undefined> {
     const value = (await this.read()).clientInformation;
     if (ctx?.issuer && value?.issuer && value.issuer !== ctx.issuer) return undefined;
+    // A dynamic registration is bound to the callback it was made with. When the
+    // callback changes (host, port, bridge id), the server rejects the old client,
+    // so report none and let the SDK register again.
+    const registered = (value as { redirect_uris?: unknown } | undefined)?.redirect_uris;
+    if (Array.isArray(registered) && !registered.includes(this.redirectUrlValue.toString())) return undefined;
     return value;
   }
 

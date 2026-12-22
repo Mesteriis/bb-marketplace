@@ -48,4 +48,20 @@ describe("McpOAuthProvider", () => {
     expect(await provider.status()).toBe("unauthenticated");
     expect(secrets.records.get("plugin:server")?.codeVerifier).toBeUndefined();
   });
+
+  it("drops a registered client whose redirect URIs no longer include the current callback", async () => {
+    const secrets = new MemorySecrets();
+    const server = new URL("https://mcp.example.test/mcp");
+    const registered = { client_id: "dyn_1", redirect_uris: ["http://127.0.0.1:4000/callback?pluginId=plugin&serverId=server"] };
+    secrets.records.set("plugin:server", { clientInformation: registered });
+
+    const same = new McpOAuthProvider("plugin:server", server, new URL(registered.redirect_uris[0]!), secrets);
+    expect(await same.clientInformation()).toEqual(registered);
+
+    const moved = new McpOAuthProvider("plugin:server", server, new URL("http://localhost:4000/callback?pluginId=plugin&serverId=server"), secrets);
+    expect(await moved.clientInformation()).toBeUndefined();
+
+    secrets.records.set("plugin:server", { clientInformation: { client_id: "static-client" } });
+    expect(await moved.clientInformation()).toEqual({ client_id: "static-client" });
+  });
 });
