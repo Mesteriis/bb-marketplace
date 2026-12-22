@@ -6,6 +6,26 @@ import type { connectTdJson, TdObject } from "../src/adapters/bb/tdjson.ts";
 import { createTelegram } from "../src/adapters/bb/telegram.ts";
 import { downloadActivityChannel, downloadProgressChannel, type DownloadQueueSnapshot } from "../src/core/contract.ts";
 
+// Transforming the whole app takes seconds on a busy machine: load it before any test's clock starts.
+await import("../app.tsx");
+
+// The panel asks for the connection status every 1.5 s of real time (app.tsx). Tests of the
+// next poll advance that timer instead of spending their own time limit waiting for it.
+// Only that timer is held: Testing Library itself waits on real ones.
+function holdStatusPolls() {
+  const real = globalThis.setTimeout;
+  const held: (() => void)[] = [];
+  const spy = vi.spyOn(globalThis, "setTimeout").mockImplementation(((run: () => void, milliseconds?: number) =>
+    milliseconds === 1_500 ? (held.push(run), 0) : real(run, milliseconds)) as typeof setTimeout);
+  return {
+    async next() {
+      await waitFor(() => expect(held.length).toBeGreaterThan(0));
+      await act(async () => { held.splice(0).forEach((run) => run()); });
+    },
+    restore: () => spy.mockRestore(),
+  };
+}
+
 test.each([
   { mainPosition: 1, navigate: false, selected: "Fixture.default" },
   { mainPosition: 1, navigate: true, selected: "Archive" },
@@ -23,8 +43,10 @@ test.each([
     chatPage: () => ({ chats: [], nextOffset: null }),
   } });
   try {
-    const archive = await view.findByRole("button", { name: "Archive" });
+    // The page remounts when the connection arrives, so take the button only after it has:
+    // one found earlier is detached, and clicking it does nothing.
     await waitFor(() => expect(folderLayout).toHaveBeenCalledOnce());
+    const archive = await view.findByRole("button", { name: "Archive" });
     if (navigate) fireEvent.click(archive);
     await act(async () => finishLayout(layout));
     await view.findByRole("button", { name: "Fixture.default" });
@@ -187,6 +209,7 @@ test("keeps a new QR visible after a stale status poll and signs in through BB",
   const password = vi.fn()
     .mockRejectedValueOnce(new Error("Wrong fixture password"))
     .mockResolvedValueOnce({ state: "ready" });
+  const polls = holdStatusPolls();
   const page = renderSlot(panel, { subPath: "" }, { rpc: {
     status,
     connect: () => ({ state: "qr", link: "tg://login?token=fixture" }),
@@ -203,12 +226,14 @@ test("keeps a new QR visible after a stale status poll and signs in through BB",
     expect(page.queryByRole("button", { name: "Connect Telegram" })).toBeNull();
     await act(async () => resolveInitialStatus({ state: "error", message: "Fixture retry required" }));
     expect(page.queryByRole("button", { name: "Open demo" })).toBeNull();
-    await waitFor(() => expect(status).toHaveBeenCalledTimes(2), { timeout: 2500 });
+    await polls.next();
+    expect(status).toHaveBeenCalledTimes(2);
     fireEvent.click(page.getByRole("button", { name: "Connect Telegram" }));
     await page.findByRole("img", { name: "Telegram sign-in QR code" });
     await act(async () => releaseStatus({ state: "idle" }));
     expect(page.getByRole("img", { name: "Telegram sign-in QR code" })).toBeTruthy();
-    const field = await page.findByLabelText("Telegram two-step verification password", {}, { timeout: 2500 }) as HTMLInputElement;
+    await polls.next();
+    const field = await page.findByLabelText("Telegram two-step verification password") as HTMLInputElement;
     fireEvent.change(field, { target: { value: "wrong fixture" } });
     fireEvent.click(page.getByRole("button", { name: "Unlock" }));
     await page.findByText("Telegram did not accept the password. Try again.");
@@ -217,7 +242,7 @@ test("keeps a new QR visible after a stale status poll and signs in through BB",
     fireEvent.click(page.getByRole("button", { name: "Unlock" }));
     await page.findByRole("button", { name: /Chat fixture/ });
     expect(password).toHaveBeenNthCalledWith(2, { password: "correct fixture" });
-  } finally { page.lifecycle.unmount(); }
+  } finally { page.lifecycle.unmount(); polls.restore(); }
 });
 
 test("opens the QR on first entry and leaves the connection stopped after cancel", async () => {
@@ -226,6 +251,7 @@ test("opens the QR on first entry and leaves the connection stopped after cancel
   const connect = vi.fn(() => ({ state: "qr", link: "tg://login?token=fixture" }));
   const disconnect = vi.fn(() => ({ state: "idle" }));
   const status = vi.fn(() => ({ state: "idle" }));
+  const polls = holdStatusPolls();
   const page = renderSlot(panel, { subPath: "" }, { rpc: { status, connect, disconnect } });
   try {
     expect(await page.findByRole("img", { name: "Telegram sign-in QR code" })).toBeTruthy();
@@ -233,10 +259,11 @@ test("opens the QR on first entry and leaves the connection stopped after cancel
     expect(page.queryByRole("button", { name: "Connect Telegram" })).toBeNull();
     fireEvent.click(page.getByRole("button", { name: "Cancel connection" }));
     expect(await page.findByRole("button", { name: "Connect Telegram" })).toBeTruthy();
-    await waitFor(() => expect(status).toHaveBeenCalledTimes(2), { timeout: 2500 });
+    await polls.next();
+    expect(status).toHaveBeenCalledTimes(2);
     expect(connect).toHaveBeenCalledOnce();
     expect(disconnect).toHaveBeenCalledOnce();
-  } finally { page.lifecycle.unmount(); }
+  } finally { page.lifecycle.unmount(); polls.restore(); }
 });
 
 test("submits a manual reply through the Telegram panel with both agent tools disabled", async () => {
