@@ -49,7 +49,7 @@ export function createAlertClaims(now: () => number) {
   };
 }
 
-type Entry = { notice: MessageNotification; received: number; announced: boolean; failed?: true; handle?: AlertHandle };
+type Entry = { notice: MessageNotification; received: number; announced: boolean; gaveUp?: true; handle?: AlertHandle };
 
 export function createAlertPresenter({ delivery, claim, release, open, now, fallback, delayMs = 0 }: {
   delivery: AlertDelivery;
@@ -64,6 +64,7 @@ export function createAlertPresenter({ delivery, claim, release, open, now, fall
 }) {
   let connection: string | undefined;
   const entries = new Map<string, Entry>();
+  const stale = (entry: Entry) => now() - entry.received >= freshMs;
   function drop(key: string) {
     entries.get(key)?.handle?.close();
     entries.delete(key);
@@ -75,16 +76,19 @@ export function createAlertPresenter({ delivery, claim, release, open, now, fall
       await new Promise((resolve) => setTimeout(resolve, delayMs));
       if (entries.get(notice.key) !== entry) return;
     }
+    // Too old to announce, such as a push that loaded late: not worth a claim.
+    if (stale(entry)) return;
     if (!await claim(connectionId, notice).catch(() => false)) return;
     // Removed or replaced while the claim was on its way: the server has dropped the claim too.
     if (entries.get(notice.key) !== entry) return;
-    if (now() - entry.received < freshMs) {
+    if (!stale(entry)) {
       entry.handle = delivery.show({ key: `${connectionId}:${notice.key}`, title: notice.title ?? "Telegram",
         body: notice.preview ?? fallback(), silent: notice.silent === true }, () => open(connectionId, notice));
       if (entry.handle) return;
-      // This document cannot show it (mobile Chrome, for one), so it does not try again.
-      entry.failed = true;
     }
+    // It could not show this one (mobile Chrome, or too late by now). The release comes back to
+    // this document too, which must not claim it again.
+    entry.gaveUp = true;
     release(connectionId, notice);
   }
   function close() {
@@ -95,7 +99,7 @@ export function createAlertPresenter({ delivery, claim, release, open, now, fall
     /** Another document gave the notification up. */
     async released(connectionId: string, key: string) {
       const entry = connectionId === connection ? entries.get(key) : undefined;
-      if (!entry || entry.failed || entry.handle) return;
+      if (!entry || entry.gaveUp || entry.handle) return;
       entry.announced = false;
       await announce(connectionId, entry.notice, entry);
     },

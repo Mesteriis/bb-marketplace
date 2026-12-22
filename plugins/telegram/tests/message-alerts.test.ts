@@ -181,3 +181,47 @@ test("gives a claim back when the notification went stale while it was claimed",
   await alerts.receive(connection, notice);
   expect(release).toHaveBeenCalledExactlyOnceWith(connection, notice);
 });
+
+// Every release is told to every document, the one that released included, as the server does.
+function echoing(count: number, onClaim: () => void = () => {}) {
+  let time = 0;
+  const claims = createAlertClaims(() => time);
+  let claimed = 0;
+  let shown = 0;
+  const all: ReturnType<typeof createAlertPresenter>[] = Array.from({ length: count }, (_, index) => createAlertPresenter({
+    delivery: { available: () => true, show: () => { shown++; return { close: () => {} }; } },
+    claim: async (_connection, next) => {
+      claimed++;
+      // Stops a regression from looping for ever instead of failing.
+      if (claimed > 20) throw new Error("claim loop");
+      await Promise.resolve(); // Both documents have received it before either claim lands.
+      const granted = claims.claim(next.key, next.chatId, next.topicId, String(index));
+      onClaim();
+      return granted;
+    },
+    release: (connectionId, next) => {
+      if (claims.giveUp(next.key, String(index))) for (const one of all) void one.released(connectionId, next.key);
+    },
+    open: () => {}, now: () => time, fallback: () => "",
+  }));
+  return { all, at(value: number) { time = value; }, counts: () => ({ claimed, shown }),
+    settle: () => new Promise((resolve) => setTimeout(resolve, 20)) };
+}
+const push = { key: "1:7", chatId: "-42", messageId: "25", pendingMessage: true as const };
+
+test.each([1, 2])("never claims a push that loaded too late to announce (%s documents)", async (count) => {
+  const host = echoing(count);
+  for (const one of host.all) await one.receive(connection, push);
+  host.at(20_000);
+  for (const one of host.all) await one.receive(connection, { refreshed: notice });
+  await host.settle();
+  expect(host.counts()).toEqual({ claimed: 0, shown: 0 });
+});
+
+test.each([[1, 1], [2, 2]])("gives back a claim that went stale and does not take it again (%s documents)", async (count, claimed) => {
+  // The Mac sleeps between the claim and its answer.
+  const host = echoing(count, () => host.at(20_000));
+  await Promise.all(host.all.map((one) => one.receive(connection, notice)));
+  await host.settle();
+  expect(host.counts()).toEqual({ claimed, shown: 0 });
+});
