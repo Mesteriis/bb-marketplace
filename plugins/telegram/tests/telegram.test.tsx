@@ -18073,6 +18073,7 @@ test("translates into the configured language and keeps language overrides local
   fireEvent.click(screen.getByRole("button", { name: "Перевести" }));
   expect(await screen.findByText("Traduction de test")).toBeTruthy();
   expect(translate).toHaveBeenCalledExactlyOnceWith("-42", "9", "fr");
+  fireEvent.focus(screen.getByRole("combobox", { name: "Язык перевода" }));
   fireEvent.change(screen.getByRole("combobox", { name: "Язык перевода" }), { target: { value: "es" } });
   expect(await screen.findByText("Texto de prueba")).toBeTruthy();
   expect(screen.getByText("Fixture text")).toBeTruthy();

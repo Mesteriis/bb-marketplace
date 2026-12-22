@@ -121,6 +121,8 @@ function ManualTranslation({ chatId, messageId }: { chatId: string; messageId: s
   const { locale, t: tr } = useTelegramLocale();
   const translate = useContext(TranslateMessageService);
   const [open, setOpen] = useState(false);
+  // 109 options under every message are most of its elements, so they mount when the select is reached.
+  const [listed, setListed] = useState(false);
   const [override, setOverride] = useState<TranslationLanguage>();
   const [completed, setCompleted] = useState<{ language: TranslationLanguage; result: MessageTranslation | null }>();
   const defaultLanguage = useContext(TranslationDefault);
@@ -150,13 +152,13 @@ function ManualTranslation({ chatId, messageId }: { chatId: string; messageId: s
       </button>
       <label className="mtg-translation-language" title={tr("Translation language")}>
         <span aria-hidden="true">{language.toUpperCase()}</span><ChevronDown size={12} aria-hidden="true" />
-        <select aria-label={tr("Translation language")} value={override ?? ""} onChange={(event) => {
+        <select aria-label={tr("Translation language")} value={override ?? ""} onFocus={() => setListed(true)} onPointerDown={() => setListed(true)} onChange={(event) => {
           setOverride(translationLanguage.safeParse(event.currentTarget.value).data);
           setCompleted(undefined);
           setOpen(true);
         }}>
           <option value="">{tr("Default translation language ({0})", [locale.toUpperCase()])}</option>
-          {translationLanguages.map(({ value, label }) => <option key={value} value={value}>{label}</option>)}
+          {listed && translationLanguages.map(({ value, label }) => <option key={value} value={value}>{label}</option>)}
         </select>
       </label>
     </div>
