@@ -45,7 +45,7 @@ function presenter(options: { available?: boolean; claim?: (key: string) => bool
   };
   const claim = vi.fn(async (_connectionId: string, next: { key: string }) => options.claim?.(next.key) ?? true);
   const open = vi.fn();
-  const alerts = createAlertPresenter({ delivery, claim, open, now: () => time, fallback: () => "Новое сообщение" });
+  const alerts = createAlertPresenter({ delivery, claim, release: () => {}, open, now: () => time, fallback: () => "Новое сообщение" });
   return { alerts, shown, claim, open, at(value: number) { time = value; } };
 }
 
@@ -108,4 +108,62 @@ test("waits for a pending push to load before showing it", async () => {
   // A later text refresh does not announce the same message twice.
   await alerts.receive(connection, { refreshed: { ...notice, preview: "Edited" } });
   expect(shown).toHaveLength(1);
+});
+
+test("only the document that claimed a notification can give it up", () => {
+  const claims = createAlertClaims(() => 0);
+  expect(claims.claim("1:7", "-42", undefined, "window-a")).toBe(true);
+  expect(claims.giveUp("1:7", "window-b")).toBe(false);
+  expect(claims.claim("1:7", "-42", undefined, "window-b")).toBe(false);
+  expect(claims.giveUp("1:7", "window-a")).toBe(true);
+  expect(claims.claim("1:7", "-42", undefined, "window-b")).toBe(true);
+  // A conversation on screen is nobody's claim: it cannot be handed to another document.
+  claims.view("window-a", "-42");
+  expect(claims.claim("1:8", "-42", undefined, "window-b")).toBe(false);
+  expect(claims.giveUp("1:8", "window-b")).toBe(false);
+});
+
+// Documents of one BB server: one registry, and a release is told to every one of them.
+function documents(options: { broken?: boolean }[]) {
+  const claims = createAlertClaims(() => Date.now());
+  const shown: number[] = [];
+  const all = options.map(({ broken }, index) => createAlertPresenter({
+    delivery: {
+      available: () => true,
+      show: () => {
+        if (broken) return undefined;
+        shown.push(index);
+        return { close: () => {} };
+      },
+    },
+    claim: async (_connection, next) => claims.claim(next.key, next.chatId, next.topicId, String(index)),
+    release: (connectionId, next) => {
+      if (claims.giveUp(next.key, String(index))) for (const other of all) void other.released(connectionId, next.key);
+    },
+    open: () => {}, now: () => Date.now(), fallback: () => "New message",
+  }));
+  return { shown, receive: () => { for (const one of all) void one.receive(connection, notice); } };
+}
+
+test.each([
+  ["the next document takes over when the claimer cannot show", [{ broken: true }, {}], [1]],
+  ["two documents show it once", [{}, {}], [0]],
+  ["nobody loops when no document can show", [{ broken: true }, { broken: true }], []],
+])("%s", async (_name, options, expected) => {
+  vi.useFakeTimers();
+  try {
+    const host = documents(options);
+    host.receive();
+    await vi.advanceTimersByTimeAsync(2_000);
+    expect(host.shown).toEqual(expected);
+  } finally { vi.useRealTimers(); }
+});
+
+test("gives a claim back when the notification went stale while it was claimed", async () => {
+  let time = 0;
+  const release = vi.fn();
+  const alerts = createAlertPresenter({ delivery: { available: () => true, show: () => ({ close: () => {} }) },
+    claim: async () => { time = 15_000; return true; }, release, open: () => {}, now: () => time, fallback: () => "" });
+  await alerts.receive(connection, notice);
+  expect(release).toHaveBeenCalledExactlyOnceWith(connection, notice);
 });

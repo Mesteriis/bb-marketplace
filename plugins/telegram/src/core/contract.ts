@@ -1292,6 +1292,9 @@ export const messageNotificationEvent = z.union([
 ]);
 export type MessageNotificationEvent = z.infer<typeof messageNotificationEvent>;
 export const messageNotificationDelivery = z.object({ connectionId: z.uuid(), event: messageNotificationEvent });
+// Apart from the deliveries: only the documents that show system notifications care.
+export const messageNotificationReleasedChannel = "telegram-message-notification-released";
+export const messageNotificationReleased = z.object({ connectionId: z.uuid(), key: z.string().min(1).max(48) });
 export const messagesDeletedChannel = "telegram-messages-deleted";
 export const messagesDeletedSchema = z.object({
   connectionId: z.uuid().optional(),
@@ -3675,7 +3678,8 @@ export const schemas = {
     z.object({ action: z.literal("remove"), id: chatId }),
     z.object({ action: z.literal("clear") }),
   ]), output: z.boolean() },
-  claimMessageNotification: { input: z.object({ key: z.string().min(1).max(48), chatId, topicId: forumTopicId.optional() }).strict(), output: z.boolean() },
+  claimMessageNotification: { input: z.object({ key: z.string().min(1).max(48), chatId, topicId: forumTopicId.optional(), claimant: z.uuid() }).strict(), output: z.boolean() },
+  releaseMessageNotification: { input: z.object({ key: z.string().min(1).max(48), claimant: z.uuid() }).strict(), output: z.boolean() },
   viewChat: { input: z.object({ view: z.uuid(), chatId: chatId.nullable() }).strict(), output: z.boolean() },
   recordPerf: { input: z.object({ switches: z.array(z.object({
     commit: z.number().min(0), frame: z.number().min(0) }).strict()).min(1).max(200) }).strict(), output: z.boolean() },

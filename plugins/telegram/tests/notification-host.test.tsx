@@ -17,9 +17,14 @@ import * as telegram from "../src/adapters/bb/telegram.ts";
 class FakeNotification {
   static permission: NotificationPermission = "granted";
   static shown: FakeNotification[] = [];
+  static failures = 0;
   onclick: (() => void) | null = null;
   close = vi.fn();
-  constructor(readonly title: string, readonly options: NotificationOptions) { FakeNotification.shown.push(this); }
+  constructor(readonly title: string, readonly options: NotificationOptions) {
+    // Mobile Chrome throws here even with permission granted.
+    if (FakeNotification.failures > 0) { FakeNotification.failures--; throw new TypeError("Illegal constructor"); }
+    FakeNotification.shown.push(this);
+  }
   static requestPermission = vi.fn(async () => FakeNotification.permission);
 }
 
@@ -32,6 +37,10 @@ afterEach(async () => {
   vi.unstubAllGlobals();
   FakeNotification.shown = [];
   FakeNotification.permission = "granted";
+  FakeNotification.failures = 0;
+  // The panel restores the last conversation, which would then count as open and stay quiet.
+  localStorage.clear();
+  sessionStorage.clear();
 });
 
 async function start({ saved = true, authorization = "authorizationStateReady" } = {}) {
@@ -127,17 +136,17 @@ describe.runIf(process.platform === "darwin")("notifications without an open Tel
     await settle();
     expect(shown()).toEqual([]);
     host.notify(1);
-    await waitFor(() => expect(FakeNotification.shown).toHaveLength(1), { timeout: 2000 });
+    await vi.waitFor(() => expect(FakeNotification.shown).toHaveLength(1), { timeout: 2000 });
     host.notify(2, { silent: true });
     host.notify(3, { preview: false });
-    await waitFor(() => expect(FakeNotification.shown).toHaveLength(3), { timeout: 2000 });
+    await vi.waitFor(() => expect(FakeNotification.shown).toHaveLength(3), { timeout: 2000 });
     expect(shown()).toEqual([
       { title: "Вымышленный чат", body: "Привет из вымышленного чата", silent: false },
       { title: "Вымышленный чат", body: "Привет из вымышленного чата", silent: true },
       { title: "Вымышленный чат", body: "Новое сообщение", silent: false },
     ]);
     host.remove(2);
-    await waitFor(() => expect(FakeNotification.shown[1]!.close).toHaveBeenCalled());
+    await vi.waitFor(() => expect(FakeNotification.shown[1]!.close).toHaveBeenCalled());
     expect(FakeNotification.shown[0]!.close).not.toHaveBeenCalled();
     expect(FakeNotification.requestPermission).not.toHaveBeenCalled();
 
@@ -153,15 +162,28 @@ describe.runIf(process.platform === "darwin")("notifications without an open Tel
     await host.ready();
     const pages = [host.overlay(), host.overlay()];
     host.notify(1);
-    await waitFor(() => expect(host.claims).toHaveLength(2), { timeout: 2000 });
+    await vi.waitFor(() => expect(host.claims).toHaveLength(2), { timeout: 2000 });
     await settle();
     expect(FakeNotification.shown).toHaveLength(1);
     const winner = host.claims.find(({ claimed }) => claimed === true)!.page;
     pages[winner]!.lifecycle.unmount();
     host.notify(2);
-    await waitFor(() => expect(FakeNotification.shown).toHaveLength(2), { timeout: 2000 });
+    await vi.waitFor(() => expect(FakeNotification.shown).toHaveLength(2), { timeout: 2000 });
     await settle();
     expect(FakeNotification.shown).toHaveLength(2);
+  }, 45_000);
+
+  test("hands the notification to the other document when the claimer cannot show it", async () => {
+    const host = await start();
+    await host.ready();
+    host.overlay();
+    host.overlay();
+    FakeNotification.failures = 1;
+    host.notify(1);
+    await vi.waitFor(() => expect(FakeNotification.shown).toHaveLength(1), { timeout: 2000 });
+    await settle();
+    expect(FakeNotification.shown).toHaveLength(1);
+    expect(host.claims.filter(({ claimed }) => claimed === true)).toHaveLength(2);
   }, 45_000);
 
   test("says nothing about the conversation that is open, visible and focused", async () => {
@@ -175,7 +197,7 @@ describe.runIf(process.platform === "darwin")("notifications without an open Tel
     await waitFor(() => expect(page.getByRole("heading", { name: "Вымышленный чат" })).toBeTruthy(), { timeout: 7000 });
     await settle();
     host.notify(1);
-    await waitFor(() => expect(host.claims).toHaveLength(1), { timeout: 2000 });
+    await vi.waitFor(() => expect(host.claims).toHaveLength(1), { timeout: 2000 });
     await settle();
     expect(shown()).toEqual([]);
     // Without focus the same conversation is announced again.
@@ -183,7 +205,7 @@ describe.runIf(process.platform === "darwin")("notifications without an open Tel
     fireEvent.blur(window);
     await settle();
     host.notify(2);
-    await waitFor(() => expect(FakeNotification.shown).toHaveLength(1), { timeout: 2000 });
+    await vi.waitFor(() => expect(FakeNotification.shown).toHaveLength(1), { timeout: 2000 });
   }, 45_000);
 
   test("keeps the in-window card only as the fallback without permission", async () => {
@@ -202,7 +224,7 @@ describe.runIf(process.platform === "darwin")("notifications without an open Tel
     const again = await host.panel();
     await waitFor(() => expect(again.getAllByText("Вымышленный чат").length).toBeGreaterThan(0), { timeout: 7000 });
     host.notify(2);
-    await waitFor(() => expect(FakeNotification.shown).toHaveLength(1), { timeout: 2000 });
+    await vi.waitFor(() => expect(FakeNotification.shown).toHaveLength(1), { timeout: 2000 });
     await settle();
     expect(again.container.querySelector(".mtg-toast-card")).toBeNull();
   }, 45_000);
@@ -215,7 +237,7 @@ describe.runIf(process.platform === "darwin")("notifications without an open Tel
 
   test("closes a saved session that turns out to be signed out instead of waiting for a QR scan", async () => {
     const host = await start({ authorization: "authorizationStateWaitPhoneNumber" });
-    await waitFor(() => expect(host.closed).toHaveBeenCalledOnce(), { timeout: 10_000 });
+    await vi.waitFor(() => expect(host.closed).toHaveBeenCalledOnce(), { timeout: 10_000 });
     expect((await host.harness.behavior.callRpc("status", null) as { state: string }).state).toBe("idle");
   }, 30_000);
 });

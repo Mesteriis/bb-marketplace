@@ -15,7 +15,7 @@ const remembered = 128;
 
 /** Shared by all documents: one claim per notification, none for a conversation somebody is looking at. */
 export function createAlertClaims(now: () => number) {
-  const claimed = new Map<string, number>();
+  const claimed = new Map<string, { until: number; claimant?: string }>();
   const views = new Map<string, { chatId: string; until: number }>();
   function viewed(chatId: string) {
     for (const [view, entry] of views) {
@@ -29,25 +29,32 @@ export function createAlertClaims(now: () => number) {
       if (chatId === null) views.delete(view);
       else if (views.size < 64 || views.has(view)) views.set(view, { chatId, until: now() + viewMs });
     },
-    claim(key: string, chatId: string, topicId?: number): boolean {
-      if ((claimed.get(key) ?? 0) > now()) return false;
-      claimed.delete(key);
-      claimed.set(key, now() + claimMs);
-      if (claimed.size > remembered) claimed.delete(claimed.keys().next().value!);
+    claim(key: string, chatId: string, topicId?: number, claimant?: string): boolean {
+      if ((claimed.get(key)?.until ?? 0) > now()) return false;
       // The open conversation covers its own messages, not those of a forum topic. A refusal is
-      // kept as a claim so no other document announces what was already on screen.
-      return topicId !== undefined || !viewed(chatId);
+      // kept as nobody's claim, so no other document announces what was already on screen.
+      const granted = topicId !== undefined || !viewed(chatId);
+      claimed.delete(key);
+      claimed.set(key, { until: now() + claimMs, ...(granted ? { claimant } : {}) });
+      if (claimed.size > remembered) claimed.delete(claimed.keys().next().value!);
+      return granted;
+    },
+    /** For a claimer that could not show it; another document may then claim it. */
+    giveUp(key: string, claimant: string): boolean {
+      return claimed.get(key)?.claimant === claimant && claimed.delete(key);
     },
     release(keys: readonly string[]) { for (const key of keys) claimed.delete(key); },
     clear() { claimed.clear(); },
   };
 }
 
-type Entry = { received: number; announced: boolean; handle?: AlertHandle };
+type Entry = { notice: MessageNotification; received: number; announced: boolean; failed?: true; handle?: AlertHandle };
 
-export function createAlertPresenter({ delivery, claim, open, now, fallback }: {
+export function createAlertPresenter({ delivery, claim, release, open, now, fallback }: {
   delivery: AlertDelivery;
   claim: (connectionId: string, notice: MessageNotification) => Promise<boolean>;
+  /** Gives back a claim this document took and did not use. */
+  release: (connectionId: string, notice: MessageNotification) => void;
   open: (connectionId: string, notice: MessageNotification) => void;
   now: () => number;
   fallback: () => string;
@@ -62,16 +69,29 @@ export function createAlertPresenter({ delivery, claim, open, now, fallback }: {
     if (entry.announced || notice.pendingMessage || !delivery.available()) return;
     entry.announced = true;
     if (!await claim(connectionId, notice).catch(() => false)) return;
-    // Removed, replaced or too old while the claim was on its way.
-    if (entries.get(notice.key) !== entry || now() - entry.received >= freshMs) return;
-    entry.handle = delivery.show({ key: `${connectionId}:${notice.key}`, title: notice.title ?? "Telegram",
-      body: notice.preview ?? fallback(), silent: notice.silent === true }, () => open(connectionId, notice));
+    // Removed or replaced while the claim was on its way: the server has dropped the claim too.
+    if (entries.get(notice.key) !== entry) return;
+    if (now() - entry.received < freshMs) {
+      entry.handle = delivery.show({ key: `${connectionId}:${notice.key}`, title: notice.title ?? "Telegram",
+        body: notice.preview ?? fallback(), silent: notice.silent === true }, () => open(connectionId, notice));
+      if (entry.handle) return;
+      // This document cannot show it (mobile Chrome, for one), so it does not try again.
+      entry.failed = true;
+    }
+    release(connectionId, notice);
   }
   function close() {
     for (const key of [...entries.keys()]) drop(key);
   }
   return {
     close,
+    /** Another document gave the notification up. */
+    async released(connectionId: string, key: string) {
+      const entry = connectionId === connection ? entries.get(key) : undefined;
+      if (!entry || entry.failed || entry.handle) return;
+      entry.announced = false;
+      await announce(connectionId, entry.notice, entry);
+    },
     async receive(connectionId: string, event: MessageNotificationEvent) {
       if (connectionId !== connection) {
         close();
@@ -83,11 +103,13 @@ export function createAlertPresenter({ delivery, claim, open, now, fallback }: {
       }
       if ("refreshed" in event) {
         const entry = entries.get(event.refreshed.key);
-        if (entry) await announce(connectionId, event.refreshed, entry);
+        if (!entry) return;
+        entry.notice = event.refreshed;
+        await announce(connectionId, event.refreshed, entry);
         return;
       }
       if (entries.has(event.key)) return;
-      const entry: Entry = { received: now(), announced: false };
+      const entry: Entry = { notice: event, received: now(), announced: false };
       entries.set(event.key, entry);
       if (entries.size > remembered) drop(entries.keys().next().value!);
       await announce(connectionId, event, entry);

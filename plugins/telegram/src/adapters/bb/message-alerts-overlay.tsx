@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useBbNavigate, useRealtime, useRpc } from "@get-bb/plugin-sdk/app";
-import { messageNotificationChannel, messageNotificationDelivery } from "../../core/contract.ts";
+import { messageNotificationChannel, messageNotificationDelivery, messageNotificationReleased,
+  messageNotificationReleasedChannel } from "../../core/contract.ts";
 import { createAlertPresenter } from "../../core/message-alerts.ts";
 import { useTelegramLocale } from "../../ui/i18n/index.tsx";
 import type { rpcContract } from "../../../server.ts";
@@ -14,14 +15,19 @@ export function TelegramMessageAlerts() {
   const { t: tr } = useTelegramLocale();
   const latest = useRef({ rpc, navigate, tr });
   latest.current = { rpc, navigate, tr };
+  const [claimant] = useState(() => crypto.randomUUID());
   const [alerts] = useState(() => createAlertPresenter({
     delivery: createNotificationDelivery(),
     now: () => Date.now(),
     fallback: () => latest.current.tr("New message"),
     claim: async (connectionId, { key, chatId, topicId }) => await latest.current.rpc.call("sessionRpc", {
       connectionId, method: "claimMessageNotification",
-      payload: { key, chatId, ...(topicId === undefined ? {} : { topicId }) },
+      payload: { key, chatId, claimant, ...(topicId === undefined ? {} : { topicId }) },
     }) === true,
+    release: (connectionId, { key }) => {
+      void latest.current.rpc.call("sessionRpc", { connectionId, method: "releaseMessageNotification",
+        payload: { key, claimant } }).catch(() => {});
+    },
     open: (connectionId, notice) => {
       messageTarget.set({ connectionId, notice });
       latest.current.navigate.toPluginPanel("telegram");
@@ -31,6 +37,10 @@ export function TelegramMessageAlerts() {
   useRealtime(messageNotificationChannel, (payload) => {
     const delivery = messageNotificationDelivery.safeParse(payload);
     if (delivery.success) void alerts.receive(delivery.data.connectionId, delivery.data.event);
+  });
+  useRealtime(messageNotificationReleasedChannel, (payload) => {
+    const released = messageNotificationReleased.safeParse(payload);
+    if (released.success) void alerts.released(released.data.connectionId, released.data.key);
   });
   return null;
 }

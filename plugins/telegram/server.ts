@@ -13,7 +13,7 @@ import { AsyncLocalStorage } from "node:async_hooks";
 import { createHmac, randomBytes, randomUUID } from "node:crypto";
 import { existsSync, mkdirSync, chmodSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { communityChangedChannel, contactBirthdaysChangedChannel, deviceSignInsChangedChannel, agentHistoryGrants, accountAutoMediaOverrides, accountAutoPlaybackOverrides, autoPlaybackPolicy, defaultAutoPlaybackPolicy, readableAutoMediaPolicy, defaultAutoMediaPolicy, type AutoMediaLimits, cacheLimitMiB, cacheRetentionDays, chatActivityChannel, groupOnlineChannel, peerPresenceChannel, chatChangedChannel, defaultCacheLimitMiB, messageNotificationChannel, messagesDeletedChannel, storyDeletedChannel, storyFeedChangedChannel, storyStealthChangedChannel, schemas, type AgentAccess, type Auth } from "./src/core/contract.ts";
+import { messageNotificationReleasedChannel, communityChangedChannel, contactBirthdaysChangedChannel, deviceSignInsChangedChannel, agentHistoryGrants, accountAutoMediaOverrides, accountAutoPlaybackOverrides, autoPlaybackPolicy, defaultAutoPlaybackPolicy, readableAutoMediaPolicy, defaultAutoMediaPolicy, type AutoMediaLimits, cacheLimitMiB, cacheRetentionDays, chatActivityChannel, groupOnlineChannel, peerPresenceChannel, chatChangedChannel, defaultCacheLimitMiB, messageNotificationChannel, messagesDeletedChannel, storyDeletedChannel, storyFeedChangedChannel, storyStealthChangedChannel, schemas, type AgentAccess, type Auth } from "./src/core/contract.ts";
 import { miniAppClosedChannel } from "./src/core/contract.ts";
 import { historyChatsForAccount, replaceAccountHistoryGrants } from "./src/core/agent-read.ts";
 import { telegramAccountSelection, type TelegramAccountSelection } from "./src/core/contract.ts";
@@ -1360,8 +1360,14 @@ export default async function activate(bb: BbPluginApi) {
     updateRecentSearch: (change, context) => {
       guard(context); return safe(connected().updateRecentSearch(change), "Could not update recent Telegram chats.");
     },
-    claimMessageNotification: ({ key, chatId, topicId }, context) => {
-      guard(context); return alertClaims.claim(key, chatId, topicId);
+    claimMessageNotification: ({ key, chatId, topicId, claimant }, context) => {
+      guard(context); return alertClaims.claim(key, chatId, topicId, claimant);
+    },
+    releaseMessageNotification: ({ key, claimant }, context) => {
+      guard(context);
+      if (!alertClaims.giveUp(key, claimant) || !connectionId) return false;
+      bb.realtime.publish(messageNotificationReleasedChannel, { connectionId, key });
+      return true;
     },
     viewChat: ({ view, chatId }, context) => {
       guard(context); alertClaims.view(view, chatId); return true;
