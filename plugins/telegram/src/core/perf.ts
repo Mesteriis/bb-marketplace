@@ -1,10 +1,20 @@
 // Aggregated timings only. Keys come from a closed set of stage and method names
 // and values are numbers, so a report cannot carry message text, titles or IDs.
 
-export const millisecondBounds = [
-  0.5, 1, 2, 3, 5, 8, 10, 15, 20, 25, 30, 40, 50, 60, 75, 100, 125, 150, 200, 250, 300, 400, 500, 750,
-  1000, 1500, 2000, 3000, 5000, 10000, 20000, 30000,
-] as const;
+// Geometric edges at most 5% apart, so a quantile (an upper edge) never understates a value and
+// overstates it by at most 5%. The decision thresholds are edges themselves.
+function geometricBounds(edges: readonly number[]) {
+  const bounds = [edges[0]!];
+  for (let index = 1; index < edges.length; index++) {
+    const from = edges[index - 1]!;
+    const to = edges[index]!;
+    const steps = Math.ceil(Math.log(to / from) / Math.log(1.05));
+    for (let step = 1; step < steps; step++) bounds.push(from * (to / from) ** (step / steps));
+    bounds.push(to);
+  }
+  return bounds;
+}
+export const millisecondBounds = geometricBounds([0.005, 60, 150, 230, 360, 600_000]);
 export const byteBounds = [
   256, 512, 1024, 2048, 4096, 8192, 16384, 32768, 65536, 131072, 262144, 524288, 1048576, 4194304, 16777216,
 ] as const;
@@ -35,10 +45,12 @@ export type PerfProbe = {
 const tdlibMethod = /^[a-z][A-Za-z]{0,79}$/;
 const maxTdlibMethods = 1000;
 const round = (value: number) => Math.round(value * 1000) / 1000;
+// Upwards, so shortening a quantile for print never takes it below the value it covers.
+const roundUp = (value: number) => Math.ceil(value * 1e6) / 1e6;
 const valid = (value: number) => Number.isFinite(value) && value >= 0;
 
 export function createHistogram(bounds: readonly number[]) {
-  const counts = new Array<number>(bounds.length + 1).fill(0);
+  const counts = new Uint32Array(bounds.length + 1);
   let n = 0;
   let max = 0;
   function quantile(part: number) {
@@ -46,21 +58,26 @@ export function createHistogram(bounds: readonly number[]) {
     let seen = 0;
     for (let index = 0; index < bounds.length; index++) {
       seen += counts[index]!;
-      if (seen >= rank) return round(Math.min(bounds[index]!, max));
+      if (seen >= rank) return Math.min(roundUp(bounds[index]!), max);
     }
-    return round(max);
+    return max;
   }
   return {
     add(value: number) {
       if (!valid(value)) return;
-      let index = 0;
-      while (index < bounds.length && value > bounds[index]!) index++;
-      counts[index]!++;
+      let low = 0;
+      let high = bounds.length;
+      while (low < high) {
+        const middle = (low + high) >> 1;
+        if (value > bounds[middle]!) low = middle + 1;
+        else high = middle;
+      }
+      counts[low]!++;
       n++;
       if (value > max) max = value;
     },
     summary(): PerfSummary {
-      return n ? { n, median: quantile(0.5), p95: quantile(0.95), max: round(max) }
+      return n ? { n, median: quantile(0.5), p95: quantile(0.95), max }
         : { n: 0, median: null, p95: null, max: null };
     },
   };

@@ -11,19 +11,31 @@ test("an empty sample has no quantiles", () => {
   expect(summary([])).toEqual({ n: 0, median: null, p95: null, max: null });
 });
 
-test("a value on a bucket edge stays in that bucket and the next one up moves on", () => {
-  expect(summary([10, 10, 100])).toEqual({ n: 3, median: 10, p95: 100, max: 100 });
-  expect(summary([10.1, 10.1, 100])).toEqual({ n: 3, median: 15, p95: 100, max: 100 });
+test.each([
+  [101, 101, 106.05], [121, 121, 127.05], [125.5, 125.5, 131.775], [149.5, 149.5, 156.975],
+])("a quantile of %s ms never understates it and overstates it by at most 5%%", (value, low, high) => {
+  // Two samples above the value keep the observed maximum from capping the median.
+  const { median } = summary([value, value, value, 1_000]);
+  expect(median).toBeGreaterThanOrEqual(low);
+  expect(median).toBeLessThanOrEqual(high);
 });
 
-test("p95 takes the nearest rank and never exceeds the observed maximum", () => {
-  expect(summary([...Array<number>(19).fill(1), 500])).toEqual({ n: 20, median: 1, p95: 1, max: 500 });
-  expect(summary([...Array<number>(94).fill(4), ...Array<number>(6).fill(70)]))
-    .toEqual({ n: 100, median: 5, p95: 70, max: 70 });
+test("resolves hundredths of a millisecond and keeps the exact maximum", () => {
+  const { n, median, p95, max } = summary([...Array<number>(999).fill(0.01), 4]);
+  expect(n).toBe(1000);
+  expect(median).toBeGreaterThanOrEqual(0.01);
+  expect(median).toBeLessThanOrEqual(0.0105);
+  expect(p95).toBeLessThanOrEqual(0.0105);
+  expect(max).toBe(4);
+});
+
+test.each([60, 150, 230, 360])("the %s ms threshold is a bucket edge", (threshold) => {
+  expect(summary([threshold, threshold, threshold, 1_000]).median).toBe(threshold);
+  expect(summary([threshold + 0.01, threshold + 0.01, threshold + 0.01, 1_000]).median).toBeGreaterThan(threshold);
 });
 
 test("values beyond the last edge report the maximum and invalid values are ignored", () => {
-  expect(summary([40_000])).toEqual({ n: 1, median: 40_000, p95: 40_000, max: 40_000 });
+  expect(summary([700_000])).toEqual({ n: 1, median: 700_000, p95: 700_000, max: 700_000 });
   expect(summary([-1, Number.NaN, Number.POSITIVE_INFINITY])).toEqual({ n: 0, median: null, p95: null, max: null });
 });
 
