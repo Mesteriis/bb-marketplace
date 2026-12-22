@@ -1343,17 +1343,22 @@ Edits and changes to preview visibility update the existing notice. When
 Telegram confirms permanent deletion or advances the read position, BB
 removes the corresponding notices.
 
-When BB is hidden or out of focus, Telegram message alerts use system
-notifications while the Telegram panel is open. Use **Enable system
-notifications** in the Telegram notification center if BB asks for
-permission. Clicking a system notification opens the message in BB.
+With the browser's notification permission granted, Telegram messages raise one system
+notification from whichever BB page is open, not only Telegram, whether or not BB has
+focus. With several BB windows exactly one of them shows it. Messages in a conversation
+that is open, visible and focused stay quiet, and a notification Telegram marks as silent
+is shown without sound. Clicking it opens the message in BB. A saved Telegram session
+connects when the BB server starts, so no one has to open the Telegram page first. Use
+**Enable system notifications** in the Telegram notification center if BB asks for
+permission.
 
-While BB is active, unread messages stay in the notification stack at the top
-left. Expand the stack to see earlier messages. Select a card to open the exact
-message, use **Mark read** to clear it after Telegram confirms, or hide the card
-while keeping the entry in the notification center.
+Without that permission, or where the browser has no notifications, unread messages stay
+in the notification stack at the top left while the Telegram page is open. Expand the
+stack to see earlier messages. Select a card to open the exact message, use **Mark read**
+to clear it after Telegram confirms, or hide the card while keeping the entry in the
+notification center.
 
-In **Settings → Notification defaults**, set mute, notification sound, message previews, pinned-message notifications, and mention notifications separately for private chats, groups, and channels. For private chats, the same panel also controls whose stories trigger notifications, whether to show their author, and which sound to play. Per-chat overrides take precedence. Open **Notification exceptions** to list chats with overrides for new-message notifications or sound and edit their settings. While the Telegram tab is open, BB shows in-app notices for new incoming messages reported by TDLib and respects Telegram’s preview setting. When Telegram removes a notification, for example after the message is read on another device, BB dismisses the matching notice immediately. Select **Open message** on a notice to open its conversation and message context, including forum topics. Open **Saved notification sounds** to preview a sound, add a short MP3 (up to 300 KiB), or remove a saved sound from your Telegram account. Use **Reaction and poll notifications** to choose whose reactions and votes trigger notifications, whether to show previews, and which sound to play.
+In **Settings → Notification defaults**, set mute, notification sound, message previews, pinned-message notifications, and mention notifications separately for private chats, groups, and channels. For private chats, the same panel also controls whose stories trigger notifications, whether to show their author, and which sound to play. Per-chat overrides take precedence. Open **Notification exceptions** to list chats with overrides for new-message notifications or sound and edit their settings. BB announces new incoming messages reported by TDLib and respects Telegram’s preview setting. When Telegram removes a notification, for example after the message is read on another device, BB dismisses the matching notice immediately. Select **Open message** on a notice to open its conversation and message context, including forum topics. Open **Saved notification sounds** to preview a sound, add a short MP3 (up to 300 KiB), or remove a saved sound from your Telegram account. Use **Reaction and poll notifications** to choose whose reactions and votes trigger notifications, whether to show previews, and which sound to play.
 
 In **Settings → Active devices**, see the current BB session and other Telegram devices. BB also shows an in-app notice for new sign-ins awaiting confirmation. Choose **Review devices** on the notice to go directly to the device list. A sign-in awaiting confirmation shows its time and approximate location when supplied by Telegram. Choose **Review sign-in** to confirm a device you recognize, or **Terminate session** to sign it out. You can also sign out all other sessions. Under **Inactive sessions**, set the number of idle days after which Telegram signs out a device.
 
