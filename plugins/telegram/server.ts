@@ -232,7 +232,7 @@ export default async function activate(bb: BbPluginApi) {
       navigationKey = sessionKey;
       const database = bb.storage.database();
       const selected = accounts.selected;
-      const directory = join(dirname(database.name), selected === "primary" ? "tdlib" : `tdlib-${selected}`);
+      const directory = tdlibDirectory(database.name, selected);
       const key = selected === "primary" ? sessionKey : createHmac("sha256", Buffer.from(sessionKey, "base64"))
         .update(`makosh-telegram/tdlib/${selected}`).digest("base64");
       bb.storage.migrate(database, [...channelPostReceiptMigrations, privateHistoryMigration, privateMediaMigration, miniAppDeviceStorageMigration, miniAppLocationAccessMigration, embedMigration, ...localMigrations]);
@@ -344,6 +344,10 @@ export default async function activate(bb: BbPluginApi) {
       return { state: "idle" };
     })();
     return stopping;
+  }
+
+  function tdlibDirectory(databaseFile: string, account: string) {
+    return join(dirname(databaseFile), account === "primary" ? "tdlib" : `tdlib-${account}`);
   }
 
   function connectCurrent() {
@@ -2969,27 +2973,41 @@ export default async function activate(bb: BbPluginApi) {
   bb.rpc.register(rpcContract, registered, { experimental_discoverable: false });
 
   // Notifications must arrive without the Telegram page, so a saved session connects by itself.
-  // One attempt; TDLib looks after the network from there.
+  // TDLib looks after the network; only a failed start is tried again, because the helper of a
+  // quickly restarted server can still hold the database for a moment.
+  const pause = (milliseconds: number) => new Promise<void>((resolve) => {
+    const timer: { unref?: () => void } | number = setTimeout(resolve, milliseconds);
+    if (typeof timer === "object") timer.unref?.();
+  });
+  // Undefined once somebody else has taken the session over.
+  async function settledState(current: typeof session) {
+    for (let waited = 0; ;) {
+      if (disposed || connectRequested || session !== current) return undefined;
+      if (!current) return "error";
+      const { state } = current.status();
+      if (state === "ready" || state === "qr" || state === "password" || state === "error") return state;
+      const delay = waited < 30_000 ? 250 : 5_000;
+      await pause(delay);
+      waited += delay;
+    }
+  }
   async function connectSavedSession() {
     const { sessionKey, tdlibPath, credentialsFile } = await settings.get();
     if (!sessionKey || process.platform !== "darwin" || disposed) return;
-    const selected = accounts.selected;
-    const directory = join(dirname(bb.storage.database().name), selected === "primary" ? "tdlib" : `tdlib-${selected}`);
-    if (!existsSync(join(directory, "td.binlog"))) return;
+    if (!existsSync(join(tdlibDirectory(bb.storage.database().name, accounts.selected), "td.binlog"))) return;
     if (!findTdjsonLibrary(process.env.MAKOSH_TDJSON_PATH || tdlibPath || undefined)) return;
     try { readCredentials(process.env.MAKOSH_TELEGRAM_CREDENTIALS_FILE || credentialsFile || undefined); }
     catch { return; }
-    await connectCurrent();
-    const current = session;
-    for (let attempt = 0; current && attempt < 120 && !disposed && session === current && !connectRequested; attempt++) {
-      const { state } = current.status();
-      if (state === "ready") return;
+    for (const retryAfter of [2_000, 5_000, 10_000, undefined]) {
+      if (disposed || connectRequested) return;
+      await connectCurrent();
+      const state = await settledState(session);
+      if (state === undefined || state === "ready") return;
       // Signed out: do not sit waiting for a QR code nobody asked for.
-      if (state === "qr" || state === "password" || state === "error") {
-        await disconnect();
-        return;
-      }
-      await new Promise((resolve) => setTimeout(resolve, 250).unref());
+      await disconnect();
+      if (state !== "error" || retryAfter === undefined) return;
+      await pause(retryAfter);
+      if (session || stopping) return;
     }
   }
   void connectSavedSession().catch(() => {});

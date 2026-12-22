@@ -44,7 +44,8 @@ afterEach(async () => {
   sessionStorage.clear();
 });
 
-async function start({ saved = true, authorization = "authorizationStateReady" } = {}) {
+async function start({ saved = true, authorization = "authorizationStateReady", refusedParameters = 0 } = {}) {
+  let refusals = refusedParameters;
   vi.stubGlobal("Notification", FakeNotification);
   const app = await loadPluginApp(() => import("../app.tsx"));
   const directory = await mkdtemp(join(tmpdir(), "telegram-notices-"));
@@ -69,7 +70,12 @@ async function start({ saved = true, authorization = "authorizationStateReady" }
       receive = onUpdate;
       return { close: closed, request: async (query) => {
         switch (query["@type"]) {
-          case "getAuthorizationState": return { "@type": authorization };
+          case "getAuthorizationState": return { "@type": refusedParameters ? "authorizationStateWaitTdlibParameters" : authorization };
+          case "setTdlibParameters":
+            // The old helper of a quickly restarted server still holds the database.
+            if (refusals > 0) { refusals--; throw new tdjson.TdError(400); }
+            queueMicrotask(() => onUpdate({ "@type": "updateAuthorizationState", authorization_state: { "@type": "authorizationStateReady" } }));
+            return { "@type": "ok" };
           case "getMe": return { "@type": "user", id: 111 };
           case "getChats": return { "@type": "chats", chat_ids: [chatId] };
           case "loadChats": throw new tdjson.TdError(404);
@@ -240,6 +246,16 @@ describe.runIf(process.platform === "darwin")("notifications without an open Tel
     await vi.waitFor(() => expect(FakeNotification.shown).toHaveLength(1), { timeout: 2000 });
     await settle();
     expect(again.container.querySelector(".mtg-toast-card")).toBeNull();
+  }, 45_000);
+
+  test("tries again when TDLib refuses the database of a just restarted server", async () => {
+    // One start asks twice (new and old parameter form).
+    const host = await start({ refusedParameters: 2 });
+    await host.ready();
+    expect(host.opened).toHaveBeenCalledTimes(2);
+    host.overlay();
+    host.notify(1);
+    await vi.waitFor(() => expect(FakeNotification.shown).toHaveLength(1), { timeout: 2000 });
   }, 45_000);
 
   test("does not start TDLib when there is no saved session", async () => {
