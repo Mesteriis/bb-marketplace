@@ -6788,15 +6788,19 @@ test("swipes right to prepare a reply in the selected forum topic", async () => 
   expect(sendTopicText).not.toHaveBeenCalled();
 });
 
-test("opens a forum topic, loads earlier pages and returns to the group history", async () => {
+// One forum fixture for the scenarios below; each test opens the topic for itself.
+function forumFixture() {
   const message = (id: string, text: string) => ({ id, text, author: "Fixture", time: "" });
   const loadTopicHistory = vi.fn()
     .mockResolvedValueOnce({ messages: [{ ...message("20", "Topic message"), outgoing: true, editable: true, replyTo: "10", canQuote: true }], before: "20" })
     .mockResolvedValueOnce({ messages: [message("10", "Earlier topic message")], before: null });
-  const sendTopicText = vi.fn()
-    .mockResolvedValueOnce({ state: "sent", message: message("21", "New topic message") })
-    .mockResolvedValueOnce({ state: "sent", message: message("23", "Topic reply sent") })
-    .mockResolvedValueOnce({ state: "sent", message: message("24", "Scheduled topic fixture") });
+  // By text rather than by order: each scenario now runs alone.
+  const replies: Record<string, ReturnType<typeof message>> = {
+    "New topic message": message("21", "New topic message"),
+    "Topic reply sent https://example.org": message("23", "Topic reply sent"),
+    "Scheduled topic fixture https://example.org https://example.com": message("24", "Scheduled topic fixture"),
+  };
+  const sendTopicText = vi.fn(async (_chat: string, _topic: unknown, text: string) => ({ state: "sent" as const, message: replies[text]! }));
   const chatNotificationState = vi.fn(async () => ({ mode: "default" as const, preview: "default" as const }));
   const setChatNotificationMode = vi.fn(async () => "updated" as const);
   const mediaComposer = vi.fn(() => ({ choices: vi.fn(async () => []), sendChoice: vi.fn(async () => "sent"),
@@ -6821,14 +6825,37 @@ test("opens a forum topic, loads earlier pages and returns to the group history"
     loadForumTopics, loadTopicHistory, sendTopicText, sendDocument, pinStatus, setMessagePinned, deletionOptions, deleteMessage, editText, loadMessageContext, searchMessages,
     mediaComposer, chatNotificationState, setChatNotificationMode, scheduledMessages, cancelScheduledMessage: vi.fn(async () => true),
   }} />);
-  fireEvent.click(screen.getByRole("button", { name: /Fixture group/ }));
-  await screen.findByText("Group message");
-  fireEvent.click(await screen.findByRole("button", { name: "Topics" }));
-  expect(screen.queryByRole("list", { name: "Messages" })).toBeNull();
-  fireEvent.click(screen.getByRole("button", { name: "Fixture topic" }));
+  async function openTopic(betweenClicks: () => void = () => {}) {
+    fireEvent.click(screen.getByRole("button", { name: /Fixture group/ }));
+    await screen.findByText("Group message");
+    fireEvent.click(await screen.findByRole("button", { name: "Topics" }));
+    betweenClicks();
+    fireEvent.click(screen.getByRole("button", { name: "Fixture topic" }));
+  }
+  async function topicHistory() {
+    const historyList = await screen.findByRole("list", { name: "Topic messages" });
+    const topic = within(historyList);
+    await topic.findByText("Topic message");
+    const first = async () => within((await topic.findByText("Topic message")).closest("li")!);
+    return { historyList, topic, first };
+  }
+  return { openTopic, topicHistory, mediaComposer, chatNotificationState, setChatNotificationMode, loadTopicHistory, searchMessages,
+    loadMessageContext, pinStatus, setMessagePinned, sendTopicText, sendDocument, scheduledMessages, editText, deletionOptions, deleteMessage };
+}
+
+test("opens a forum topic with its own composer", async () => {
+  const { openTopic, mediaComposer } = forumFixture();
+  await openTopic(() => {
+    expect(screen.queryByRole("list", { name: "Messages" })).toBeNull();
+  });
   expect(mediaComposer).toHaveBeenCalledWith("-42", { id: 17, name: "Fixture topic" });
   expect(getComposerAction("GIFs")).toBeTruthy();
   expect(getComposerAction("Voice")).toBeTruthy();
+});
+
+test("changes a forum topic's notification settings", async () => {
+  const { openTopic, chatNotificationState, setChatNotificationMode } = forumFixture();
+  await openTopic();
   const notifications = screen.getByRole("button", { name: "Topic notification settings" });
   fireEvent.click(notifications);
   const notificationPanel = within(await screen.findByRole("group", { name: "Topic notifications" }));
@@ -6839,15 +6866,29 @@ test("opens a forum topic, loads earlier pages and returns to the group history"
   expect(chatNotificationState.mock.calls).toEqual([["-42", 17], ["-42", 17]]);
   expect(setChatNotificationMode).toHaveBeenCalledExactlyOnceWith("-42", "muted", 28800, 17);
   fireEvent.click(notifications);
+});
+
+test("copies a forum topic reference", async () => {
+  const { openTopic } = forumFixture();
+  await openTopic();
   fireEvent.click(screen.getByRole("button", { name: "Copy topic reference" }));
   const topicReference = await screen.findByRole("textbox", { name: "Topic reference" }) as HTMLInputElement;
   expect(JSON.parse(topicReference.value)).toEqual({ recipientId: "-42", forumTopicId: 17 });
-  const historyList = await screen.findByRole("list", { name: "Topic messages" });
-  const topic = within(historyList);
-  await topic.findByText("Topic message");
+});
+
+test("edits the latest topic message with the up arrow and cancels", async () => {
+  const { openTopic, topicHistory } = forumFixture();
+  await openTopic();
+  const { topic } = await topicHistory();
   fireEvent.keyDown(screen.getByRole("textbox", { name: "Write a topic message" }), { key: "ArrowUp" });
   expect(screen.getByRole<HTMLTextAreaElement>("textbox", { name: "Edit message" }).value).toBe("Topic message");
   fireEvent.click(screen.getByRole("button", { name: "Cancel edit" }));
+});
+
+test("searches a forum topic and its pinned messages from the keyboard", async () => {
+  const { openTopic, topicHistory, searchMessages } = forumFixture();
+  await openTopic();
+  const { historyList, topic } = await topicHistory();
   fireEvent.keyDown(historyList, { code: "KeyF", altKey: true, shiftKey: true });
   fireEvent.keyDown(screen.getByRole("searchbox", { name: "Find in this topic" }), { key: "Escape" });
   fireEvent.keyDown(historyList, { key: "f", ctrlKey: true });
@@ -6874,27 +6915,52 @@ test("opens a forum topic, loads earlier pages and returns to the group history"
   await topicSearch.findByText((_, node) => node?.tagName === "P" && node.textContent === "Matching topic message");
   expect(searchMessages).toHaveBeenLastCalledWith("-42", "Matching", undefined, 17);
   fireEvent.click(topicSearch.getByRole("button", { name: "Close" }));
-  const first = within((await topic.findByText("Topic message")).closest("li")!);
-  const original = first.getByRole("button", { name: "Open original message" });
+});
+
+test("opens a topic reply's original and names it once earlier pages load", async () => {
+  const { openTopic, topicHistory, loadMessageContext, loadTopicHistory } = forumFixture();
+  await openTopic();
+  const { topic, first } = await topicHistory();
+  const row = await first();
+  const original = row.getByRole("button", { name: "Open original message" });
   expect(original.textContent).toBe("Earlier message");
   fireEvent.click(original);
   expect(await screen.findByText("Original topic message")).toBeTruthy();
   expect(loadMessageContext).toHaveBeenCalledExactlyOnceWith("-42", "10", 17);
   fireEvent.click(screen.getByRole("button", { name: "Close original message" }));
   expect(document.activeElement).toBe(original);
-  fireEvent.click(first.getByRole("button", { name: "Manage message pin" }));
-  fireEvent.click(await first.findByRole("button", { name: "Pin in topic" }));
-  await first.findByText("Message pinned.");
-  expect(pinStatus).toHaveBeenCalledExactlyOnceWith("-42", "20");
-  expect(setMessagePinned).toHaveBeenCalledExactlyOnceWith("-42", "20", true);
   fireEvent.click(screen.getByRole("button", { name: "Load earlier topic messages" }));
   await topic.findByText("Earlier topic message", { selector: "p" });
   expect(original.textContent).toBe("Earlier topic message");
   expect(loadTopicHistory).toHaveBeenLastCalledWith("-42", 17, "20");
+});
+
+test("pins a topic message", async () => {
+  const { openTopic, topicHistory, pinStatus, setMessagePinned } = forumFixture();
+  await openTopic();
+  const { first } = await topicHistory();
+  const row = await first();
+  fireEvent.click(row.getByRole("button", { name: "Manage message pin" }));
+  fireEvent.click(await row.findByRole("button", { name: "Pin in topic" }));
+  await row.findByText("Message pinned.");
+  expect(pinStatus).toHaveBeenCalledExactlyOnceWith("-42", "20");
+  expect(setMessagePinned).toHaveBeenCalledExactlyOnceWith("-42", "20", true);
+});
+
+test("sends a text message to a topic", async () => {
+  const { openTopic, topicHistory, sendTopicText } = forumFixture();
+  await openTopic();
+  const { topic } = await topicHistory();
   fireEvent.change(screen.getByRole("textbox", { name: "Write a topic message" }), { target: { value: "New topic message" } });
   fireEvent.click(screen.getByRole("button", { name: "Send to topic" }));
   await topic.findByText("New topic message");
   expect(sendTopicText).toHaveBeenCalledExactlyOnceWith("-42", { id: 17, name: "Fixture topic" }, "New topic message");
+});
+
+test("sends a document to a topic", async () => {
+  const { openTopic, topicHistory, sendDocument } = forumFixture();
+  await openTopic();
+  const { topic } = await topicHistory();
   const file = new File(["fixture"], "fixture.txt", { type: "text/plain" });
   fireEvent.change(screen.getByLabelText("Choose a topic document"), { target: { files: [file] } });
   fireEvent.change(screen.getByRole("textbox", { name: "Write a topic attachment caption" }), { target: { value: "Fixture caption" } });
@@ -6902,6 +6968,12 @@ test("opens a forum topic, loads earlier pages and returns to the group history"
   await topic.findByText("New document");
   expect(sendDocument).toHaveBeenCalledExactlyOnceWith("-42", file, "Fixture caption", expect.any(Function),
     expect.any(AbortSignal), { id: 17, name: "Fixture topic" });
+});
+
+test("keeps the draft when Escape cancels a topic reply", async () => {
+  const { openTopic, topicHistory } = forumFixture();
+  await openTopic();
+  const { topic } = await topicHistory();
   fireEvent.click(within(topic.getByText("Topic message").closest("li")!).getByRole("button", { name: "Reply" }));
   expect(screen.getByText("Replying to Fixture")).toBeTruthy();
   const replyDraft = screen.getByRole<HTMLTextAreaElement>("textbox", { name: "Write a topic message" });
@@ -6910,8 +6982,14 @@ test("opens a forum topic, loads earlier pages and returns to the group history"
   expect(fireEvent.keyDown(replyDraft, { key: "Escape" })).toBe(false);
   expect(screen.queryByRole("button", { name: "Cancel reply" })).toBeNull();
   expect(replyDraft.value).toBe("Unsent topic reply");
-  fireEvent.change(replyDraft, { target: { value: "" } });
-  fireEvent.click(first.getByRole("button", { name: "Reply" }));
+});
+
+test("sends a quoted formatted reply, then schedules a message with a link preview", async () => {
+  const { openTopic, topicHistory, sendTopicText, scheduledMessages } = forumFixture();
+  await openTopic();
+  const { topic, first } = await topicHistory();
+  const row = await first();
+  fireEvent.click(row.getByRole("button", { name: "Reply" }));
 
   expect((getComposerAction("Attach topic document") as HTMLButtonElement).disabled).toBe(false);
   fireEvent.click(screen.getByRole("button", { name: "Choose quote" }));
@@ -6952,7 +7030,14 @@ test("opens a forum topic, loads earlier pages and returns to the group history"
     undefined, undefined, undefined, { silent: false, linkPreview: true, linkPreviewAbove: true, linkPreviewUrl: "https://example.com/", at: new Date("2037-01-02T12:30").getTime() / 1000 });
   expect(topic.queryByText("Scheduled topic fixture")).toBeNull();
   fireEvent.click(getComposerAction("Send options"));
-  fireEvent.click(first.getByRole("button", { name: "Edit message" }));
+});
+
+test("edits a topic message after a refusal and deletes it", async () => {
+  const { openTopic, topicHistory, editText, deletionOptions, deleteMessage } = forumFixture();
+  await openTopic();
+  const { topic, first } = await topicHistory();
+  const row = await first();
+  fireEvent.click(row.getByRole("button", { name: "Edit message" }));
   const editor = screen.getByRole("textbox", { name: "Edit message" }) as HTMLTextAreaElement;
   fireEvent.change(editor, { target: { value: "Edited topic message" } });
   fireEvent.click(screen.getByRole("button", { name: "Save edit" }));
@@ -6968,6 +7053,12 @@ test("opens a forum topic, loads earlier pages and returns to the group history"
   await edited.findByText("Message deleted.");
   expect(deletionOptions).toHaveBeenCalledExactlyOnceWith("-42", "20");
   expect(deleteMessage).toHaveBeenCalledExactlyOnceWith("-42", "20", "everyone");
+});
+
+test("returns from a topic to the group history with Escape", async () => {
+  const { openTopic, topicHistory } = forumFixture();
+  await openTopic();
+  const { historyList, topic } = await topicHistory();
   expect(fireEvent.keyDown(historyList, { key: "Escape" })).toBe(false);
   const topicRow = screen.getByRole("region", { name: "Forum topics" }).querySelector("[data-topic-row]");
   expect(document.activeElement).toBe(topicRow);
