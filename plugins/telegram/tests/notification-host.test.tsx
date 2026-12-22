@@ -29,9 +29,6 @@ class FakeNotification {
 }
 
 const chatId = -42;
-// better-sqlite3 aborts the worker when a statement is garbage-collected while jsdom's context
-// is current ("Assertion failed: (env) != nullptr"), so none is collected before the file ends.
-const statements: unknown[] = [];
 const cleanups: (() => Promise<void>)[] = [];
 afterEach(async () => {
   cleanup();
@@ -53,12 +50,6 @@ async function start({ saved = true, authorization = "authorizationStateReady", 
   const app = await loadPluginApp(() => import("../app.tsx"));
   const directory = await mkdtemp(join(tmpdir(), "telegram-notices-"));
   const database = new Database(join(directory, "plugin.sqlite"));
-  const prepare = database.prepare.bind(database);
-  database.prepare = ((source: string) => {
-    const statement = prepare(source);
-    statements.push(statement);
-    return statement;
-  }) as typeof database.prepare;
   if (saved) {
     await mkdir(join(directory, "tdlib"));
     await writeFile(join(directory, "tdlib", "td.binlog"), "fixture");
