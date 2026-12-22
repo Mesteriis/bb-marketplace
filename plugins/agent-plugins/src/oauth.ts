@@ -9,6 +9,8 @@ import type {
 
 export interface OAuthCredentialRecord {
   clientInformation?: StoredOAuthClientInformation;
+  /** The callback the client above was registered with. */
+  clientRedirectUri?: string;
   tokens?: StoredOAuthTokens;
   codeVerifier?: string;
   state?: string;
@@ -171,19 +173,26 @@ export class McpOAuthProvider implements OAuthClientProvider {
   }
 
   async clientInformation(ctx?: { issuer: string }): Promise<StoredOAuthClientInformation | undefined> {
-    const value = (await this.read()).clientInformation;
+    const record = await this.read();
+    const value = record.clientInformation;
     if (ctx?.issuer && value?.issuer && value.issuer !== ctx.issuer) return undefined;
     // A dynamic registration is bound to the callback it was made with. When the
-    // callback changes (host, port, bridge id), the server rejects the old client,
-    // so report none and let the SDK register again.
-    const registered = (value as { redirect_uris?: unknown } | undefined)?.redirect_uris;
-    if (Array.isArray(registered) && !registered.includes(this.redirectUrlValue.toString())) return undefined;
+    // callback changes (host, port, bridge id), the server rejects the old client
+    // at authorization, so report none and let the SDK register again. Tokens in
+    // use keep their client: refreshing them needs no callback.
+    if (value && !record.tokens && !this.registeredForCurrentCallback(record)) return undefined;
     return value;
+  }
+
+  private registeredForCurrentCallback(record: OAuthCredentialRecord): boolean {
+    const current = this.redirectUrlValue.toString();
+    const registered = (record.clientInformation as { redirect_uris?: unknown } | undefined)?.redirect_uris;
+    return Array.isArray(registered) ? registered.includes(current) : record.clientRedirectUri === current;
   }
 
   async saveClientInformation(value: StoredOAuthClientInformation): Promise<void> {
     const record = await this.read();
-    await this.write({ ...record, clientInformation: value });
+    await this.write({ ...record, clientInformation: value, clientRedirectUri: this.redirectUrlValue.toString() });
   }
 
   async tokens(ctx?: { issuer: string }): Promise<StoredOAuthTokens | undefined> {
@@ -249,7 +258,10 @@ export class McpOAuthProvider implements OAuthClientProvider {
       return;
     }
     const next = { ...record };
-    if (scope === "client") delete next.clientInformation;
+    if (scope === "client") {
+      delete next.clientInformation;
+      delete next.clientRedirectUri;
+    }
     if (scope === "tokens") delete next.tokens;
     if (scope === "verifier") {
       delete next.codeVerifier;
@@ -290,17 +302,21 @@ export class McpOAuthProvider implements OAuthClientProvider {
   }
 
   /**
-   * A saved authorization URL carries the callback it was built for. Once the
-   * callback changes, that URL can only fail at the provider, so the pending
-   * leg is dropped and the next start builds a new one.
+   * A saved authorization URL carries the callback and the client it was built
+   * for. Once either is no longer the one in use, that URL can only fail at the
+   * provider, so the pending leg is dropped and the next start builds a new one.
    */
   private async readCurrent(): Promise<OAuthCredentialRecord> {
     const record = await this.read();
     if (!record.authorizationUrl) return record;
-    let savedRedirect: string | null = null;
-    try { savedRedirect = new URL(record.authorizationUrl).searchParams.get("redirect_uri"); }
+    let saved: URLSearchParams;
+    try { saved = new URL(record.authorizationUrl).searchParams; }
     catch { return record; }
-    if (savedRedirect === null || savedRedirect === this.redirectUrlValue.toString()) return record;
+    const savedRedirect = saved.get("redirect_uri");
+    const savedClient = saved.get("client_id");
+    const redirectIsCurrent = savedRedirect === null || savedRedirect === this.redirectUrlValue.toString();
+    const clientIsCurrent = savedClient === null || savedClient === (await this.clientInformation())?.client_id;
+    if (redirectIsCurrent && clientIsCurrent) return record;
     await this.clearPending();
     return await this.read();
   }

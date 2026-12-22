@@ -60,9 +60,6 @@ describe("McpOAuthProvider", () => {
 
     const moved = new McpOAuthProvider("plugin:server", server, new URL("http://localhost:4000/callback?pluginId=plugin&serverId=server"), secrets);
     expect(await moved.clientInformation()).toBeUndefined();
-
-    secrets.records.set("plugin:server", { clientInformation: { client_id: "static-client" } });
-    expect(await moved.clientInformation()).toEqual({ client_id: "static-client" });
   });
 
   it("forgets a pending authorization URL built for another callback", async () => {
@@ -71,7 +68,10 @@ describe("McpOAuthProvider", () => {
     const oldCallback = "http://127.0.0.1:4000/callback?pluginId=plugin&serverId=server";
     const newCallback = "http://localhost:4000/callback?pluginId=plugin&serverId=server";
     const pendingUrl = "https://auth.example.test/authorize?client_id=dyn_1&redirect_uri=" + encodeURIComponent(oldCallback);
-    secrets.records.set("plugin:server", { state: "nonce", codeVerifier: "verifier", authorizationUrl: pendingUrl });
+    secrets.records.set("plugin:server", {
+      state: "nonce", codeVerifier: "verifier", authorizationUrl: pendingUrl,
+      clientInformation: { client_id: "dyn_1", redirect_uris: [oldCallback] },
+    });
 
     const same = new McpOAuthProvider("plugin:server", server, new URL(oldCallback), secrets);
     expect(await same.authorizationUrlValue()).toBe(pendingUrl);
@@ -80,6 +80,45 @@ describe("McpOAuthProvider", () => {
     const moved = new McpOAuthProvider("plugin:server", server, new URL(newCallback), secrets);
     expect(await moved.authorizationUrlValue()).toBeUndefined();
     expect(await moved.status()).toBe("unauthenticated");
-    expect(secrets.records.get("plugin:server")).toBeUndefined();
+    expect(secrets.records.get("plugin:server")?.state).toBeUndefined();
+    expect(secrets.records.get("plugin:server")?.codeVerifier).toBeUndefined();
+  });
+
+  it("forgets a pending authorization URL that names a client it no longer uses", async () => {
+    const server = new URL("https://mcp.example.test/mcp");
+    const callback = "http://localhost:4000/callback?pluginId=plugin&serverId=server";
+    const pendingUrl = "https://auth.example.test/authorize?client_id=dyn_1&redirect_uri=" + encodeURIComponent(callback);
+    const pending = { state: "nonce", codeVerifier: "verifier", authorizationUrl: pendingUrl };
+
+    // Registered for the old callback: the link is built from a rejected client.
+    const stale = new MemorySecrets();
+    stale.records.set("plugin:server", { ...pending, clientInformation: { client_id: "dyn_1", redirect_uris: ["http://127.0.0.1:4000/callback?pluginId=plugin&serverId=server"] } });
+    const staleProvider = new McpOAuthProvider("plugin:server", server, new URL(callback), stale);
+    expect(await staleProvider.authorizationUrlValue()).toBeUndefined();
+    expect(await staleProvider.status()).toBe("unauthenticated");
+    expect(stale.records.get("plugin:server")?.state).toBeUndefined();
+
+    // A registration saved without redirect URIs and by an older version: unknown callback, register again.
+    const legacy = new MemorySecrets();
+    legacy.records.set("plugin:server", { ...pending, clientInformation: { client_id: "dyn_1" } });
+    const legacyProvider = new McpOAuthProvider("plugin:server", server, new URL(callback), legacy);
+    expect(await legacyProvider.clientInformation()).toBeUndefined();
+    expect(await legacyProvider.authorizationUrlValue()).toBeUndefined();
+
+    // Registered by this version for this callback: the link stays.
+    const current = new MemorySecrets();
+    const currentProvider = new McpOAuthProvider("plugin:server", server, new URL(callback), current);
+    await currentProvider.saveClientInformation({ client_id: "dyn_1" });
+    current.records.set("plugin:server", { ...current.records.get("plugin:server"), ...pending });
+    expect(await currentProvider.clientInformation()).toEqual({ client_id: "dyn_1" });
+    expect(await currentProvider.authorizationUrlValue()).toBe(pendingUrl);
+  });
+
+  it("keeps the registered client while its tokens are in use", async () => {
+    const secrets = new MemorySecrets();
+    const client = { client_id: "dyn_1", redirect_uris: ["http://127.0.0.1:4000/callback?pluginId=plugin&serverId=server"] };
+    secrets.records.set("plugin:server", { clientInformation: client, tokens: { access_token: "a", token_type: "Bearer", refresh_token: "r" } });
+    const provider = new McpOAuthProvider("plugin:server", new URL("https://mcp.example.test/mcp"), new URL("http://localhost:4000/callback?pluginId=plugin&serverId=server"), secrets);
+    expect(await provider.clientInformation()).toEqual(client);
   });
 });
