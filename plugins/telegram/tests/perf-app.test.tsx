@@ -66,13 +66,14 @@ test.runIf(process.platform === "darwin")("counts chat switches made in the pane
     try {
       const shown = (text: string) => waitFor(() => expect(page.queryAllByText(text).length).toBeGreaterThan(0), { timeout: 7000, interval: 10 });
       await shown("Chat 1");
-      // Twenty switches fill one batch, which the panel sends without waiting.
       for (let index = 0; index < 20; index++) {
         const id = index % 5 + 1;
         fireEvent.click(page.getAllByText("Chat " + id)[0]!.closest("button")!);
         await shown("Body " + id);
         await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
       }
+      // Closing the panel sends what a slow run has not filled a batch with yet.
+      page.lifecycle.unmount();
       await waitFor(async () => {
         const output = await harness.behavior.runCli(["perf", "--json"], { threadId: "fixture", projectId: "fixture" }) as { stdout: string };
         const { stages } = JSON.parse(output.stdout) as { stages: Record<string, { n: number }> };
