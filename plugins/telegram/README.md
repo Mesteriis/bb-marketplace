@@ -1393,6 +1393,19 @@ individual message or conversation overrides that default. Under
 **Notifications → On this device**, review or request the browser's system
 notification permission. Each browser or BB client keeps its own permission.
 
+### Performance counters
+
+The plugin setting **Telegram performance counters** (off by default) collects timings only:
+chat switches in the panel (click to React commit, commit to the second animation frame),
+RPC handlers, TDLib requests and the Python bridge. `bb telegram perf` prints count, median,
+p95, maximum and sum per stage in milliseconds (bytes for `bridge.node.bytes`; `--json` for
+JSON, `--reset` to clear). Median and p95 are the upper edge of a histogram bucket, at most 5%
+above the real value for times. TDLib requests that timed out or were cancelled are counted per
+method and left out of the durations. A chat switch that took over 10 seconds, or during which
+the window was hidden before the frame, is not recorded. The report holds stage and
+method names with numbers, never message text, chat titles or IDs. Counters live in memory and
+are cleared when the plugin restarts.
+
 ### Recent messages and chat archives
 
 After BB confirms the account, Telegram can display a saved first page of up

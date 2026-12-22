@@ -28,6 +28,7 @@ import { MessageEffectPicker, type AutomaticMessageEffect } from "./message-effe
 import type { MessageEffectChoice } from "../core/contract.ts";
 import { ChatTheme, type ChatThemeActions } from "./chat-theme.tsx";
 import type { CSSProperties } from "react";
+import type { SwitchTimer } from "./switch-timing.ts";
 import { OpenTelegramMessageLink } from "./telegram-message-link.tsx";
 import { canonicalTelegramManagedBotLink, telegramInstantViewLink, telegramShareDraft } from "../core/telegram-content-link.ts";
 import type { ManagedBotReview } from "../core/contract.ts";
@@ -443,7 +444,7 @@ function renderChatNavigation(target: HTMLElement | undefined, children: ReactNo
   return target ? createPortal(<div className="mtg-sidebar-layout">{children}</div>, target) : children;
 }
 
-export function TelegramPage({ live, boundChat, draftStorage, navigation, connectionScope, workspace, privateCall, settingsView }: {
+export function TelegramPage({ live, boundChat, draftStorage, navigation, connectionScope, workspace, privateCall, settingsView, switchTimer }: {
   live?: Live;
   boundChat?: Chat;
   draftStorage?: AccountDrafts;
@@ -451,6 +452,7 @@ export function TelegramPage({ live, boundChat, draftStorage, navigation, connec
   connectionScope?: string;
   privateCall?: PrivateCallControls;
   settingsView?: boolean;
+  switchTimer?: Pick<SwitchTimer, "start" | "committed" | "flush">;
   workspace?: { sidebar?: HTMLElement; details: HTMLElement | null; openDetails: () => boolean; closeDetails?: () => boolean };
 } = {}) {
   const { locale: uiLocale, t: tr } = useTelegramLocale();
@@ -876,6 +878,9 @@ export function TelegramPage({ live, boundChat, draftStorage, navigation, connec
         ? { ...previous, [activeId]: previous[activeId].map((message) => message.id === row.id ? row : message) } : previous);
     });
   const messages = [...byId.values()].filter(({ id }) => !deletedIds?.has(id));
+  const rendered = messages.length > 0;
+  useLayoutEffect(() => { if (activeId && rendered) switchTimer?.committed(activeId); }, [activeId, rendered, switchTimer]);
+  useEffect(() => () => switchTimer?.flush(), [switchTimer]);
   const textPreview = !!(selectedHistory?.preview || previewRows && !selectedHistory?.expandedPreview)
     && messages.length === loadedMessages.length && isTextPreview(messages);
   const albumPhotos = photoTimeline(messages);
@@ -2395,6 +2400,7 @@ export function TelegramPage({ live, boundChat, draftStorage, navigation, connec
       },
       endDrag() { draggedChat.current = undefined; setFolderDropTarget(undefined); },
       select(chat) {
+        if (chat.id !== activeId) switchTimer?.start(chat.id);
         const linked = linkedChat(chat);
         if (linked && openLinkedMessage(linked)) return;
         if (publicLink && chats.length === 1) {

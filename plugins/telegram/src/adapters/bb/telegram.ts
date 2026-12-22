@@ -89,6 +89,7 @@ import type { StorageCommand } from "../../core/local-storage.ts";
 import { createLocalHistory, persistableMessage } from "./local-history.ts";
 import type { LocalStore } from "./local-store.ts";
 import type { createPrivateHistory, PrivateMediaMime } from "./private-history.ts";
+import type { PerfProbe } from "../../core/perf.ts";
 import { connectTdJson, TdError, TdTimeoutError, type TdObject } from "./tdjson.ts";
 import { profileAudioChange, type ProfileAudioChange, type ProfileAudioPage } from "../../core/contract.ts";
 import { communityChatChange, communityCreation, communityDeletion, communityNotificationChange, communityRename, communityRequestBatch, communityRequestDecision, type CommunityRequestBatch, type CommunityBanChange, type CommunityUnbanTarget, type CommunityBanImpact, type CommunityChatChange, type CommunityChats, type CommunityBannedMembers, type CommunityListUnban, type CommunityModerationCounts, type CommunityCreation, type CommunityDeletion, type CommunityNotificationChange, type CommunityRename, type CommunityRequestDecision, type CommunityRequests, type CommunitySourceChat, type CommunitySummary } from "../../core/contract.ts";
@@ -321,6 +322,7 @@ type Options = { library: string; directory: string; key: string; apiId: number;
   dolbyVisionTool?: string;
   hdr10PlusTool?: string;
   localStore?: LocalStore;
+  perf?: PerfProbe;
   privateHistory?: ReturnType<typeof createPrivateHistory>; miniAppStorage?: ReturnType<typeof createMiniAppDeviceStorage>; miniAppSecureStorage?: ReturnType<typeof createMiniAppSecureStorage>;
   withMediaCacheTransfer?: <T>(work: (signal: AbortSignal) => Promise<T>, signal?: AbortSignal) => Promise<T | undefined>;
   miniAppLocation?: ReturnType<typeof createMiniAppLocationAccess>; notifyMiniAppClosed?: (session: string) => void;
@@ -4593,7 +4595,7 @@ export function createTelegram(
     stopWaitingForDelivery();
     if (finishLogout) finishLogout(false);
     else if (state.state !== "error" && state.state !== "idle") fail("TDLib stopped. Check the macOS runtime and reconnect.");
-  });
+  }, options.perf);
   void request({ "@type": "getAuthorizationState" }).then(
     (auth) => apply({ "@type": "updateAuthorizationState", authorization_state: auth }),
   ).catch(() => { if (state.state !== "error") fail("Could not connect to the TDLib runtime."); });
