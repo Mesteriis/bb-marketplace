@@ -1277,7 +1277,7 @@ export const miniAppClosedEvent = z.object({ session: z.uuid() });
 export const messageNotificationSchema = z.object({
   chatId, messageId: z.string().regex(/^[1-9]\d{0,15}$/), topicId: forumTopicId.optional(),
   key: z.string().max(48), preview: z.string().max(160).optional(), canMarkRead: z.literal(false).optional(),
-  pendingMessage: z.literal(true).optional(),
+  pendingMessage: z.literal(true).optional(), title: z.string().max(256).optional(), silent: z.literal(true).optional(),
 });
 export type MessageNotification = z.infer<typeof messageNotificationSchema>;
 export function canRefreshMessageNotification(previous: MessageNotification, next: MessageNotification) {
