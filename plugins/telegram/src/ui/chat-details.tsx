@@ -7,6 +7,7 @@ import { Button } from "../../components/ui/button.tsx";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { isPlainKey } from "./composer-keys.ts";
+import { useAfterPaint } from "./after-paint.ts";
 
 export function ChatDetails({ chatId, name, avatar, subtitle, load, change, browse, loadCounts, children, conversationActions, recentActions, members, notifications, commonGroups, openChat, clearCache, openRequest, onDismiss, sidePanel, leaving }: {
   chatId: string;
@@ -46,6 +47,8 @@ export function ChatDetails({ chatId, name, avatar, subtitle, load, change, brow
   const sections = useRef<HTMLDivElement>(null);
   const canBrowse = browse !== undefined;
   const visible = open || !!sidePanel?.target;
+  // The sections are about a hundred elements nobody waits for while a chat opens.
+  const filled = useAfterPaint() || open || openRequest !== undefined;
 
   useEffect(() => {
     if (!visible || !canBrowse || !loadCounts) return;
@@ -174,7 +177,7 @@ export function ChatDetails({ chatId, name, avatar, subtitle, load, change, brow
     { id: "ai", title: tr("AI access"), Icon: Cpu, body: access },
     { id: "settings", title: tr("Chat settings"), Icon: Settings, body: settings },
   ];
-  const content = <>
+  const content = filled && <>
     <div className="mtg-detail-profile">{avatar}<div><h2><bdi>{name}</bdi></h2>{subtitle && <small>{tr(subtitle)}</small>}</div></div>
     <label className="mtg-detail-search"><Search size={16} aria-hidden="true" /><input type="search" aria-label={tr("Search settings and actions")}
       placeholder={tr("Search settings and actions")} value={search} onChange={(event) => {
