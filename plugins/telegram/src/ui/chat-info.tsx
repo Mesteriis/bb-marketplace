@@ -136,7 +136,7 @@ function ChatBoostControls({ id, title, actions, reload }: {
       <button type="button" className="mtg-action" disabled={busy || !selection.length} onClick={() => void apply()}>{tr("Apply selected boosts")}</button>
     </fieldset>}
     {busy && <p role="status">{tr("Checking with Telegram…")}</p>}
-    {message && <p role="status">{message}</p>}
+    {message && <p role="status">{tr(message)}</p>}
   </section>;
 }
 
