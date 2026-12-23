@@ -58,6 +58,7 @@ import { photoTimeline, type DrawPhotoReplyFromMessage } from "./photo-preview.t
 import { SharedFolderInvite, type ImportFolderInvite } from "./shared-folder-invite.tsx";
 import { createLatestHistory, isTextPreview } from "./latest-history.ts";
 import { PinnedBanner } from "./pinned-banner.tsx";
+import { UnreadJumpFloat } from "./unread-jump-float.tsx";
 import { createPinnedMemory } from "./pinned-memory.ts";
 import { ChatListRow, type ChatRowActions } from "./chat-list-row.tsx";
 import { LinkPreviewControls, linkPreviewDelivery, restoreDraftPreview, savedDraftPreview } from "./link-preview-controls.tsx";
@@ -3620,6 +3621,8 @@ export function TelegramPage({ live, boundChat, draftStorage, navigation, connec
             loadAvatar={live.loadAvatar} loadPhoto={live.loadPhoto} loadMedia={live.loadMedia} loadVideoStream={live.loadVideoStream}
             transcribeVoice={live.transcribeVoice} saveDocument={live.saveDocument} mediaCollection={live.mediaCollection}
             close={() => { setDiscussion(undefined); heading.current?.focus(); }} />}
+          {/* The history and what floats over its top share a box; it has the history's place in the column. */}
+          <div className="mtg-history-frame" hidden={overlayOpen}>
           {/* Detach a live timeline in one DOM operation. Refreshes and the local demo keep their scroll container. */}
           <ol key={live ? `history:${activeId}` : undefined} hidden={overlayOpen} data-timeline-items="" className="mtg-history"
             ref={history} aria-label={tr("Messages")} tabIndex={0} data-selecting={selection.active || undefined}
@@ -3836,11 +3839,13 @@ export function TelegramPage({ live, boundChat, draftStorage, navigation, connec
                 if (byId.has(resumePlace.messageId)) focusHistoryMessage(history.current, resumePlace.messageId);
                 else setSearchView({ chatId: activeId, messageId: resumePlace.messageId });
               }}>{tr("Resume reading")}</button>}
-          {!overlayOpen && canJumpToUnread && <button type="button" className="mtg-action mtg-latest"
+          {!overlayOpen && canJumpToUnread && <UnreadJumpFloat list={history} label={tr("Jump to unread")}
+            loading={unreadJump?.id === activeId && unreadJump.state === "loading"}
             disabled={unreadJump?.id === activeId && unreadJump.state === "loading"}
-            onClick={() => void jumpToUnread()}>{tr("Jump to unread")}</button>}
+            onClick={() => void jumpToUnread()} />}
           {!overlayOpen && canJumpToUnread && unreadJump?.id === activeId && unreadJump.state === "unavailable"
             && <p role="status">{tr("Telegram could not locate the first unread message.")}</p>}
+          </div>
           {!overlayOpen && active && (awayFromLatest || deferredLatest?.id === activeId) && <div className="mtg-history-float"><Button type="button" variant="secondary" size="icon"
             className="mtg-latest mtg-latest-icon"
             aria-label={latestJump === "loading" ? tr("Loading latest messages…") : latestJump === "failed" ? tr("Retry jump to latest") : tr("Jump to latest")}
