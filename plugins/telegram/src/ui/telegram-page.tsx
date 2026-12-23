@@ -864,6 +864,17 @@ export function TelegramPage({ live, boundChat, draftStorage, navigation, connec
   // Most channels are read-only, so one not seen yet keeps the place of the refusal line.
   const channelLine = composerWaiting && active?.subtitle === "Channel" && !rememberedField && !remembered?.size;
   const composerRegion = useRef<HTMLDivElement>(null);
+  // An answer this late is worth saying so: the send button is off, or the composer is missing.
+  const [slowChat, setSlowChat] = useState<string>();
+  const slowRights = composerWaiting && slowChat === postingChat;
+  useEffect(() => {
+    if (!composerWaiting) return;
+    const late = setTimeout(() => setSlowChat(postingChat), 2000);
+    return () => {
+      clearTimeout(late);
+      setSlowChat(undefined);
+    };
+  }, [composerWaiting, postingChat]);
   const deletedIds = deletions?.id === activeId ? deletions.ids : undefined;
   const readOutbox = live?.list === "saved" ? undefined : selectedHistory?.page?.readOutbox;
   // Keep the normal opening request authoritative, including its unread position.
@@ -3922,11 +3933,11 @@ export function TelegramPage({ live, boundChat, draftStorage, navigation, connec
           {active && !overlayOpen && !edit && canCompose && permissions?.postingSender &&
             <p className="mtg-send-status" data-posting>{tr("Sending as ")}<bdi>{permissions.postingSender}</bdi></p>}
           {active && !overlayOpen && !edit && channelLine && <p className="mtg-send-status" data-posting>
-            <span className="mtg-visually-hidden" role="status">{tr("Checking posting permission…")}</span>{"\u00a0"}
+            <span className={slowRights ? undefined : "mtg-visually-hidden"} role="status">{tr("Checking posting permission…")}</span>{slowRights ? null : "\u00a0"}
           </p>}
           {active && !overlayOpen && !edit && composerWaiting && !channelLine && (composerRoom === undefined || composerRoom > 0) && <div className="mtg-composer-room"
             style={composerRoom === undefined ? undefined : { blockSize: `${composerRoom}px` }}>
-            <span className="mtg-visually-hidden" role="status">{tr("Checking posting permission…")}</span>
+            {!rememberedField && <span className={slowRights ? "mtg-send-status" : "mtg-visually-hidden"} role="status">{tr("Checking posting permission…")}</span>}
           </div>}
           {active && !overlayOpen && !edit && draftStashNotice?.chatId === activeId &&
             <p className="mtg-send-status" role="status">{draftStashNotice.text}</p>}
@@ -4096,7 +4107,8 @@ export function TelegramPage({ live, boundChat, draftStorage, navigation, connec
           {active && !overlayOpen && !edit && !attachment && canCompose && chatList !== "saved"
             && active.subtitle === "Direct message" && live?.profileGifts?.showShortcut &&
             <ComposerGiftShortcut key={`composer-gift-shortcut:${activeId}`} id={activeId} recipient={active.name} actions={live.profileGifts} />}
-          {active && !overlayOpen && !edit && (canCompose || rememberedField) && <Card className="mtg-composer-card"><form className="mtg-chat-composer" onSubmit={submit} onPaste={(event) => {
+          {active && !overlayOpen && !edit && (canCompose || rememberedField) && <Card className="mtg-composer-card">{composerWaiting && rememberedField &&
+            <span className={slowRights ? "mtg-composer-checking" : "mtg-visually-hidden"} role="status">{tr("Checking posting permission…")}</span>}<form className="mtg-chat-composer" onSubmit={submit} onPaste={(event) => {
             if (!canAttachPhoto || sending.current.has(activeId)) return;
             const photo = Array.from(event.clipboardData.files).find((file) => isPhotoMimeType(file.type));
             if (!photo) return;

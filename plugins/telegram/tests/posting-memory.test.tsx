@@ -24,6 +24,7 @@ afterEach(() => {
   delete (HTMLElement.prototype as { offsetHeight?: number }).offsetHeight;
   localStorage.clear();
   draftLines = 0;
+  vi.useRealTimers();
 });
 
 // A frame and the task after it: what the page does once the chat has been painted.
@@ -295,4 +296,44 @@ test("a hidden composer is not measured", async () => {
   await stand.open(/Fixture group/);
 
   expect(room()?.style.blockSize).toBe("");
+});
+
+const checking = () => screen.getByText("Checking posting permission…");
+const after = (ms: number) => act(async () => { vi.advanceTimersByTime(ms); });
+
+test("a slow answer says after two seconds why the composer is not there yet", async () => {
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  const stand = page();
+  await stand.open(/Fixture group/);
+
+  await after(1999);
+  expect(checking().classList.contains("mtg-visually-hidden")).toBe(true);
+  await after(1);
+  expect(checking().classList.contains("mtg-send-status")).toBe(true);
+  expect(checking().classList.contains("mtg-visually-hidden")).toBe(false);
+});
+
+test("a slow answer says by the send button why nothing can be sent", async () => {
+  const stand = page();
+  await stand.visit(/Fixture group/, allowed);
+  await stand.open(/Fixture friend/);
+  await stand.answer(allowed);
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  await stand.open(/Fixture group/);
+
+  expect(checking().classList.contains("mtg-visually-hidden")).toBe(true);
+  await after(2000);
+  // laid over the composer, so that its height stays
+  expect(checking().classList.contains("mtg-composer-checking")).toBe(true);
+  expect(checking().closest(".mtg-composer-card")).not.toBeNull();
+});
+
+test("a slow channel says it in the line held for the refusal", async () => {
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  const stand = page();
+  await stand.open(/Fixture channel/);
+
+  await after(2000);
+  expect(checking().classList.contains("mtg-visually-hidden")).toBe(false);
+  expect(checking().closest("[data-posting]")?.textContent).toBe("Checking posting permission…");
 });
