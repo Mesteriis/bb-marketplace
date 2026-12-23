@@ -228,6 +228,12 @@ function TelegramPanel({ subPath }: PluginNavPanelProps) {
   useEffect(() => {
     try { localStorage.setItem("makosh.telegram.messageDoubleClick", messageDoubleClick); } catch {}
   }, [messageDoubleClick]);
+  const [openOnPress, setOpenOnPress] = useState(() => {
+    try { return localStorage.getItem("makosh.telegram.openOnPress") !== "off"; } catch { return true; }
+  });
+  useEffect(() => {
+    try { localStorage.setItem("makosh.telegram.openOnPress", openOnPress ? "on" : "off"); } catch {}
+  }, [openOnPress]);
   const [unreadBadgeMode, setUnreadBadgeMode] = useState<"chats" | "messages">(() => {
     try { if (localStorage.getItem("makosh.telegram.unreadMode") === "messages") return "messages"; } catch {}
     return "chats";
@@ -2291,7 +2297,7 @@ function TelegramPanel({ subPath }: PluginNavPanelProps) {
         if (!chat || chat.id !== id || !close()) return false;
         openMessage(chat, messageId, topicId);
         return true;
-      })} />, accountLabel: auth.accountLabel, storyActions, communityActions, communityRevision, collapsedCommunities, folderCommunities, exportChat, unreadBadges, messageDoubleClick, foregroundNotices,
+      })} />, accountLabel: auth.accountLabel, storyActions, communityActions, communityRevision, collapsedCommunities, folderCommunities, exportChat, unreadBadges, messageDoubleClick, openOnPress, foregroundNotices,
       setViewedChat,
       desktopNoticeTarget: desktopNoticeTarget?.connection === connection ? desktopNoticeTarget?.notice : undefined,
       completeDesktopNotice: () => setDesktopNoticeTarget(undefined),
@@ -2309,7 +2315,7 @@ function TelegramPanel({ subPath }: PluginNavPanelProps) {
       openFolders={openFolders} read={readCache} setLimit={setCacheLimit} clear={clearCache} clearChat={clearChatCache} openDevicesRequest={openDevicesRequest}
       openQuickReplyRequest={openQuickReplyRequest} closeQuickReply={() => setQuickReplyReview(undefined)}
       calls={<IncomingCallSettings key={connection} actions={incomingCallSettings} audioAvailable={privateCall?.available} />}
-      chatGestures={{ doubleClick: messageDoubleClick, setDoubleClick: setMessageDoubleClick }}
+      chatGestures={{ doubleClick: messageDoubleClick, setDoubleClick: setMessageDoubleClick, openOnPress, setOpenOnPress }}
       accounts={accountsPanel} automaticPlayback={automaticPlayback && <AutomaticPlaybackSettings policy={automaticPlayback} save={saveAutomaticPlayback} />} automaticDownloads={automaticMedia && <AutomaticMediaSettings policy={automaticMedia} save={saveAutomaticMedia} />} downloads={(close) => <DownloadQueue actions={downloadQueueActions} changed={currentDownloadActivity?.revision} openSource={openMessage && (async ({ id, messageId, topicId }) => {
         const chat = await loadNotificationChat(id);
         if (!chat || chat.id !== id || !close()) return false;

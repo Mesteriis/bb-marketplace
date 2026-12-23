@@ -179,7 +179,9 @@ import { MessageNotificationBanner, MessageNotificationCenter, MessageNotificati
 
 import { attachmentReply, composerMediaReply, drawnPhotoReplyId, originalAttachment, photoAttachmentReply, createAccountDrafts, createDraftStash, textDraftAttachment, useDraftRecord, useDraftStashCheck, type AccountDrafts, type ComposerReply, type DraftAttachment, type StashedDraft } from "./local-drafts.ts";
 import { forgetConversationLocation, readConversationLocation, rememberConversationLocation } from "./conversation-location.ts";
+import { isCapturingNote } from "./note-recorder.tsx";
 import { useSentTextMotion } from "./sent-text-motion.ts";
+import { OpeningUnconfirmed, useUnconfirmedOpening } from "./unconfirmed-opening.ts";
 import type { ConversationLocation, ResumedConversation } from "../core/contract.ts";
 
 type ReplyChatPicker = ComponentProps<typeof TelegramChatPickerDialog>;
@@ -198,6 +200,8 @@ type Live = MessageSelectionActions & PinnedForumTopicActions & Partial<Pick<For
   messageViewers?: MessageViewerLoader;
   unreadBadges?: ReadonlyMap<ChatList, number>;
   messageDoubleClick?: MessageDoubleClick;
+  /** Opens a chat on the press of the main mouse button and confirms it on release; on unless switched off. */
+  openOnPress?: boolean;
   loadLocationMap?: LoadLocationMap;
   loadSharedContact?: LoadSharedContact;
   translateMessage?: TranslateMessage;
@@ -496,6 +500,7 @@ export function TelegramPage({ live, boundChat, draftStorage, navigation, connec
   const loadLocalHistory = live?.list !== "saved" && !boundChat ? live?.loadLocalHistory : undefined;
   const loadUnreadHistory = live?.list !== "saved" ? live?.loadUnreadHistory : undefined;
   const [activeId, setActiveId] = useState(boundChat?.id ?? (live ? "" : demoChats[0]!.id));
+  const { unconfirmed, opening: pressed } = useUnconfirmedOpening(activeId);
   const liveRevision = live?.chatRevisions?.get(activeId) ?? live?.liveRevision;
   const opening = useRef<{ id: string; load: typeof loadUnreadHistory; local?: Promise<HistoryPage | null>; revision?: number; page: Promise<HistoryPage | null> }>(undefined);
   // A chat remembered but not showable from memory reads its local page as a chat not remembered does.
@@ -688,16 +693,16 @@ export function TelegramPage({ live, boundChat, draftStorage, navigation, connec
     return () => { current = false; };
   }, [navigationScope, restoreConversation, restoredScope, selectNavigationList]);
   useEffect(() => {
-    if (!navigationScope || !showConversation || !activeId || navigationList === undefined) return;
+    if (!navigationScope || !showConversation || !activeId || navigationList === undefined || unconfirmed) return;
     rememberConversationLocation(navigationScope, {
       id: activeId, list: navigationList,
       ...(topicsOpen && navigationTopic?.chatId === activeId && { topicId: navigationTopic.id }),
     });
-  }, [activeId, navigationList, navigationScope, navigationTopic, showConversation, topicsOpen]);
+  }, [activeId, navigationList, navigationScope, navigationTopic, showConversation, topicsOpen, unconfirmed]);
   const [discussion, setDiscussion] = useState<{ chatId: string; postId: string }>();
   const activeDiscussion = discussion?.chatId === activeId ? discussion : undefined;
   const overlayOpen = browsingSaved || (searching && !sharedLibraryOpen) || topicsOpen || !!activeDiscussion;
-  useViewedChat(showConversation && !overlayOpen && activeId ? activeId : null, live?.setViewedChat);
+  useViewedChat(showConversation && !overlayOpen && !unconfirmed && activeId ? activeId : null, live?.setViewedChat);
   const [editing, setEditing] = useState<{ chat: string; message: Message; text: string; busy: boolean; error?: string }>();
   const [joinStatus, setJoinStatus] = useState<Record<string, ChatJoinResult | "joining" | undefined>>({});
   const [paidReview, setPaidReview] = useState<{ key: string; attachment?: DraftAttachment }>();
@@ -741,6 +746,7 @@ export function TelegramPage({ live, boundChat, draftStorage, navigation, connec
   const communityBrowser = useRef<CommunityBrowserController>(null);
   const moreChats = useRef<HTMLLIElement>(null);
   const history = useRef<HTMLOListElement>(null);
+  const conversationPane = useRef<HTMLElement>(null);
   const captureSendMotion = useSentTextMotion(overlayOpen || !showConversation ? "" : activeId);
   const [awayFromLatest, setAwayFromLatest] = useState(false);
   const autoPagination = typeof IntersectionObserver === "function";
@@ -1313,7 +1319,7 @@ export function TelegramPage({ live, boundChat, draftStorage, navigation, connec
     return confirmed;
   });
 
-  const readVisibleHistory = !!selectedHistory?.page && !selectedHistory.local && !selectedHistory.preview && showConversation && !overlayOpen && !edit && !migration && live?.list !== "saved"
+  const readVisibleHistory = !unconfirmed && !!selectedHistory?.page && !selectedHistory.local && !selectedHistory.preview && showConversation && !overlayOpen && !edit && !migration && live?.list !== "saved"
     && readPausedChat !== activeId && markStatus[activeId] !== "busy";
   const unreadEffects = useMemo(() => new Map(
     inbox === undefined ? [] : (selectedHistory?.page?.messages ?? [])
@@ -2477,13 +2483,60 @@ export function TelegramPage({ live, boundChat, draftStorage, navigation, connec
         }] : []),
       ];
     }
+    // A narrow pane shows the conversation instead of the list, which would take the row from under the pointer.
+    function conversationBeside() {
+      const pane = conversationPane.current;
+      return !!pane && getComputedStyle(pane).display !== "none";
+    }
+    function show(chat: Chat) {
+      setDetailsRequest(undefined);
+      if (chat.id !== activeId) {
+        beginOpening(chat);
+        setReadPausedChat(undefined);
+        setSearchView(undefined);
+        setForumView(undefined);
+      }
+      setSelectedChat(chat);
+      setActiveId(chat.id);
+      setShowConversation(true);
+    }
+    function opened(chat: Chat) {
+      if (search && chatList === "main") recordSearchChat(chat.id);
+      scheduleConversationFocus();
+    }
+    function restorePoint() {
+      const topic = activeForumTopic.current;
+      const forum = forumView?.chatId === activeId && topic ? { ...forumView, topic } : topic ? { chatId: activeId, topic } : forumView;
+      return () => {
+        if (selectedChat && selectedChat.id === activeId) beginOpening(selectedChat);
+        setSelectedChat(selectedChat);
+        setActiveId(activeId);
+        setShowConversation(showConversation);
+        setDetailsRequest(detailsRequest);
+        setReadPausedChat(readPausedChat);
+        setSearchView(searchView);
+        setForumView(forum);
+      };
+    }
     rowActions.current = {
       press(chat) {
-        if (!loadLocalHistory || !loadUnreadHistory || publicLink || chat.historyRestricted
+        if (publicLink || linkedChat(chat)) return;
+        if ((live?.openOnPress ?? true) && conversationBeside() && !isCapturingNote()) {
+          if (chat.id === activeId && showConversation) return;
+          const restore = restorePoint();
+          switchTimer?.start(chat.id);
+          show(chat);
+          pressed.begin({ chatId: chat.id, restore, commit: () => opened(chat) });
+          return;
+        }
+        if (!loadLocalHistory || !loadUnreadHistory || chat.historyRestricted
           || historyView.get(chat.id) || shownFromMemory(chat.id)) return;
         latestHistory.press(chat.id, loadLocalHistory, live?.chatRevisions?.get(chat.id) ?? live?.liveRevision);
       },
-      cancelPress: latestHistory.cancelPress,
+      cancelPress(chat) {
+        pressed.cancel(chat.id);
+        latestHistory.cancelPress();
+      },
       context: (chat, event) => objectMenu.onContextMenu(event, menu(chat)),
       key: (chat, event) => objectMenu.onKeyDown(event, menu(chat)),
       startDrag(chat, event) {
@@ -2496,7 +2549,10 @@ export function TelegramPage({ live, boundChat, draftStorage, navigation, connec
         event.dataTransfer.setData(chatFolderDragType, "chat");
       },
       endDrag() { draggedChat.current = undefined; setFolderDropTarget(undefined); },
-      select(chat) {
+      select(chat, pointer) {
+        if (pressed.clicked(chat.id, pointer)) return;
+        pressed.drop();
+        if (!pointer) latestHistory.cancelPress();
         if (chat.id !== activeId) switchTimer?.start(chat.id);
         const linked = linkedChat(chat);
         if (linked && openLinkedMessage(linked)) return;
@@ -2504,18 +2560,8 @@ export function TelegramPage({ live, boundChat, draftStorage, navigation, connec
           openPublicLink(chat, publicLink);
           return;
         }
-        if (search && chatList === "main") recordSearchChat(chat.id);
-        setDetailsRequest(undefined);
-        if (chat.id !== activeId) {
-          beginOpening(chat);
-          setReadPausedChat(undefined);
-          setSearchView(undefined);
-          setForumView(undefined);
-        }
-        setSelectedChat(chat);
-        setActiveId(chat.id);
-        setShowConversation(true);
-        scheduleConversationFocus();
+        show(chat);
+        opened(chat);
       },
     };
   });
@@ -2567,6 +2613,7 @@ export function TelegramPage({ live, boundChat, draftStorage, navigation, connec
   </div>;
 
   return (
+    <OpeningUnconfirmed.Provider value={unconfirmed}>
     <CurrentPostingRights.Provider value={postingChat && permissions ? { chatId: postingChat, permissions } : undefined}>
     <InstalledEmojiPacks.Provider value={live?.installedEmoji}>
     <OpenTelegramMessageLink.Provider value={resolveMessageLink || loadLinkedStickerPack || previewInvite || previewFolderInvite || resolveStoryLink || resolveStoryAlbumLink || resolveBotStartLink || resolveTemporaryContact || resolveBusinessChat || findChats || live?.launchMiniApp || live?.attachmentMiniAppLinks || resolveBoostLink || live?.resolveCollectibleGift || managedBotLinks || gameLinks || loadInstantView || canOpenWallpaper ? async (url, signal, options) => {
@@ -3243,7 +3290,7 @@ export function TelegramPage({ live, boundChat, draftStorage, navigation, connec
         <NotePlaybackReceipt.Provider value={live?.markNotePlayed}>
         <ChatSenderBan.Provider value={permissions?.canBanChatSenders && active && live?.banMessageChatSender
           ? { chatId: active.id, chatName: active.name, ban: live.banMessageChatSender } : undefined}>
-        <section className="mtg-conversation" data-shared-library={sharedLibraryOpen || undefined} data-chat-background={!!(active?.backgroundColor || active?.backgroundFill)}
+        <section ref={conversationPane} className="mtg-conversation" data-shared-library={sharedLibraryOpen || undefined} data-chat-background={!!(active?.backgroundColor || active?.backgroundFill)}
           data-chat-wallpaper={patternUrl ? "pattern" : wallpaper ? active?.backgroundPhotoBlurred ? "blurred" : "true" : undefined} style={{
           "--mtg-chat-accent": active?.themeAccent ? `${active.themeAccent}55` : undefined,
           "--mtg-chat-background": active?.backgroundFill ? backgroundFillStyle(active.backgroundFill) : active?.backgroundColor,
@@ -4317,6 +4364,7 @@ export function TelegramPage({ live, boundChat, draftStorage, navigation, connec
     </OpenInstantView.Provider></OpenMiniApp.Provider>{objectMenu.content}</div></MusicPlaybackProvider></PlaybackHistoryProvider></LocationMapLoader.Provider></TranslateMessageService.Provider></TranslationDefault.Provider></InstantViewPlaybackLoader.Provider></InstantViewIconLoader.Provider></InstantViewPhotoLoader.Provider></InstantViewMapLoader.Provider></InstantViewDocumentSaver.Provider></InstantViewLoader.Provider></OpenSharedContact.Provider></OpenExternalReply.Provider></OpenForwardedPost.Provider></OpenMessageStory.Provider></OpenReactionPerson.Provider></OpenInlineBotProfile.Provider></InstantViewMentionOpen.Provider></InstantViewTagSearch.Provider></InstantViewShare.Provider></UseInlineBotInOtherChat.Provider></UseInlineBotDraft.Provider></OpenTelegramMessageLink.Provider>
     </InstalledEmojiPacks.Provider>
     </CurrentPostingRights.Provider>
+    </OpeningUnconfirmed.Provider>
   );
 }
 

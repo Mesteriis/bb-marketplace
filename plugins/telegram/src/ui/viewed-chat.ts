@@ -1,11 +1,13 @@
-import { useEffect } from "react";
+import { useContext, useEffect } from "react";
+import { OpeningUnconfirmed } from "./unconfirmed-opening.ts";
 
 export type ReportViewedChat = (view: string, chatId: string | null, topicId?: number) => void;
 
 /** Tells the host which conversation this document shows while it is visible and focused. */
 export function useViewedChat(chatId: string | null, report: ReportViewedChat | undefined, topicId?: number) {
+  const unconfirmed = useContext(OpeningUnconfirmed);
   useEffect(() => {
-    if (!chatId || !report) return;
+    if (!chatId || !report || unconfirmed) return;
     const view = crypto.randomUUID();
     let shown = false;
     const update = () => {
@@ -26,5 +28,5 @@ export function useViewedChat(chatId: string | null, report: ReportViewedChat | 
       document.removeEventListener("visibilitychange", update);
       if (shown) report(view, null, undefined);
     };
-  }, [chatId, report, topicId]);
+  }, [chatId, report, topicId, unconfirmed]);
 }

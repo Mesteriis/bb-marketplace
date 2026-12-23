@@ -22,7 +22,7 @@ const settingKeywords = {
   historyStorage: "local history archive recent cache storage messages chat disk архив чаты переписка сообщения локальная история кэш кеш диск хранение",
   cache: "media cache storage disk size limit clear cleanup keep unused days retention expire кэш кеш диск очистка лимит срок хранения дней",
   keyboardShortcuts: "keyboard shortcuts hotkeys help keybindings горячие клавиши сочетания клавиатура",
-  chatGestures: "chat gestures double click mouse reply quick reaction чат жесты двойной клик щелчок ответ реакция",
+  chatGestures: "chat gestures double click mouse reply quick reaction open press чат жесты двойной клик щелчок ответ реакция открытие нажатие",
   automaticPlayback: "automatic autoplay playback video gif видео гиф автовоспроизведение",
   automaticDownloads: "automatic auto media download photo video document wifi cache автоматическая загрузка фото видео файлы",
   downloads: "downloads files queue pause загрузки скачивание файлы",
@@ -86,7 +86,10 @@ export function CacheSettings({ historyStorage, read, setLimit, clear, clearChat
   closeQuickReply?: () => void;
   automaticDownloads?: ReactNode;
   automaticPlayback?: ReactNode;
-  chatGestures?: { doubleClick: MessageDoubleClick; setDoubleClick: (action: MessageDoubleClick) => void };
+  chatGestures?: {
+    doubleClick: MessageDoubleClick; setDoubleClick: (action: MessageDoubleClick) => void;
+    openOnPress: boolean; setOpenOnPress: (value: boolean) => void;
+  };
   downloads?: ReactNode | ((close: () => boolean) => ReactNode);
   notifications?: ReactNode;
   calls?: ReactNode;
@@ -350,6 +353,9 @@ export function CacheSettings({ historyStorage, read, setLimit, clear, clearChat
           <option value="reaction">{tr("Quick reaction")}</option>
           <option value="off">{tr("Do nothing")}</option>
         </select></label>
+        <label><input type="checkbox" checked={chatGestures.openOnPress}
+          onChange={(event) => chatGestures.setOpenOnPress(event.currentTarget.checked)} />
+          {tr("Open a chat as the mouse button goes down")}</label>
       </details></section>}
       {network != null && <section {...sectionProps("network")}>{network}</section>}
       {dataExport != null && <section {...sectionProps("dataExport")}>{dataExport}</section>}

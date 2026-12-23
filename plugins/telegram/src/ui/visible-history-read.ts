@@ -1,5 +1,6 @@
-import { useEffect, useRef, type RefObject } from "react";
+import { useContext, useEffect, useRef, type RefObject } from "react";
 import type { Message } from "../core/demo.ts";
+import { OpeningUnconfirmed } from "./unconfirmed-opening.ts";
 
 export type MarkHistoryRead = (chatId: string, messageId: string, topicId?: number, clearUnreadMark?: true) => Promise<boolean>;
 
@@ -28,11 +29,12 @@ export function useVisibleHistoryRead({ list, chatId, topicId, messageIds, enabl
   mark?: MarkHistoryRead;
   onVisible?: (ids: readonly string[]) => void;
 }) {
+  const unconfirmed = useContext(OpeningUnconfirmed);
   const state = useRef<ReadState>({});
   const recheck = useRef<(() => void) | undefined>(undefined);
   useEffect(() => { state.current = {}; }, [chatId, topicId]);
   useEffect(() => {
-    if (!enabled || (!mark && !onVisible) || !messageIds || typeof IntersectionObserver !== "function") return;
+    if (!enabled || unconfirmed || (!mark && !onVisible) || !messageIds || typeof IntersectionObserver !== "function") return;
     const history = list.current;
     if (!history) return;
     const ids = new Set(messageIds.split(" "));
@@ -162,7 +164,7 @@ export function useVisibleHistoryRead({ list, chatId, topicId, messageIds, enabl
       document.removeEventListener("visibilitychange", onVisibilityChange);
       window.removeEventListener("online", retryVisibleRead);
     };
-  }, [chatId, topicId, messageIds, enabled, clearUnreadMark, list, mark, onVisible]);
+  }, [chatId, topicId, messageIds, enabled, clearUnreadMark, list, mark, onVisible, unconfirmed]);
 }
 
 function overlapsReadViewport(row: DOMRectReadOnly, scrollport: DOMRectReadOnly, viewport: DOMRectReadOnly) {

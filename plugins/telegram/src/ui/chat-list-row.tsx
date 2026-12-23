@@ -10,8 +10,8 @@ import { displayMessagePreview } from "./i18n/message-labels.ts";
 
 export type ChatRowActions = {
   press(chat: Chat): void;
-  cancelPress(): void;
-  select(chat: Chat): void;
+  cancelPress(chat: Chat): void;
+  select(chat: Chat, pointer: boolean): void;
   context(chat: Chat, event: MouseEvent): void;
   key(chat: Chat, event: KeyboardEvent): void;
   startDrag(chat: Chat, event: DragEvent): void;
@@ -48,17 +48,14 @@ export const ChatListRow = memo(function ChatListRow({
         if (preview && !selected && event.pointerType === "mouse" && event.button === 0
           && !event.ctrlKey && !event.metaKey && !event.shiftKey && !event.altKey) actions.current?.press(chat);
       }}
-      onPointerCancel={() => actions.current?.cancelPress()}
-      onPointerLeave={() => actions.current?.cancelPress()}
+      onPointerCancel={() => actions.current?.cancelPress(chat)}
+      onPointerLeave={() => actions.current?.cancelPress(chat)}
       onDragStart={event => {
-        actions.current?.cancelPress();
+        actions.current?.cancelPress(chat);
         actions.current?.startDrag(chat, event);
       }}
       onDragEnd={() => actions.current?.endDrag()}
-      onClick={event => {
-        if (!event.detail) actions.current?.cancelPress();
-        actions.current?.select(chat);
-      }}>
+      onClick={event => actions.current?.select(chat, !!event.detail)}>
       <Avatar key={chat.avatarFileId} chat={chat} load={loadAvatar} />
       <span className="mtg-row-body">
         <span className="mtg-row-line"><strong title={chat.name}>{chat.name}</strong>
