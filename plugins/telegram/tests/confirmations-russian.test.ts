@@ -1,6 +1,6 @@
 // Необратимые подтверждения целиком: фраза, склеенная так же, как в разметке, вместе с подставленным именем.
 import { expect, test } from "vitest";
-import { makeTelegramTranslator } from "../src/ui/i18n/index.tsx";
+import { makeTelegramPlural, makeTelegramTranslator } from "../src/ui/i18n/index.tsx";
 
 const ru = makeTelegramTranslator("ru");
 const say = (...parts: (string | [string])[]) => parts.map((part) => Array.isArray(part) ? part[0] : ru(part)).join("");
@@ -46,4 +46,22 @@ test.each([
   ["Confirm deletion", "Подтвердить удаление"], ["Confirm album deletion", "Удалить альбом"], ["Confirm folder deletion", "Удалить папку"], ["Keep message", "Оставить"],
 ])("button %s", (key, expected) => {
   expect(ru(key)).toBe(expected);
+});
+
+// Оплата и обмен: фраза склеивается так же, как в разметке; число склоняется.
+const stars = (count: number) => makeTelegramPlural("ru")(count, "{0} Stars", "{0} Stars", [count]);
+
+test.each([
+  ["покупка медиа", say("Spend ", ["5"], " Stars to unlock this media?"), "Списать звёзды: 5 — и открыть это медиа?"],
+  ["покупка перепродажи", say("Send ", ["Мишка"], " to ", ["Анна"], " for ", [stars(21)], ["?"]), "Отправить Мишка — получатель: Анна — цена: 21 звезда?"],
+  ["ставка", say("Place a bid of ", ["40"], " Stars for ", ["Анна"], ["?"]), "Сделать ставку в звёздах: 40 — получатель: Анна?"],
+  ["подарок", say("Send ", ["Мишка"], " to ", ["Анна"], " for ", [stars(2)], ["?"]), "Отправить Мишка — получатель: Анна — цена: 2 звезды?"],
+  ["передача подарка", say("Transfer ", ["Мишка"], " to ", ["Анна"], ["?"]), "Передать Мишка — получатель: Анна?"],
+  ["обмен на звёзды", say("Convert ", ["Мишка"], [" "], [makeTelegramPlural("ru")(1, "to {0} Stars?", "to {0} Stars?", [1])], " This permanently removes the gift."),
+    "Обменять Мишка на 1 звезду? Подарок будет удалён навсегда."],
+  ["убрать сведения о подарке", say("Permanently remove the original sender, recipient and message from ", ["Мишка"], " for ", [stars(5)], ["?"]),
+    "Навсегда убрать отправителя, получателя и сообщение из подарка Мишка — цена: 5 звёзд?"],
+  ["отключение подписки", say("Stop future charges for this subscription?"), "Отключить будущие списания за эту подписку?"],
+])("%s", (_name, shown, expected) => {
+  expect(shown).toBe(expected);
 });

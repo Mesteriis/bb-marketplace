@@ -448,8 +448,8 @@ function BrowseGiftCatalog({ id, recipient, load, actions, shortcut }: {
           {verification?.gift === gift.id && verification.quote?.state === "available" && verification.quote.confirmation
             && recipient && actions.send && (confirming
               ? <div role="group" aria-label={tr("Confirm gift")}>
-                <p>{tr("Send ")}<bdi>{gift.title}</bdi>{tr(" to ")}<bdi>{recipient}</bdi>{tr(" for ")}{catalogNumber.format(
-                  verification.quote.stars + (options.upgrade ? verification.quote.upgradeStars ?? 0 : 0))}{tr(" Stars?")}</p>
+                <p>{tr("Send ")}<bdi>{gift.title}</bdi>{tr(" to ")}<bdi>{recipient}</bdi>{tr(" for ")}{plural(verification.quote.stars + (options.upgrade ? verification.quote.upgradeStars ?? 0 : 0), "{0} Stars", "{0} Stars",
+                  [catalogNumber.format(verification.quote.stars + (options.upgrade ? verification.quote.upgradeStars ?? 0 : 0))])}?</p>
                 {options.upgrade && <p>{tr("Includes the gift upgrade.")}</p>}
                 <p>{options.showSenderPublicly ? tr("Your name and gift message can be shown publicly.")
                   : tr("Only the recipient can see your name and gift message.")}</p>
@@ -479,15 +479,15 @@ function BrowseGiftCatalog({ id, recipient, load, actions, shortcut }: {
   </section>;
 }
 
-function giftListingPrice(price: GiftResalePrice) {
-  return price.currency === "stars" ? `${catalogNumber.format(price.amount)} Stars` : `${catalogNumber.format(price.amount / 100)} TON`;
+function giftListingPrice(price: GiftResalePrice, plural: ReturnType<typeof useTelegramLocale>["plural"]) {
+  return price.currency === "stars" ? plural(price.amount, "{0} Stars", "{0} Stars", [catalogNumber.format(price.amount)]) : `${catalogNumber.format(price.amount / 100)} TON`;
 }
 
 function GiftListingEditor({ source, gift, current, review, confirm, busy, cancel }: {
   source: string; gift: string; current: GiftResalePrice | null; busy: boolean; cancel: () => void;
   review: NonNullable<ProfileGiftActions["reviewListing"]>; confirm: (token: string) => void;
 }) {
-  const { t: tr } = useTelegramLocale();
+  const { t: tr, plural } = useTelegramLocale();
   const [currency, setCurrency] = useState<GiftResalePrice["currency"]>(current?.currency ?? "stars");
   const [amount, setAmount] = useState(current ? String(current.currency === "gram" ? current.amount / 100 : current.amount) : "");
   const [quote, setQuote] = useState<NonNullable<Awaited<ReturnType<typeof review>>>>();
@@ -510,9 +510,9 @@ function GiftListingEditor({ source, gift, current, review, confirm, busy, cance
     finally { setLoading(false); }
   }
   return <div role="group" aria-label={tr("Gift resale listing")}>
-    {current && <p>{tr("Listed at ")}{giftListingPrice(current)}.</p>}
+    {current && <p>{tr("Listed at ")}{giftListingPrice(current, plural)}.</p>}
     {quote ? <>
-      <p>{quote.price ? tr("List the gift for {0}?", [giftListingPrice(quote.price)]) : tr("Remove this gift from sale?")}</p>
+      <p>{quote.price ? tr("List the gift for {0}?", [giftListingPrice(quote.price, plural)]) : tr("Remove this gift from sale?")}</p>
       {quote.earningsPerMille !== undefined && <p>{tr("You receive ")}{catalogNumber.format(quote.earningsPerMille / 10)}{tr("% of the sale price.")}</p>}
       <button type="button" className="mtg-action" disabled={busy} onClick={() => confirm(quote.confirmation)}>{tr("Confirm resale change")}</button>
       <button type="button" className="mtg-action" disabled={busy} onClick={() => setQuote(undefined)}>{tr("Back to resale price")}</button>
@@ -597,7 +597,7 @@ function GiftTransferReview({ source, gift, title, actions, busy, cancel, confir
 }
 
 export function ProfileGifts({ id, recipient, actions, own = false }: { id: string; recipient?: string; actions: ProfileGiftActions; own?: boolean }) {
-  const { t: tr } = useTelegramLocale();
+  const { t: tr, plural } = useTelegramLocale();
   const [open, setOpen] = useState(false);
   const [collections, setCollections] = useState<ProfileGiftCollections>([]);
   const [collection, setCollection] = useState<number>();
@@ -972,7 +972,7 @@ export function ProfileGifts({ id, recipient, actions, own = false }: { id: stri
                 onClick={() => { setEditNotice(""); setListing(receivedId); }}>{tr("Manage gift resale")}</button>)}
           {canManage && receivedId && canDropOriginalDetails && actions.reviewDropDetails && actions.confirmDropDetails
             && (dropDetails?.gift === receivedId ? <div role="group" aria-label={tr("Confirm removal of gift details")}>
-              <p>{tr("Permanently remove the original sender, recipient and message from ")}<bdi>{title}</bdi>{tr(" for ")}{catalogNumber.format(dropDetails.stars)}{tr(" Stars?")}</p>
+              <p>{tr("Permanently remove the original sender, recipient and message from ")}<bdi>{title}</bdi>{tr(" for ")}{plural(dropDetails.stars, "{0} Stars", "{0} Stars", [catalogNumber.format(dropDetails.stars)])}?</p>
               <button type="button" className="mtg-action" disabled={busy} onClick={() => void confirmDropDetails()}>{tr("Confirm removal of gift details")}</button>
               <button type="button" className="mtg-action" disabled={busy} onClick={() => setDropDetails(undefined)}>{tr("Cancel removal")}</button>
             </div> : <button type="button" className="mtg-action" disabled={busy || !!upgrade || !!conversion || !!transfer || !!dropDetails || !!listing}
@@ -996,7 +996,7 @@ export function ProfileGifts({ id, recipient, actions, own = false }: { id: stri
               onClick={() => void reviewUpgrade(receivedId)}>{tr("Review gift upgrade")}</button>)}
           {canManage && receivedId && conversionStars !== undefined && actions.reviewConversion && actions.confirmConversion
             && (conversion?.gift === receivedId ? <div role="group" aria-label={tr("Confirm gift conversion")}>
-              <p>{tr("Convert ")}<bdi>{title}</bdi>{tr(" to ")}{catalogNumber.format(conversion.stars)}{tr(" Stars? This permanently removes the gift.")}</p>
+              <p>{tr("Convert ")}<bdi>{title}</bdi>{" "}{plural(conversion.stars, "to {0} Stars?", "to {0} Stars?", [catalogNumber.format(conversion.stars)])}{tr(" This permanently removes the gift.")}</p>
               <button type="button" className="mtg-action" disabled={busy} onClick={() => void confirmConversion()}>{tr("Confirm conversion")}</button>
               <button type="button" className="mtg-action" disabled={busy} onClick={() => setConversion(undefined)}>{tr("Cancel")}</button>
             </div> : <button type="button" className="mtg-action" disabled={busy || !!conversion || !!upgrade || !!transfer || !!dropDetails || !!listing}
