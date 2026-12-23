@@ -22,7 +22,7 @@ function world(respond: (query: TdObject) => TdObject | undefined = () => undefi
     if (own) return own;
     if (query["@type"] === "getAuthorizationState") return { "@type": "authorizationStateReady" };
     if (query["@type"] === "getChat" && query.chat_id === group) return { "@type": "chat", id: group, title: "Fixture group",
-      type: { "@type": "chatTypeSupergroup", supergroup_id: 177, is_channel: false }, permissions: { ...rights } };
+      type: { "@type": "chatTypeSupergroup", supergroup_id: 177, is_channel: false }, permissions: { "@type": "chatPermissions", ...rights } };
     if (query["@type"] === "getSupergroup") return { "@type": "supergroup", id: 177, is_channel: false,
       status: { "@type": "chatMemberStatusMember" } };
     throw new Error(`Unexpected fixture query ${query["@type"]}`);
@@ -43,5 +43,139 @@ test("an ordinary send asks the shared rule", async () => {
     rule.broken = true;
     await expect(session.sendText(String(group), "Synthetic text")).resolves.toMatchObject({ state: "failed" });
     expect(sent("sendMessage")).toHaveLength(0);
+  } finally { await session.close(); }
+});
+
+const source = 42, friend = 43, saved = 7;
+const toGroup = { id: String(group), name: "Fixture group", kind: "Group" as const };
+const toFriend = { id: String(friend), name: "Fixture friend", kind: "Direct message" as const };
+const toSaved = { id: String(saved), name: "Saved Messages", kind: "Direct message" as const };
+
+/** Пересылка сообщения 12 из чата 42; вид исходного сообщения — `content.kind`. */
+function forwarding() {
+  const content = { kind: "messageText" };
+  const fixture = world((query) => {
+    switch (query["@type"]) {
+      case "getChat": return query.chat_id === group ? undefined : { "@type": "chat", id: query.chat_id,
+        title: query.chat_id === friend ? "Fixture friend" : query.chat_id === saved ? "Me" : "Fixture source",
+        type: { "@type": "chatTypePrivate", user_id: query.chat_id } };
+      case "getOption": return { "@type": "optionValueString", value: "1.8.0" };
+      case "getMe": return { "@type": "user", id: saved };
+      case "getMessage": return { "@type": "message", id: 12, chat_id: source, content: { "@type": content.kind } };
+      case "getMessageProperties": return { "@type": "messageProperties", can_be_forwarded: true };
+      case "forwardMessages": return { "@type": "messages", messages: [{ "@type": "message", id: 25, chat_id: query.chat_id }] };
+      case "sendMessage": return { "@type": "message", id: 26, chat_id: query.chat_id, is_outgoing: true, date: 1700000000,
+        content: { "@type": "messageText", text: { "@type": "formattedText", text: "Synthetic", entities: [] } } };
+      default: return undefined;
+    }
+  });
+  return { ...fixture, content };
+}
+
+test.each([
+  ["messagePhoto", "can_send_photos"], ["messageDocument", "can_send_documents"],
+  ["messagePoll", "can_send_polls"], ["messageVoiceNote", "can_send_voice_notes"],
+])("forwarding %s into a group follows its %s right, though text is allowed", async (kind, right) => {
+  const { session, rights, content, sent, ready } = forwarding();
+  content.kind = kind;
+  rights[right] = false;
+  try {
+    await ready();
+    await expect(session.forwardMessage(String(source), "12", toGroup)).resolves.toBe("refused");
+    await expect(session.forwardSelectedMessages(String(source), ["12"], toGroup)).resolves.toBe("refused");
+    expect(sent("forwardMessages")).toHaveLength(0);
+    rights[right] = true;
+    await expect(session.forwardMessage(String(source), "12", toGroup)).resolves.toBe("sent");
+    expect(sent("forwardMessages")).toHaveLength(1);
+  } finally { await session.close(); }
+});
+
+test("a forward the destination forbids does not send its comment either", async () => {
+  const { session, rights, content, sent, ready } = forwarding();
+  content.kind = "messagePhoto";
+  rights.can_send_photos = false;
+  try {
+    await ready();
+    await expect(session.forwardMessage(String(source), "12", toGroup, undefined, undefined, undefined, "Synthetic comment"))
+      .resolves.toBe("refused");
+    expect(sent("sendMessage")).toHaveLength(0);
+    expect(sent("forwardMessages")).toHaveLength(0);
+  } finally { await session.close(); }
+});
+
+test("a right lost while the comment was being sent refuses the forward", async () => {
+  const fixture = forwarding();
+  const { session, rights, content, sent, ready, request } = fixture;
+  content.kind = "messagePhoto";
+  const respond = request.getMockImplementation()!;
+  request.mockImplementation(async (query) => {
+    const result = await respond(query);
+    if (query["@type"] === "sendMessage") rights.can_send_photos = false;
+    return result;
+  });
+  try {
+    await ready();
+    await expect(session.forwardMessage(String(source), "12", toGroup, undefined, undefined, undefined, "Synthetic comment"))
+      .resolves.toBe("forwardRefusedAfterComment");
+    expect(sent("forwardMessages")).toHaveLength(0);
+  } finally { await session.close(); }
+});
+
+test.each([["a private chat", toFriend], ["Saved Messages", toSaved]])("an existing poll is forwarded to %s", async (_, target) => {
+  const { session, content, sent, ready } = forwarding();
+  content.kind = "messagePoll";
+  try {
+    await ready();
+    await expect(session.forwardMessage(String(source), "12", target)).resolves.toBe("sent");
+    expect(sent("forwardMessages")).toHaveLength(1);
+  } finally { await session.close(); }
+});
+
+test("a new poll is still refused in a private chat", async () => {
+  const { session, sent, ready } = forwarding();
+  try {
+    await ready();
+    await expect(session.sendPoll(String(friend), { question: "Synthetic question", options: ["Yes", "No"], multiple: false }))
+      .resolves.toMatchObject({ state: "failed" });
+    expect(sent("sendMessage")).toHaveLength(0);
+    await session.sendPoll(String(group), { question: "Synthetic question", options: ["Yes", "No"], multiple: false });
+    expect(sent("sendMessage")).toHaveLength(1);
+  } finally { await session.close(); }
+});
+
+test("an existing message of an unknown kind is not forwarded", async () => {
+  const { session, content, sent, ready } = forwarding();
+  content.kind = undefined as unknown as string;
+  try {
+    await ready();
+    await expect(session.forwardMessage(String(source), "12", toFriend)).resolves.toBe("refused");
+    expect(sent("forwardMessages")).toHaveLength(0);
+  } finally { await session.close(); }
+});
+
+test("an existing photo is checked as usual in a private chat", async () => {
+  const { session, content, sent, ready, request } = forwarding();
+  content.kind = "messagePhoto";
+  const respond = request.getMockImplementation()!;
+  request.mockImplementation(async (query) => query["@type"] === "getChat" && query.chat_id === friend
+    ? { "@type": "chat", id: friend, title: "Fixture friend", type: { "@type": "chatTypePrivate", user_id: friend } }
+    : respond(query));
+  try {
+    await ready();
+    rule.broken = true;
+    await expect(session.forwardMessage(String(source), "12", toFriend)).resolves.toBe("refused");
+    expect(sent("forwardMessages")).toHaveLength(0);
+    rule.broken = false;
+    await expect(session.forwardMessage(String(source), "12", toFriend)).resolves.toBe("sent");
+  } finally { await session.close(); }
+});
+
+test("forwarding asks the shared rule", async () => {
+  const { session, sent, ready } = forwarding();
+  try {
+    await ready();
+    rule.broken = true;
+    await expect(session.forwardMessage(String(source), "12", toGroup)).resolves.toBe("refused");
+    expect(sent("forwardMessages")).toHaveLength(0);
   } finally { await session.close(); }
 });

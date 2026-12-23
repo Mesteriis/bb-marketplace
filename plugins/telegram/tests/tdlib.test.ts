@@ -12433,8 +12433,9 @@ test("forwards a Telegram message with attribution only to the verified destinat
       case "getAuthorizationState": return { "@type": "authorizationStateReady" };
       case "getChat": return query.chat_id === -42
         ? { "@type": "chat", id: -42, has_protected_content: protectedSource }
-        : { "@type": "chat", id: -43, title: destinationName, type: { "@type": "chatTypeSupergroup", is_channel: true } };
-      case "getMessage": return { "@type": "message", id: 12, chat_id: -42 };
+        : { "@type": "chat", id: -43, title: destinationName, type: { "@type": "chatTypeSupergroup", supergroup_id: 43, is_channel: true } };
+      case "getSupergroup": return { "@type": "supergroup", id: 43, is_channel: true, status: { "@type": "chatMemberStatusCreator", is_member: true } };
+      case "getMessage": return { "@type": "message", id: 12, chat_id: -42, content: { "@type": "messageText" } };
       case "getMessageProperties": return { "@type": "messageProperties", can_be_forwarded: true };
       case "forwardMessages": return { "@type": "messages", messages: [{ "@type": "message", id: 25, chat_id: -43 }] };
       default: throw new Error("Unexpected fixture call");
@@ -12469,7 +12470,7 @@ test("applies the effect to the single forward after checking the private recipi
       case "getAuthorizationState": return { "@type": "authorizationStateReady" };
       case "getChat": return query.chat_id === -42 ? { "@type": "chat", id: -42 }
         : { "@type": "chat", id: 43, title: target.name, type: { "@type": "chatTypePrivate", user_id: 43 } };
-      case "getMessage": return { "@type": "message", id: 12, chat_id: -42, can_be_forwarded: true };
+      case "getMessage": return { "@type": "message", id: 12, chat_id: -42, can_be_forwarded: true, content: { "@type": "messageText" } };
       case "getMe": return { "@type": "user", id: 7, is_premium: premium };
       case "getUser": return { "@type": "user", id: 43, type: { "@type": recipientType },
         status: { "@type": "userStatusOffline", was_online: at - 3700 } };
@@ -12615,7 +12616,7 @@ test("forwards a mixed selection in order and treats partial delivery as unknown
       case "getUser": return { "@type": "user", id: 43, type: { "@type": "userTypeRegular" },
         status: { "@type": onlineStatus, was_online: 1700000000 } };
       case "getMessage": return { "@type": "message", id: query.message_id, chat_id: query.chat_id,
-        can_be_forwarded: true, has_protected_content: protectedMessage && query.message_id === 10 };
+        can_be_forwarded: true, content: { "@type": "messageText" }, has_protected_content: protectedMessage && query.message_id === 10 };
       case "forwardMessages": return { "@type": "messages", messages: [101, 102].map((id) => partial && id === 102 ? null : ({
         "@type": "message", id, chat_id: 43, scheduling_state: (query.options as TdObject | undefined)?.scheduling_state,
       })) };
@@ -12658,7 +12659,7 @@ test("binds the reviewed forum topic to forwarding and verifies Telegram's deliv
     switch (query["@type"]) {
       case "getAuthorizationState": return { "@type": "authorizationStateReady" };
       case "getChat": return { "@type": "chat", id: query.chat_id, title: "Destination fixture" };
-      case "getMessage": return { "@type": "message", id: 12, chat_id: -42, can_be_forwarded: true };
+      case "getMessage": return { "@type": "message", id: 12, chat_id: -42, can_be_forwarded: true, content: { "@type": "messageText" } };
       case "getForumTopic": return { "@type": "forumTopic", info: {
         "@type": "forumTopicInfo", chat_id: -43, forum_topic_id: 17, name,
       } };
@@ -12699,7 +12700,7 @@ test("sends a forward comment first, rechecks the source, and reports partial de
       case "getChat": return { "@type": "chat", id: query.chat_id, title: "Destination fixture",
         has_protected_content: query.chat_id === -42 && protectedSource,
         type: { "@type": "chatTypeSupergroup", supergroup_id: 43 } };
-      case "getMessage": return { "@type": "message", id: query.message_id, chat_id: -42, can_be_forwarded: true };
+      case "getMessage": return { "@type": "message", id: query.message_id, chat_id: -42, can_be_forwarded: true, content: { "@type": "messageText" } };
       case "getSupergroup": return { "@type": "supergroup", id: 43, status: { "@type": "chatMemberStatusAdministrator" } };
       case "getForumTopic": return { "@type": "forumTopic", info: {
         "@type": "forumTopicInfo", chat_id: -43, forum_topic_id: 17, name: target.topic.name,
@@ -22654,7 +22655,7 @@ test("cancels all members of a scheduled album only when the exact queue still m
 });
 
 test("forwards an exact unprotected album in order and treats a partial delivery as unknown", async () => {
-  const row = (id: number) => ({ "@type": "message", id, chat_id: -42, media_album_id: "77",
+  const row = (id: number) => ({ "@type": "message", id, chat_id: -42, media_album_id: "77", content: { "@type": "messageText" },
     can_be_forwarded: true, has_protected_content: id === 13 && protectedMember });
   let protectedMember = false;
   let partial = false;
@@ -22666,11 +22667,12 @@ test("forwards an exact unprotected album in order and treats a partial delivery
       case "getAuthorizationState": return { "@type": "authorizationStateReady" };
       case "getChat": return query.chat_id === -42 ? { "@type": "chat", id: -42 }
         : query.chat_id === 43 ? { "@type": "chat", id: 43, title: "Private fixture", type: { "@type": "chatTypePrivate", user_id: 43 } }
-        : { "@type": "chat", id: -43, title: target.name, type: { "@type": "chatTypeSupergroup", is_channel: true } };
+        : { "@type": "chat", id: -43, title: target.name, type: { "@type": "chatTypeSupergroup", supergroup_id: 43, is_channel: true } };
       case "getMe": return { "@type": "user", id: 7 };
       case "getUser": return { "@type": "user", id: 43, type: { "@type": "userTypeRegular" },
         status: { "@type": "userStatusOffline", was_online: 1700000000 } };
       case "getChatHistory": return { "@type": "messages", messages: [row(14), row(13), row(12)] };
+      case "getSupergroup": return { "@type": "supergroup", id: 43, is_channel: true, status: { "@type": "chatMemberStatusCreator", is_member: true } };
       case "getMessage": return row(Number(query.message_id));
       case "getMessageProperties": return { "@type": "messageProperties", can_be_forwarded: true, can_be_copied: copyAllowed };
       case "forwardMessages": return { "@type": "messages", messages: [21, 22, 23].map((id) => partial && id === 22

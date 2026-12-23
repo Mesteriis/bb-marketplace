@@ -3361,9 +3361,14 @@ export function createTelegram(
   }
 
   /** Свежие права чата назначения на каждый вид содержимого; неизвестный вид запрещён. */
-  async function canPost(chat_id: number, contentTypes: unknown[]) {
+  async function canPost(chat_id: number, contentTypes: unknown[], existing = false) {
     const permissions = await postingPermissions(String(chat_id));
-    return contentTypes.every((type) => allowsContent(permissions, type));
+    return contentTypes.every((type) => allowsContent(permissions, type, existing ? chat_id : undefined));
+  }
+
+  async function canForward(from_chat_id: number, ids: number[], chat_id: number) {
+    const sources = await Promise.all(ids.map((message_id) => request({ "@type": "getMessage", chat_id: from_chat_id, message_id })));
+    return canPost(chat_id, sources.map((source) => object(source.content)?.["@type"]), true);
   }
 
   async function sendContent(id: number, input_message_content: TdObject, reply?: TdObject, authorizeDispatch?: () => boolean, expectedSender?: SendIdentity, protectSharedReply = false, deliveryTimeoutMs = 6500, topic?: number | { thread: number }, deliveryOptions?: TextDelivery, onPendingUpload?: ObserveDocumentUpload, verifyReply?: () => Promise<boolean>): Promise<SendResult> {
@@ -10057,7 +10062,7 @@ export function createTelegram(
     };
     if (advanced && !await verifyOptions()) return "refused";
     const chat_id = await forwardDestination(target);
-    if (chat_id === undefined || (verifyBeforeDispatch && !await verifyBeforeDispatch())
+    if (chat_id === undefined || !await canForward(Number(chatId), ids, chat_id) || (verifyBeforeDispatch && !await verifyBeforeDispatch())
       || state !== initial || !validMediaDelivery(delivery)) return "refused";
     const topic = target.topic;
     if (!annotation) return forwardMessages(chatId, chat_id, ids, topic?.id, requireAlbum, presentation, delivery);
@@ -10076,7 +10081,7 @@ export function createTelegram(
 
     try {
       if ((advanced && !await verifyOptions())
-        || await forwardDestination(target) !== chat_id || !await annotation.verifySource()
+        || await forwardDestination(target) !== chat_id || !await canForward(Number(chatId), ids, chat_id) || !await annotation.verifySource()
         || state !== initial || !validMediaDelivery(delivery)) return "forwardRefusedAfterComment";
       const result = await forwardMessages(chatId, chat_id, ids, topic?.id, requireAlbum, presentation, delivery);
       return result === "sent" ? "sent" : result === "refused" ? "forwardRefusedAfterComment" : "forwardUnknownAfterComment";
