@@ -861,6 +861,8 @@ export function TelegramPage({ live, boundChat, draftStorage, navigation, connec
   const roomSize = remembered?.size ?? (remembered && !rememberedField ? undefined : postingMemory.lastWritable());
   // The room is itself one item of the column, so it brings one gap of its own.
   const composerRoom = roomSize && roomSize.block - (rememberedField ? roomSize.field : 0) - roomSize.gap;
+  // Most channels are read-only, so one not seen yet keeps the place of the refusal line.
+  const channelLine = composerWaiting && active?.subtitle === "Channel" && !rememberedField && !remembered?.size;
   const composerRegion = useRef<HTMLDivElement>(null);
   const deletedIds = deletions?.id === activeId ? deletions.ids : undefined;
   const readOutbox = live?.list === "saved" ? undefined : selectedHistory?.page?.readOutbox;
@@ -3913,7 +3915,10 @@ export function TelegramPage({ live, boundChat, draftStorage, navigation, connec
           </p>}
           {active && !overlayOpen && !edit && canCompose && permissions?.postingSender &&
             <p className="mtg-send-status" data-posting>{tr("Sending as ")}<bdi>{permissions.postingSender}</bdi></p>}
-          {active && !overlayOpen && !edit && composerWaiting && (composerRoom === undefined || composerRoom > 0) && <div className="mtg-composer-room"
+          {active && !overlayOpen && !edit && channelLine && <p className="mtg-send-status" data-posting>
+            <span className="mtg-visually-hidden" role="status">{tr("Checking posting permission…")}</span>{"\u00a0"}
+          </p>}
+          {active && !overlayOpen && !edit && composerWaiting && !channelLine && (composerRoom === undefined || composerRoom > 0) && <div className="mtg-composer-room"
             style={composerRoom === undefined ? undefined : { blockSize: `${composerRoom}px` }}>
             <span className="mtg-visually-hidden" role="status">{tr("Checking posting permission…")}</span>
           </div>}

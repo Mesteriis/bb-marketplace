@@ -29,9 +29,10 @@ function page() {
   const pending: Array<(permissions: typeof allowed) => void> = [];
   const postingPermissions = vi.fn((_id: string) => new Promise<typeof allowed>((resolve) => { pending.push(resolve); }));
   const sendText = vi.fn(async (_id: string, _text: string) => ({ state: "failed" as const }));
-  const chat = (id: string, name: string, subtitle: "Group" | "Direct message") => ({ id, name, initials: "F", color: "#246dbd", subtitle, messages: [] });
+  const chat = (id: string, name: string, subtitle: "Group" | "Direct message" | "Channel") => ({ id, name, initials: "F", color: "#246dbd", subtitle, messages: [] });
   const live = {
-    chats: [chat("-100", "Fixture group", "Group"), chat("-200", "Other group", "Group"), chat("42", "Fixture friend", "Direct message")],
+    chats: [chat("-100", "Fixture group", "Group"), chat("-200", "Other group", "Group"), chat("42", "Fixture friend", "Direct message"),
+      chat("-300", "Fixture channel", "Channel")],
     folders: [], list: "main" as const, selectList: () => {}, refresh: () => {}, loading: false, error: "", liveRevision: 0,
     findChats: async () => [], loadHistory: async () => ({ before: null, messages: [] }), sendText, postingPermissions,
   };
@@ -227,4 +228,45 @@ test("the place held for a composer with bars counts the gaps between them", asy
   await stand.open(/Fixture group/);
   // beside the field, which keeps its own gap, the three other parts and theirs
   expect(room()?.style.blockSize).toBe("42px");
+});
+
+const held = () => document.querySelector<HTMLElement>(".mtg-compose-region > [data-posting]");
+
+// Most channels cannot be written to: a first visit holds the refusal line, not a composer.
+test("a channel's first visit holds the height of the refusal line", async () => {
+  const stand = page();
+  await stand.visit(/Fixture group/, allowed);
+  await stand.open(/Fixture channel/);
+
+  expect(screen.queryByText(cannotSend)).toBeNull();
+  expect(room()).toBeNull();
+  expect(held()?.classList.contains("mtg-send-status")).toBe(true);
+
+  await stand.answer(denied);
+  expect(screen.getByText(cannotSend).classList.contains("mtg-send-status")).toBe(true);
+});
+
+test("a return to a read-only channel holds the refusal line again", async () => {
+  const stand = page();
+  await stand.visit(/Fixture channel/, denied);
+  await stand.open(/Fixture friend/);
+  await stand.answer(allowed);
+  await stand.open(/Fixture channel/);
+
+  expect(screen.queryByText(cannotSend)).toBeNull();
+  expect(room()?.style.blockSize).toBe("17px");
+});
+
+test("a channel that can be written to gets its field with the answer, and at once on return", async () => {
+  const stand = page();
+  await stand.open(/Fixture channel/);
+  expect(field()).toBeNull();
+  await stand.answer(allowed);
+  expect(field()).not.toBeNull();
+
+  await stand.open(/Fixture friend/);
+  await stand.answer(allowed);
+  await stand.open(/Fixture channel/);
+  expect(field()).not.toBeNull();
+  expect(send()?.disabled).toBe(true);
 });
