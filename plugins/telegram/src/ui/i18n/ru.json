@@ -500,7 +500,7 @@
   "Birthday suggestion": "Предложение даты рождения",
   "Birthday suggestion sent.": "Предложение даты рождения отправлено.",
   "Birthday today": "День рождения сегодня",
-  "Block": "Заблокировать",
+  "Block": "Блок",
   "Block list": "Список блоков",
   "Block {0} cell layout": "Блок {0}: расположение в ячейках",
   "Block {0} formatting preview": "Блок {0}: предпросмотр оформления",
@@ -5420,7 +5420,7 @@
   "Use up to 50 characters without line breaks or control characters.": "Используйте до 50 символов без линейных разрывов или управляющих символов.",
   "Use up to 96 characters for the address.": "Используйте до 96 символов для адреса.",
   "Use {0}": "Используйте {0}",
-  "user": "пользователя",
+  "user": "пользователь",
   "User banned from the channel.": "Пользователю запретили пользоваться каналом.",
   "User is blocked from seeing your stories.": "Пользователю не видны ваши истории.",
   "User is blocked.": "Пользователь заблокирован.",
@@ -5805,5 +5805,8 @@
   "Permanently ban {0} from {1}?": "Навсегда заблокировать {0} в канале {1}?",
   "Lift the channel ban for {0} in {1}?": "Разблокировать {0} в канале {1}?",
   "Remove {0} from the community?": "Убрать {0} из сообщества?",
-  "Upgrade {0} to a collectible?": "Улучшить {0} до коллекционного?"
+  "Upgrade {0} to a collectible?": "Улучшить {0} до коллекционного?",
+  "Block user": "Заблокировать пользователя",
+  "Unblock user": "Разблокировать пользователя",
+  "· Enabled": "· Включён"
 }

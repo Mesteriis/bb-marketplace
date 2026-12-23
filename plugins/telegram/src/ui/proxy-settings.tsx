@@ -46,7 +46,7 @@ export function ProxySettings({ actions }: { actions: ProxyActions }) {
       onClick={() => void run(() => change({ action: "disable" }), "Could not switch to a direct connection.")}>{tr("Use direct connection")}</button>}
     {rows?.length === 0 && <p>{tr("No saved proxies.")}</p>}
     {!!rows?.length && <ul aria-label={tr("Saved Telegram proxies")}>{rows.map((row) => <li key={row.id}>
-      <strong><bdi>{row.server}</bdi> · {row.port}</strong> · {labels[row.kind]}{row.enabled && tr(" · Active")}
+      <strong><bdi>{row.server}</bdi> · {row.port}</strong> · {labels[row.kind]}{row.enabled && tr(" · Enabled")}
       {latency[row.id] !== undefined && <span> · {latency[row.id]}{tr(" ms")}</span>}
       {confirmRemove === row.id ? <div>
         <button className="mtg-action" type="button" disabled={busy}

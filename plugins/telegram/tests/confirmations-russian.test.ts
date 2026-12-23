@@ -93,11 +93,18 @@ test.each([
   ["удаление фото профиля", say("Permanently delete this photo from your Telegram profile?"), "Навсегда удалить это фото из профиля Telegram?"],
   ["добавление музыки", say("Add ", ["Песня"], [" "], "to your Telegram profile?"), "Добавить Песня в профиль Telegram?"],
   ["удаление сообщения", say("Delete this message?"), "Удалить это сообщение?"],
-  ["блокировка пользователя", say("Block", [" "], "user"), "Заблокировать пользователя"],
+  ["блокировка пользователя", say("Block user"), "Заблокировать пользователя"],
   ["срок неактивных сеансов", say("Sign out devices after (days) "), "Завершать неактивные сеансы через (дней) "],
   ["отвязка группы", say("Unlink group"), "Отвязать группу"],
   ["отвязка канала", say("Unlink channel"), "Отвязать канал"],
   ["платная подписка", say("Confirm Stars subscription"), "Оформить подписку за звёзды"],
 ])("%s", (_name, shown, expected) => {
   expect(shown).toBe(expected);
+});
+
+// Один короткий ключ на двух экранах с разным смыслом: блокировка и блок сообщения, сеанс и прокси.
+test("keeps blocking a person apart from a message block, and an enabled proxy apart from a session", () => {
+  expect([ru("Block user"), ru("Unblock user")]).toEqual(["Заблокировать пользователя", "Разблокировать пользователя"]);
+  expect(say("Block ", ["1"], " type ")).toBe("Блок 1 — тип ");
+  expect([ru(" · Active "), ru(" · Enabled")]).toEqual([" · Активность: ", " · Включён"]);
 });

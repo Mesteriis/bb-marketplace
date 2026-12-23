@@ -30,7 +30,6 @@ export function SenderBlockSettings({ chatId, actions }: { chatId: string; actio
   }, [actions, chatId, open, revision]);
 
   const blocked = value === "main";
-  const action = blocked ? "Unblock" : "Block";
 
   async function submit() {
     if (!value || !confirm || busy) return;
@@ -61,7 +60,7 @@ export function SenderBlockSettings({ chatId, actions }: { chatId: string; actio
           <button type="button" className="mtg-action" disabled={busy} onClick={() => setConfirm(undefined)}>{tr("Cancel")}</button>
         </> : <>
           <button type="button" className="mtg-action" disabled={busy}
-            onClick={() => setConfirm({ next: blocked ? "none" : "main", label: blocked ? "Confirm unblock" : "Confirm block" })}>{tr(action)}{tr(" user")}</button>
+            onClick={() => setConfirm({ next: blocked ? "none" : "main", label: blocked ? "Confirm unblock" : "Confirm block" })}>{tr(blocked ? "Unblock user" : "Block user")}</button>
           {!blocked && <button type="button" className="mtg-action" disabled={busy} onClick={() => setConfirm(value === "stories"
             ? { next: "none", label: "Confirm showing stories" }
             : { next: "stories", label: "Confirm hiding stories" })}>{value === "stories" ? tr("Show stories to user") : tr("Hide stories from user")}</button>}
