@@ -147,7 +147,7 @@ function MessageEmojiStatusDialog({ emoji, label, artwork, actions, close, showP
     {expected !== undefined && !status && <>
       <p>{same ? <>{tr("Your current emoji status is ")}{artwork}.</> : <>{tr("Set ")}{label ? artwork : tr("this emoji")}{tr(" as your Telegram status?")}</>}</p>
       <label>{tr("Duration ")}<select value={duration} disabled={busy} onChange={(event) => setDuration(Number(event.target.value))}>
-        {emojiStatusDurations.map(([seconds, text]) => <option key={seconds} value={seconds}>{text}</option>)}
+        {emojiStatusDurations.map(([seconds, text]) => <option key={seconds} value={seconds}>{tr(text)}</option>)}
       </select></label>
       <button type="button" className="mtg-action" disabled={busy} onClick={() => void save(false)}>
         {same ? tr("Update duration") : tr("Set emoji status")}

@@ -1966,7 +1966,7 @@ export function MiniAppDialog({ target, launch, close, closeSession, sendData, h
       cancel={() => finishChatRequest(chatRequest.requestId, "USER_DECLINED")} />}
     {chatRequest && chatRequest.kind !== "managedBot" && !confirmClose && <section aria-label={tr("Share Telegram chats with bot")}>
       <p><bdi>{chatRequest.bot}</bdi>{tr(" requests ")}{chatRequest.kind === "users"
-        ? chatRequest.max === 1 ? tr("a user or bot") : plural(chatRequest.max, "up to {0} users or bots", "up to {0} users or bots", [chatRequest.max]) : `a ${chatRequest.kind}`}.</p>
+        ? chatRequest.max === 1 ? tr("a user or bot") : plural(chatRequest.max, "up to {0} users or bots", "up to {0} users or bots", [chatRequest.max]) : tr(chatRequest.kind === "group" ? "a group" : "a channel")}.</p>
       <p>{tr("Telegram will share the selected IDs")}{chatRequest.fields.length > 0 && tr(" and the requested fields ({0})", [chatRequest.fields.join(", ")])}.</p>
       {chatRequest.botAccess?.kind === "member" && <p>{tr("Telegram may add ")}<bdi>{chatRequest.bot}</bdi>{tr(" to the selected chat.")}</p>}
       {chatRequest.botAccess?.kind === "administrator" && <>

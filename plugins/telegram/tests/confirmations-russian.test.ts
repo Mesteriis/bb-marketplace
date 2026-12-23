@@ -76,3 +76,10 @@ test.each([
 ])("%s", (_name, shown, expected) => {
   expect(shown).toBe(expected);
 });
+
+// Одна и та же фраза стоит у замены набора стикеров и у замены группы обсуждения: называть нельзя ни то, ни другое.
+test("keeps shared replacement and limit phrases true on every screen", () => {
+  expect(say("This will replace ", ["Котики"], ["."])).toBe("Это заменит Котики.");
+  expect(say("Telegram folder limit reached (", ["10"], "). You can still edit existing folders.")).toBe("Достигнут лимит папок Telegram (10). Вы можете редактировать существующие папки.");
+  expect(say("Add the selected contacts to ", ["Клуб"], ["?"])).toBe("Добавить выбранные контакты в чат Клуб?");
+});
