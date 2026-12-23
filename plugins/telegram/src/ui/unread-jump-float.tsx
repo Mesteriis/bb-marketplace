@@ -18,7 +18,7 @@ export function UnreadJumpFloat({ list, label, loading, disabled, onClick }: {
   useLayoutEffect(() => {
     const history = list.current;
     if (!history) return;
-    // The button's own box is 8 px from the top and 36 px tall.
+    // The float stands 8 px below the top and the button, 36 px tall, at its top: the float itself moves.
     const place = () => {
       const divider = history.querySelector(".mtg-unread-divider")?.getBoundingClientRect();
       const top = history.getBoundingClientRect().top;

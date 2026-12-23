@@ -914,8 +914,8 @@
 .mtg-history-float { position: relative; z-index: 2; flex: none; block-size: 0; }
 .mtg-history-frame { position: relative; display: flex; flex-direction: column; flex: 1; min-height: 0; min-width: 0; }
 .mtg-history-frame[hidden] { display: none; }
-.mtg-history-float-top { position: absolute; inset-block-start: 0; inset-inline: 0; }
-.mtg .mtg-history-float-top .mtg-latest-icon { inset-block: var(--mtg-unread-jump-top, 8px) auto; }
+.mtg-history-float-top { position: absolute; inset-block-start: var(--mtg-unread-jump-top, 8px); inset-inline: 0; }
+.mtg .mtg-history-float.mtg-history-float-top .mtg-latest-icon { inset-block: 0 auto; }
 .mtg .mtg-history-float .mtg-latest-icon { position: absolute; inset-inline-end: 12px; inset-block-end: 8px; margin: 0; }
 .mtg-history-more { text-align: center; }
 .mtg-reply-action { display: inline-flex; padding: 3px 5px; border-radius: 4px; color: var(--mtg-fg); }
