@@ -6,7 +6,6 @@ import { createRef, type ComponentProps, type ReactNode } from "react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { HistoryPage } from "../src/core/contract.ts";
 import { CacheSettings } from "../src/ui/cache-settings.tsx";
-import { useNoteCapture } from "../src/ui/note-recorder.tsx";
 import { TelegramPage } from "../src/ui/telegram-page.tsx";
 import { OpeningUnconfirmed } from "../src/ui/unconfirmed-opening.ts";
 import { useVisibleHistoryRead } from "../src/ui/visible-history-read.ts";
@@ -294,18 +293,192 @@ test.each([
   } finally { view.lifecycle.unmount(); }
 }, 20000);
 
-// Переключение чата выбрасывает начатую запись: нажатие, которое можно отменить, не должно её терять.
-test("a press does not open another chat while a note is being captured", async () => {
-  vi.stubGlobal("MediaRecorder", class { static isTypeSupported() { return true; } });
-  Object.defineProperty(navigator, "mediaDevices", { configurable: true, value: { getUserMedia: () => new Promise(() => {}) } });
-  const capture = renderHook(() => useNoteCapture());
-  try {
-    const { press, current } = await firstOpen();
-    await act(async () => { void capture.result.current.record("voice", () => {}, () => {}); });
+// Уход из чата пересоздаёт его панели. Нажатие, которое можно отменить, не должно их трогать: чат откроется щелчком.
+const composerActions = (view: ReturnType<typeof render>, name: string) => {
+  const direct = view.queryByRole("button", { name });
+  if (direct) return direct;
+  const trigger = view.queryByRole("button", { name: "Attachments and actions" });
+  if (trigger?.getAttribute("aria-expanded") === "false") fireEvent.click(trigger);
+  const advanced = view.queryByRole("group", { name: "Composer actions" })?.querySelector("details");
+  if (advanced && !advanced.open) fireEvent.click(advanced.querySelector("summary")!);
+  return view.getByRole("button", { name });
+};
+
+class Recorder {
+  static isTypeSupported() { return true; }
+  state = "inactive";
+  onstop?: () => void;
+  ondataavailable?: (event: { data: Blob }) => void;
+  start() { this.state = "recording"; }
+  stop() { this.state = "inactive"; this.ondataavailable?.({ data: new Blob(["voice"]) }); this.onstop?.(); }
+}
+
+async function withOpenChat() {
+  vi.stubGlobal("MediaRecorder", Recorder);
+  Object.defineProperty(navigator, "mediaDevices", { configurable: true,
+    value: { getUserMedia: async () => ({ getTracks: () => [{ stop() {} }] }) } });
+  const state = await firstOpen({
+    sendDocument: vi.fn(), sendPhoto: vi.fn(), sendPoll: vi.fn(), copySelectedText: vi.fn(async () => null),
+    postingPermissions: async () => ({ text: true, photo: true, document: true, video: true, poll: true, voice: true }),
+    mediaComposer: () => ({ choices: async () => [], sendChoice: vi.fn(), sendVoice: vi.fn(),
+      sendAlbum: () => new Promise<never>(() => {}) }),
+  });
+  const { view, press, release, current } = state;
+  await settle();
+  /** Нажатие не открывает, состояние на месте; щелчок открывает. */
+  const waitsForClick = async (kept: () => unknown) => {
     await press("Second");
     expect(current()).toBe("First");
-    capture.unmount();
-    await press("Second");
+    expect(kept()).toBeTruthy();
+    await release("Second");
     expect(current()).toBe("Second");
-  } finally { delete (navigator as { mediaDevices?: unknown }).mediaDevices; }
+  };
+  const act_ = async (run: () => void) => { await act(async () => run()); await settle(); };
+  const chooseAlbum = async () => {
+    fireEvent.click(composerActions(view, "Photo album"));
+  await settle();
+    const files = ["one.jpg", "two.jpg"].map((name) => new File(["fixture"], name, { type: "image/jpeg" }));
+    await act_(() => fireEvent.change(view.getByLabelText("Choose album photos"), { target: { files } }));
+  };
+  return { ...state, waitsForClick, act_, chooseAlbum };
+}
+
+afterEach(() => { delete (navigator as { mediaDevices?: unknown }).mediaDevices; });
+
+test("a poll being written keeps its chat until a click", async () => {
+  const { view, act_, waitsForClick } = await withOpenChat();
+  fireEvent.click(composerActions(view, "Create poll"));
+  await settle();
+  await act_(() => fireEvent.change(view.getByRole("textbox", { name: "Question" }), { target: { value: "Fixture question" } }));
+  await waitsForClick(() => view.queryByDisplayValue("Fixture question"));
+});
+
+test("a chosen album with its caption keeps its chat until a click", async () => {
+  const { view, chooseAlbum, waitsForClick } = await withOpenChat();
+  await chooseAlbum();
+  await waitsForClick(() => view.queryByRole("list", { name: "Album photo order" }));
+});
+
+test("a recorded voice note waiting to be sent keeps its chat until a click", async () => {
+  const { view, act_, waitsForClick } = await withOpenChat();
+  fireEvent.click(composerActions(view, "Voice"));
+  await settle();
+  await act_(() => fireEvent.click(view.getByRole("button", { name: "Record voice" })));
+  await act_(() => fireEvent.click(view.getByRole("button", { name: "Stop recording" })));
+  await waitsForClick(() => view.queryByRole("button", { name: "Send voice note" }));
+});
+
+test("a note being recorded keeps its chat until a click", async () => {
+  const { view, act_, waitsForClick } = await withOpenChat();
+  fireEvent.click(composerActions(view, "Voice"));
+  await settle();
+  await act_(() => fireEvent.click(view.getByRole("button", { name: "Record voice" })));
+  await waitsForClick(() => view.queryByRole("button", { name: "Stop recording" }));
+});
+
+test("an album being sent keeps its chat until a click", async () => {
+  const { view, act_, chooseAlbum, waitsForClick } = await withOpenChat();
+  await chooseAlbum();
+  await act_(() => fireEvent.click(view.getByRole("button", { name: /^Send (photo )?album/ })));
+  await waitsForClick(() => view.queryByRole("list", { name: "Album photo order" }));
+});
+
+test("a message selection keeps its chat until a click", async () => {
+  const { view, act_, waitsForClick } = await withOpenChat();
+  const dialog = document.querySelector<HTMLDialogElement>('dialog[aria-label="Chat details"]')!;
+  dialog.showModal = () => { dialog.open = true; };
+  dialog.close = () => { dialog.open = false; dialog.dispatchEvent(new Event("close")); };
+  await act_(() => fireEvent.click(view.getByRole("button", { name: "Chat details" })));
+  await act_(() => fireEvent.click(view.getByRole("button", { name: "Select messages" })));
+  await waitsForClick(() => view.queryByRole("group", { name: "Message selection" }));
+});
+
+// Черновик, ответ и правка живут вне переписки: нажатие открывает, отмена возвращает их как были.
+test("a typed draft survives a cancelled press, so the press still opens", async () => {
+  const { view, row, press, current, act_ } = await withOpenChat();
+  const field = () => view.container.querySelector<HTMLTextAreaElement>(".mtg-compose-field")!;
+  await act_(() => fireEvent.change(field(), { target: { value: "Fixture draft" } }));
+  await press("Second");
+  expect(current()).toBe("Second");
+  await act_(() => fireEvent.pointerLeave(row("Second")));
+  expect(current()).toBe("First");
+  expect(field().value).toBe("Fixture draft");
+});
+
+test("the chat gestures settings switch opening on press off", async () => {
+  const setOpenOnPress = vi.fn();
+  const info = async () => ({ bytes: 0, limitMiB: 512 });
+  const view = render(<CacheSettings read={info} clear={info} setLimit={info} chatGestures={{
+    doubleClick: "reply", setDoubleClick: vi.fn(), openOnPress: true, setOpenOnPress,
+  }} workspace={{ back: () => {}, agents: null, desktopAlerts: null, language: null }} />);
+  fireEvent.click(view.getByRole("button", { name: "Interface" }));
+  fireEvent.click(view.getByText("Chat gestures"));
+  const box = view.getByRole("checkbox", { name: "Open a chat as the mouse button goes down" }) as HTMLInputElement;
+  expect(box.checked).toBe(true);
+  fireEvent.click(box);
+  expect(setOpenOnPress).toHaveBeenCalledExactlyOnceWith(false);
+});
+
+test.each([
+  ["nothing is stored", null, true],
+  ["the stored choice is off", "off", false],
+])("the app opens a chat on press when %s: %s", async (_name, stored, opens) => {
+  if (stored) localStorage.setItem("makosh.telegram.openOnPress", stored);
+  const app = await loadPluginApp(() => import("../app.tsx"));
+  const panel = app.navPanels.find((item) => item.id === "telegram")!;
+  const view = renderSlot(panel, { subPath: "" }, { rpc: {
+    status: () => ({ state: "ready", connectionId: "a7fd7e15-288a-428b-a9e1-4f4aaeb68637", draftScope: "c32bbe57-676d-4c36-ab33-e1df8d658440" }),
+    sessionRpc: (input: unknown) => {
+      switch ((input as { method: string }).method) {
+        case "folderLayout": return { folders: [], mainPosition: 0 };
+        case "localChatPage": return { chats: [chat("1", "Saved row")], nextOffset: null };
+        case "chatPage": return { chats: [chat("1", "Saved row")], nextOffset: null };
+        default: throw new Error("Unused action");
+      }
+    },
+  } });
+  try {
+    const row = (await waitFor(() => view.getByText("Saved row", { selector: ".mtg-row strong" }))).closest("button")!;
+    const event = new MouseEvent("pointerdown", { bubbles: true, button: 0 });
+    Object.defineProperty(event, "pointerType", { value: "mouse" });
+    fireEvent(row, event);
+    await settle();
+    expect(row.getAttribute("aria-current") === "true").toBe(opens);
+  } finally { view.lifecycle.unmount(); }
+}, 20000);
+
+// Правка и ответ лежат в состоянии страницы по чатам: уход и возврат их не трогают.
+test.each(["an edit", "a reply"])("%s survives a cancelled press, so the press still opens", async (kind) => {
+  const message = { id: "11", text: "First row", author: "You", time: "09:00", outgoing: true, editable: true };
+  const { view, row, press, current } = await firstOpen({
+    editText: vi.fn(),
+    loadUnreadHistory: async (id: string) => id === "1" ? { before: null, messages: [message] } : page("Second row", "22"),
+    postingPermissions: async () => ({ text: true, photo: false, document: false }),
+  });
+  await settle();
+  fireEvent.click(view.getByRole("button", { name: kind === "an edit" ? "Edit message" : "Reply to message" }));
+  await settle();
+  const state = () => kind === "an edit" ? (view.queryByRole("textbox", { name: "Edit message" }) as HTMLTextAreaElement | null)?.value
+    : view.queryByRole("button", { name: "Cancel reply" }) && "reply";
+  const kept = state();
+  expect(kept).toBeTruthy();
+  await press("Second");
+  expect(current()).toBe("Second");
+  await act(async () => { fireEvent.pointerLeave(row("Second")); });
+  await settle();
+  expect(current()).toBe("First");
+  expect(state()).toBe(kept);
+});
+
+test("anything else typed into the conversation keeps its chat until a click", async () => {
+  const { view, press, release, current } = await firstOpen({ searchMessages: async () => ({ messages: [], next: null }) as never });
+  // Поиск по переписке пересоздаётся при возврате вместе с набранным.
+  fireEvent.click(view.getByRole("button", { name: "Search conversation" }));
+  await settle();
+  const field = view.container.querySelector<HTMLInputElement>('.mtg-conversation input[type="search"]')!;
+  fireEvent.change(field, { target: { value: "Fixture" } });
+  await press("Second");
+  expect(current()).toBe("First");
+  await release("Second");
+  expect(current()).toBe("Second");
 });

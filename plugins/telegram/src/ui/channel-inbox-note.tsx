@@ -1,3 +1,4 @@
+import { useUnsavedWork } from "./unsaved-work.ts";
 import { useTelegramLocale } from "./i18n/index.tsx";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { maxVideoNoteBytes, maxVoiceBytes, type SendResult, type VideoNoteRecording, type VoiceRecording } from "../core/contract.ts";
@@ -18,6 +19,7 @@ export function ChannelInboxNote({ kind, reply, disabled, close, send }: {
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState("");
   const [uncertain, setUncertain] = useState(false);
+  useUnsavedWork(!!note || busy);
   const active = useRef(false);
   const pending = useRef(false);
   useEffect(() => {

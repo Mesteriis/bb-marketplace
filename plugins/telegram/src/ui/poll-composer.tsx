@@ -1,3 +1,4 @@
+import { useUnsavedWork } from "./unsaved-work.ts";
 import { useTelegramLocale } from "./i18n/index.tsx";
 import { ChartNoAxesColumn } from "lucide-react";
 import { ComposerActionEntry } from "./composer-actions.tsx";
@@ -89,6 +90,7 @@ export function PollComposer(props: {
   const [countries, setCountries] = useState<string[]>([]);
   const [country, setCountry] = useState("");
   const [open, setOpen] = useState(shortcut);
+  useUnsavedWork(open);
   const [question, setQuestion] = useState("");
   const [description, setDescription] = useState("");
   const [options, setOptions] = useState(["", ""]);

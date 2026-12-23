@@ -1,6 +1,7 @@
 import { useTelegramLocale } from "./i18n/index.tsx";
 import { useEffect, useRef, useState } from "react";
 import { maxVideoNoteBytes, maxVoiceBytes, type VideoNoteRecording, type VoiceRecording, type VoiceTrim } from "../core/contract.ts";
+import { useUnsavedWork } from "./unsaved-work.ts";
 import { announceRecording, type DispatchRecordingActivity } from "./recording-activity.ts";
 import { VoiceTrimPreview } from "./voice-trim-preview.tsx";
 
@@ -19,21 +20,13 @@ const videoFormats: readonly { format: VideoNoteDraft["format"]; mime: string }[
   { format: "mp4", mime: "video/mp4" },
 ];
 
-let capturing = 0;
-/** A note is being recorded somewhere on the page: leaving its chat would throw the recording away. */
-export const isCapturingNote = () => capturing > 0;
-
 export function useNoteCapture() {
   const [preparing, setPreparing] = useState(false);
   const [recording, setRecording] = useState(false);
   const active = useRef(false);
   const pending = useRef(false);
   const current = useRef<{ recorder: MediaRecorder; release: () => void }>(undefined);
-  useEffect(() => {
-    if (!preparing && !recording) return;
-    capturing++;
-    return () => { capturing--; };
-  }, [preparing, recording]);
+  useUnsavedWork(preparing || recording);
 
   useEffect(() => {
     active.current = true;

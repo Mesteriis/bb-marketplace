@@ -179,9 +179,9 @@ import { MessageNotificationBanner, MessageNotificationCenter, MessageNotificati
 
 import { attachmentReply, composerMediaReply, drawnPhotoReplyId, originalAttachment, photoAttachmentReply, createAccountDrafts, createDraftStash, textDraftAttachment, useDraftRecord, useDraftStashCheck, type AccountDrafts, type ComposerReply, type DraftAttachment, type StashedDraft } from "./local-drafts.ts";
 import { forgetConversationLocation, readConversationLocation, rememberConversationLocation } from "./conversation-location.ts";
-import { isCapturingNote } from "./note-recorder.tsx";
 import { useSentTextMotion } from "./sent-text-motion.ts";
 import { OpeningUnconfirmed, useUnconfirmedOpening } from "./unconfirmed-opening.ts";
+import { hasUnsavedWork } from "./unsaved-work.ts";
 import type { ConversationLocation, ResumedConversation } from "../core/contract.ts";
 
 type ReplyChatPicker = ComponentProps<typeof TelegramChatPickerDialog>;
@@ -747,6 +747,12 @@ export function TelegramPage({ live, boundChat, draftStorage, navigation, connec
   const moreChats = useRef<HTMLLIElement>(null);
   const history = useRef<HTMLOListElement>(null);
   const conversationPane = useRef<HTMLElement>(null);
+  // The chat whose conversation or details were typed into or given a file since it was opened.
+  const typedIn = useRef<string>(undefined);
+  function noteTyping(event: FormEvent) {
+    // The draft field is the one input that is kept for its chat.
+    if (event.target !== draftInput.current) typedIn.current = activeId;
+  }
   const captureSendMotion = useSentTextMotion(overlayOpen || !showConversation ? "" : activeId);
   const [awayFromLatest, setAwayFromLatest] = useState(false);
   const autoPagination = typeof IntersectionObserver === "function";
@@ -2488,9 +2494,12 @@ export function TelegramPage({ live, boundChat, draftStorage, navigation, connec
       const pane = conversationPane.current;
       return !!pane && getComputedStyle(pane).display !== "none";
     }
+    /** Panels report what they hold; anything else typed is taken for unsaved. */
+    const somethingToLose = () => hasUnsavedWork() || typedIn.current === activeId;
     function show(chat: Chat) {
       setDetailsRequest(undefined);
       if (chat.id !== activeId) {
+        typedIn.current = undefined;
         beginOpening(chat);
         setReadPausedChat(undefined);
         setSearchView(undefined);
@@ -2521,7 +2530,7 @@ export function TelegramPage({ live, boundChat, draftStorage, navigation, connec
     rowActions.current = {
       press(chat) {
         if (publicLink || linkedChat(chat)) return;
-        if ((live?.openOnPress ?? true) && conversationBeside() && !isCapturingNote()) {
+        if ((live?.openOnPress ?? true) && conversationBeside() && !somethingToLose()) {
           if (chat.id === activeId && showConversation) return;
           const restore = restorePoint();
           switchTimer?.start(chat.id);
@@ -3290,7 +3299,7 @@ export function TelegramPage({ live, boundChat, draftStorage, navigation, connec
         <NotePlaybackReceipt.Provider value={live?.markNotePlayed}>
         <ChatSenderBan.Provider value={permissions?.canBanChatSenders && active && live?.banMessageChatSender
           ? { chatId: active.id, chatName: active.name, ban: live.banMessageChatSender } : undefined}>
-        <section ref={conversationPane} className="mtg-conversation" data-shared-library={sharedLibraryOpen || undefined} data-chat-background={!!(active?.backgroundColor || active?.backgroundFill)}
+        <section ref={conversationPane} onInput={noteTyping} onChange={noteTyping} className="mtg-conversation" data-shared-library={sharedLibraryOpen || undefined} data-chat-background={!!(active?.backgroundColor || active?.backgroundFill)}
           data-chat-wallpaper={patternUrl ? "pattern" : wallpaper ? active?.backgroundPhotoBlurred ? "blurred" : "true" : undefined} style={{
           "--mtg-chat-accent": active?.themeAccent ? `${active.themeAccent}55` : undefined,
           "--mtg-chat-background": active?.backgroundFill ? backgroundFillStyle(active.backgroundFill) : active?.backgroundColor,

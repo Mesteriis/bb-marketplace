@@ -1,3 +1,4 @@
+import { useUnsavedWork } from "./unsaved-work.ts";
 import { useTelegramLocale } from "./i18n/index.tsx";
 import { Copy, Download, Ellipsis, ListChecks, Trash2, X } from "lucide-react";
 import { useContext, useLayoutEffect, useRef, useState } from "react";
@@ -53,6 +54,7 @@ export function useMessageSelection(chatId: string, byId: ReadonlyMap<string, Me
     return () => { queueOperation.current?.abort(); queueOperation.current = null; };
   }, [chatId, shown, scope]);
   const selection = bulk?.id === chatId ? bulk : undefined;
+  useUnsavedWork(!!selection);
   const selectedIds = selection?.ids.filter((id) => byId.has(id) && !deletedIds?.has(id)) ?? [];
   const forwardIds = selection?.forwarding ?? selectedIds;
   const attachmentIds = saveAttachments || queue ? selectedIds.filter((id) => {

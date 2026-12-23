@@ -1,3 +1,4 @@
+import { useUnsavedWork } from "./unsaved-work.ts";
 import { useTelegramLocale } from "./i18n/index.tsx";
 import { Camera, ContactRound, FileAudio, FileImage, Files, FileText, Images, ListChecks, MapPin, Mic, Music, Sticker, type LucideIcon } from "lucide-react";
 import { ComposerActionEntry } from "./composer-actions.tsx";
@@ -239,6 +240,8 @@ export function MediaComposer({ actions, voice, audio, videoNote, otherMedia, ph
   const capture = useNoteCapture();
   const [working, setBusy] = useState(false);
   const busy = working || capture.preparing;
+  // An open panel holds what was chosen, recorded or typed into it; "working" covers a send that unmounting would abort.
+  useUnsavedWork(panel !== undefined || working);
   const [silent, setSilent] = useState(false);
   const [deliveryTime, setDeliveryTime] = useState("");
   const [whenOnline, setWhenOnline] = useState(false);
