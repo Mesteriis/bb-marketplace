@@ -555,3 +555,103 @@ test.each([
     expect(page.container.querySelectorAll(".mtg-history [data-message-id]")).toHaveLength(remembered);
   } finally { vi.unstubAllGlobals(); page.unmount(); }
 });
+
+/** Разметка, которой в jsdom нет: панель 120 px, строки по 40 px, последние две по `last` px, прокрутка зажимается. */
+function layout(last: number) {
+  const tops = new WeakMap<Element, number>();
+  const rows = (list: Element) => Array.from(list.querySelectorAll<HTMLElement>("[data-message-id]"));
+  const height = (row: HTMLElement) => Number(row.dataset.messageId) >= 49 ? last : 40;
+  const total = (list: Element) => rows(list).reduce((sum, row) => sum + height(row), 0);
+  const isList = (element: Element) => element.classList.contains("mtg-history");
+  const rect = (top: number, size: number) => ({ top, bottom: top + size, height: size, left: 0, right: 100, width: 100, x: 0, y: top }) as DOMRect;
+  const define = (name: string, get: (element: HTMLElement) => number, set?: (element: HTMLElement, value: number) => void) =>
+    Object.defineProperty(HTMLElement.prototype, name, { configurable: true,
+      get() { return get(this as HTMLElement); }, ...(set && { set(value: number) { set(this as HTMLElement, value); } }) });
+  define("clientHeight", element => isList(element) ? 120 : 0);
+  define("scrollHeight", element => isList(element) ? total(element) : 0);
+  define("scrollTop", element => Math.min(tops.get(element) ?? 0, isList(element) ? Math.max(0, total(element) - 120) : 0),
+    (element, value) => { tops.set(element, Math.max(0, Math.min(value, total(element) - 120))); });
+  HTMLElement.prototype.getBoundingClientRect = function (this: HTMLElement) {
+    if (isList(this)) return rect(0, 120);
+    const list = this.closest(".mtg-history");
+    if (!list || !this.dataset.messageId) return rect(0, 0);
+    let top = -(list as HTMLElement).scrollTop;
+    for (const row of rows(list)) {
+      if (row === this) break;
+      top += height(row);
+    }
+    return rect(top, height(this));
+  };
+  // Наблюдатель видимости: строка «пересекает» панель, когда пересекается с ней по разметке выше.
+  vi.stubGlobal("IntersectionObserver", class {
+    constructor(private report: (entries: unknown[]) => void) {}
+    observe(target: HTMLElement) {
+      queueMicrotask(() => {
+        const box = target.getBoundingClientRect(), shown = box.bottom > 0 && box.top < 120;
+        this.report([{ target, isIntersecting: shown, intersectionRatio: shown ? 1 : 0, rootBounds: null }]);
+      });
+    }
+    unobserve() {}
+    disconnect() {}
+  });
+  // Как в браузере: о каждом новом наблюдаемом элементе приходит первое сообщение о размере.
+  vi.stubGlobal("ResizeObserver", class {
+    private live = true;
+    constructor(private report: (entries: unknown[]) => void) {}
+    observe(target: HTMLElement) {
+      queueMicrotask(() => { if (this.live) this.report([{ target, borderBoxSize: [{ blockSize: height(target) }] }]); });
+    }
+    unobserve() {}
+    disconnect() { this.live = false; }
+  });
+  const original = HTMLElement.prototype as unknown as Record<string, unknown>;
+  return () => {
+    for (const name of ["clientHeight", "scrollHeight", "scrollTop", "getBoundingClientRect"]) delete original[name];
+    vi.unstubAllGlobals();
+  };
+}
+
+// Ожидаемые положения сняты и с установленной сборки f44c026e8: у неё страница рисуется целиком сразу.
+test.each([
+  // До низа 40 px — это «у низа»: наблюдатель размеров докручивает, как и на полной странице.
+  { last: 80, preview: 80, expanded: 1960, openAtTop: -40, read: "50" },
+  // До низа 280 px: читатель стоит на позиции чтения и остаётся на ней.
+  { last: 200, preview: 40, expanded: 1920, openAtTop: 0, read: "49" },
+])("a read position opens the same before and after expansion (last rows $last px)", async ({ last, preview, expanded, openAtTop, read }) => {
+  const restore = layout(last);
+  const markHistoryRead = vi.fn(async () => true);
+  const request = delayed<HistoryPage>();
+  const live = {
+    chats: [chat("1", "First")], list: "main" as const, folders: [], loading: false, error: "", selectList: vi.fn(), refresh: vi.fn(),
+    liveRevision: 0, findChats: async () => [], sendText: async () => ({ state: "failed" as const }), markHistoryRead,
+    loadHistory: vi.fn(async () => history("Network")), loadLocalHistory: async () => null, loadUnreadHistory: () => request.promise,
+  };
+  const frames: FrameRequestCallback[] = [];
+  const frame = vi.spyOn(window, "requestAnimationFrame").mockImplementation(callback => frames.push(callback));
+  vi.stubGlobal("innerHeight", 850);
+  const page = render(<TelegramPage live={live} connectionScope="one" />);
+  const paint = () => act(async () => { frames.splice(0).forEach(callback => callback(10)); await new Promise(resolve => setTimeout(resolve)); });
+  try {
+    fireEvent.click(page.getByText("First", { selector: ".mtg-row strong" }));
+    await act(async () => request.resolve(readAt("49")));
+    const list = page.container.querySelector<HTMLOListElement>(".mtg-history")!;
+    const openedAt = () => page.container.querySelector<HTMLElement>('[data-message-id="49"]')!.getBoundingClientRect().top;
+
+    expect(list.querySelectorAll("[data-message-id]")).toHaveLength(3);
+    expect(list.scrollTop).toBe(preview);
+    expect(markHistoryRead).not.toHaveBeenCalled();
+
+    await paint();
+    await paint();
+
+    expect(list.querySelectorAll("[data-message-id]")).toHaveLength(50);
+    expect(list.scrollTop).toBe(expanded);
+    expect(openedAt()).toBe(openAtTop);
+    expect(markHistoryRead).not.toHaveBeenCalled();
+
+    await paint();
+    await paint();
+
+    expect(markHistoryRead).toHaveBeenCalledExactlyOnceWith("1", read, undefined, undefined);
+  } finally { page.unmount(); frame.mockRestore(); restore(); }
+});
