@@ -10,7 +10,7 @@ export type ChatReportActions = {
 export function ChatReport({ id, name, actions, messageIds, close, story = false }: {
   id: string; name: string; actions: ChatReportActions; messageIds?: string[]; close?: () => void; story?: boolean;
 }) {
-  const { t: tr } = useTelegramLocale();
+  const { t: tr, plural } = useTelegramLocale();
   const [available, setAvailable] = useState(false);
   const [stage, setStage] = useState<ChatReportResult | "confirm" | undefined>(messageIds || story ? "confirm" : undefined);
   const [busy, setBusy] = useState(false);
@@ -66,7 +66,7 @@ export function ChatReport({ id, name, actions, messageIds, close, story = false
       void report({ action: "details", option: stage.id, text: text.trim() });
     }
   }}>
-    <p id={heading}>{messageIds ? tr("Report {0} selected {1} in ", [messageIds.length, messageIds.length === 1 ? "message" : "messages"]) : tr("Report ")}<bdi>{name}</bdi>{tr(" to Telegram moderators")}</p>
+    <p id={heading}>{messageIds ? plural(messageIds.length, "Report {0} selected {1} in ", "Report {0} selected {1} in ", [messageIds.length, messageIds.length === 1 ? "message" : "messages"]) : tr("Report ")}<bdi>{name}</bdi>{tr(" to Telegram moderators")}</p>
     {stage !== "confirm" && stage.state === "options" && <label>{stage.title || tr("Reason")}
       <select value={option} disabled={busy} onChange={(event) => setOption(event.currentTarget.value)}>
         <option value="">{tr("Choose a reason")}</option>

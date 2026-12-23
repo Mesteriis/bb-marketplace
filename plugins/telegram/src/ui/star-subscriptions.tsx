@@ -18,7 +18,7 @@ function formatStarBalance({ stars, nanostars }: StarAmount) {
 }
 
 function StarRevenueChart({ series }: { series: NonNullable<StarRevenueSummary["daily"]>[number] }) {
-  const { t: tr } = useTelegramLocale();
+  const { t: tr, plural } = useTelegramLocale();
   const [visible, setVisible] = useState(14);
   const points = series.points.slice(-visible).reverse();
   const scale = Math.max(1, ...points.map(({ stars }) => Math.abs(stars)));
@@ -29,7 +29,7 @@ function StarRevenueChart({ series }: { series: NonNullable<StarRevenueSummary["
     <ul>{points.map(({ date, stars }) => <li key={date}>
       <time dateTime={new Date(date).toISOString()}>{dateFormat.format(date)}</time>
       {" · "}{numberFormat.format(stars)}{tr(" Stars")}{" "}
-      <meter min={0} max={scale} value={Math.abs(stars)} aria-label={tr("{0}: {1} Stars", [dateFormat.format(date), numberFormat.format(stars)])} />
+      <meter min={0} max={scale} value={Math.abs(stars)} aria-label={plural(Math.abs(stars), "{0}: {1} Stars", "{0}: {1} Stars", [dateFormat.format(date), numberFormat.format(stars)])} />
     </li>)}</ul>
     {visible < series.points.length && <button type="button" className="mtg-action"
       onClick={() => setVisible((count) => count + 14)}>{tr("Show older days")}</button>}

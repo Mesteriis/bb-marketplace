@@ -4398,7 +4398,7 @@ function InviteResult({ url, invite, join, refresh }: {
   join?: Live["joinInvite"];
   refresh?: () => void;
 }) {
-  const { locale: uiLocale, t: tr } = useTelegramLocale();
+  const { locale: uiLocale, t: tr, plural } = useTelegramLocale();
   const [status, setStatus] = useState<ChatJoinResult | "joining">();
   const subscription = invite.mode === "subscription" ? invite.subscription : undefined;
   const payable = subscription?.payable && !subscription.reusable;
@@ -4416,9 +4416,9 @@ function InviteResult({ url, invite, join, refresh }: {
     && status !== "requested" && status !== "joined" && status !== "subscribed" && status !== "verification_required" && !(payable && status === "unknown");
   return <>
     <strong><bdi>{invite.title}</bdi></strong>
-    <p>{invite.kind}{invite.memberCount === undefined ? "" : tr(" · {0} members", [invite.memberCount.toLocaleString(uiLocale)])}</p>
+    <p>{invite.kind}{invite.memberCount === undefined ? "" : plural(invite.memberCount, " · {0} members", " · {0} members", [invite.memberCount.toLocaleString(uiLocale)])}</p>
     {subscription && <p>{subscription.reusable ? tr("Already paid for the current subscription period.")
-      : tr("{0} Stars every {1}. Renews until canceled.", [subscription.stars.toLocaleString(uiLocale), formatStarBillingPeriod(subscription.period)])}</p>}
+      : plural(subscription.stars, "{0} Stars every {1}. Renews until canceled.", "{0} Stars every {1}. Renews until canceled.", [subscription.stars.toLocaleString(uiLocale), formatStarBillingPeriod(subscription.period)])}</p>}
     {invite.mode === "subscription" && !subscription?.reusable && !payable && <p>
       <a href={canonicalTelegramInviteLink(url)} target="_blank" rel="noopener noreferrer">{tr("Open in Telegram to review the subscription")}</a>
     </p>}

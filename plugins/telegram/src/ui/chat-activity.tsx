@@ -16,7 +16,7 @@ export function ChatActivityIndicator({ chatId, topicId, subscribe }: {
   topicId?: number;
   subscribe: SubscribeToActivity;
 }) {
-  const { t: tr } = useTelegramLocale();
+  const { t: tr, plural } = useTelegramLocale();
   const [active, setActive] = useState<Map<string, { activity: keyof typeof labels; until: number; progress?: number }>>(() => new Map());
   useEffect(() => subscribe((event) => {
     if (event.chatId !== chatId || event.topicId !== topicId) return;
@@ -44,7 +44,7 @@ export function ChatActivityIndicator({ chatId, topicId, subscribe }: {
 
   const latest = [...active.values()].at(-1);
   return latest && <p className="mtg-chat-activity" role="status">
-    {active.size > 1 ? tr("{0} participants active…", [active.size])
+    {active.size > 1 ? plural(active.size, "{0} participants active…", "{0} participants active…", [active.size])
       : latest.activity === "uploading" && latest.progress !== undefined ? tr("Uploading… {0}%", [latest.progress]) : tr(labels[latest.activity])}
   </p>;
 }

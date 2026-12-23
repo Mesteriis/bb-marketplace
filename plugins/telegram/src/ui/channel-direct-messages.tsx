@@ -192,7 +192,7 @@ function ChannelInbox({ channelId, channelName, inboxId, actions, media, forward
   openReactionProfile?: OpenInboxReactionProfile; close: () => void;
   draftStorage?: ReturnType<typeof createInboxDrafts>;
 }) {
-  const { t: tr } = useTelegramLocale();
+  const { t: tr, plural } = useTelegramLocale();
   const [topics, setTopics] = useState<ChannelInboxTopic[]>([]);
   const [request, setRequest] = useState({ offset: 0 });
   const [next, setNext] = useState<number | null>(null);
@@ -357,7 +357,7 @@ function ChannelInbox({ channelId, channelName, inboxId, actions, media, forward
                 setClearedTopic(undefined);
                 setSelected(topic);
               }}>
-                <bdi>{topic.name}</bdi>{topic.unread > 0 ? tr(" · {0} unread", [topic.unread]) : topic.markedUnread ? tr(" · Marked unread") : ""}
+                <bdi>{topic.name}</bdi>{topic.unread > 0 ? plural(topic.unread, " · {0} unread", " · {0} unread", [topic.unread]) : topic.markedUnread ? tr(" · Marked unread") : ""}
               </button>
               {actions.mark && <button type="button" className="mtg-action"
                 aria-disabled={!!markingTopic || status !== "ready"}
@@ -431,7 +431,7 @@ function ChannelInboxThread({ channelId, inboxId, topic, load, loadMessage, edit
   conversationCleared: () => void;
   moderation?: ReactNode;
 }) {
-  const { t: tr } = useTelegramLocale();
+  const { t: tr, plural } = useTelegramLocale();
   const [request, setRequest] = useState<{ before?: string; after?: string }>({});
   const [messages, setMessages] = useState<Message[]>([]);
   const [before, setBefore] = useState<string | null>(null);
@@ -989,7 +989,7 @@ function ChannelInboxThread({ channelId, inboxId, topic, load, loadMessage, edit
         }} />
         <button type="button" className="mtg-action" disabled={sending || clearing || draft.outcome === "unknown"}
           onClick={() => filePicker.current?.click()}>{tr("Attach file")}</button>
-        {attachments.length > 0 && <> <bdi>{file?.name ?? tr("{0} files", [attachments.length])}</bdi>
+        {attachments.length > 0 && <> <bdi>{file?.name ?? plural(attachments.length, "{0} files", "{0} files", [attachments.length])}</bdi>
           <button type="button" className="mtg-action" disabled={sending || clearing || draft.outcome === "unknown"}
             onClick={() => changeDraft({ ...draft, file: undefined, kind: undefined, album: undefined,
               outcome: undefined, uploadRejection: undefined })}>{albumFiles ? tr("Remove album") : tr("Remove attachment")}</button></>}

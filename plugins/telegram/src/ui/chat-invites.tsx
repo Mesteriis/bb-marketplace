@@ -25,7 +25,7 @@ function expiryInput(seconds: number) {
 }
 
 export function ChatInvites({ chatId, actions }: { chatId: string; actions: ChatInviteActions }) {
-  const { locale: uiLocale, t: tr } = useTelegramLocale();
+  const { locale: uiLocale, t: tr, plural } = useTelegramLocale();
   const [open, setOpen] = useState(false);
   const [revoked, setRevoked] = useState(false);
   const [page, setPage] = useState<InvitePage | null>();
@@ -185,8 +185,8 @@ export function ChatInvites({ chatId, actions }: { chatId: string; actions: Chat
             return <li key={row.link}>
               <bdi>{label}</bdi>
               {row.pricing && <p>{row.pricing.stars.toLocaleString(uiLocale)}{tr(" Stars every ")}{formatStarBillingPeriod(row.pricing.period)}</p>}
-              <p>{row.uses}{row.limit ? ` / ${row.limit}` : ""}{tr(" joined")}{row.expiredMembers !== undefined && tr(" · {0} expired subscriptions", [row.expiredMembers.toLocaleString(uiLocale)])}
-                {row.approval && tr(" · {0} pending", [row.pending])}
+              <p>{row.uses}{row.limit ? ` / ${row.limit}` : ""}{tr(" joined")}{row.expiredMembers !== undefined && plural(row.expiredMembers, " · {0} expired subscriptions", " · {0} expired subscriptions", [row.expiredMembers.toLocaleString(uiLocale)])}
+                {row.approval && plural(row.pending, " · {0} pending", " · {0} pending", [row.pending])}
                 {row.expires > 0 && tr(" · Expires {0}", [new Date(row.expires * 1000).toLocaleString(uiLocale)])}</p>
               {!revoked && <button type="button" className="mtg-action" onClick={() => {
                 void navigator.clipboard.writeText(row.link).then(() => setStatus("Invite copied."), () => setStatus("Could not copy the invite."));

@@ -10,9 +10,9 @@ export function displayMessageText(message: Message, t: Translate): string {
     const members = /^(\d+) members added to the chat$/.exec(message.text);
     if (members) return t("{0} members added to the chat", [members[1]]);
     const score = /^Scored (.+) point(s?) in a game$/.exec(message.text);
-    if (score) return t("Scored {0} point{1} in a game", [score[1], score[2]]);
+    if (score) return t.plural(Number(score[1]!.replace(/\D/g, "")), "Scored {0} point{1} in a game", "Scored {0} point{1} in a game", [score[1], score[2]]);
     const timer = /^Message auto-delete set to (\d+) (day|hour|minute|second)(s?)$/.exec(message.text);
-    if (timer) return t("Message auto-delete set to {0} {1}{2}", [timer[1], t(`${timer[2]}${timer[3]}`), ""]);
+    if (timer) return t("Message auto-delete set to {0} {1}{2}", [timer[1], t.plural(Number(timer[1]), timer[2]!, `${timer[2]}s`), ""]);
   }
   return t(message.text);
 }

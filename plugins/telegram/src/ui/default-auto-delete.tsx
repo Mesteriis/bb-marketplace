@@ -8,7 +8,7 @@ export type AutoDeleteActions = {
 };
 
 export function AutoDeleteTimer({ actions, chat = false }: { actions: AutoDeleteActions; chat?: boolean }) {
-  const { t: tr } = useTelegramLocale();
+  const { t: tr, plural } = useTelegramLocale();
   const timer = chat ? "chat timer" : "default timer";
   const [open, setOpen] = useState(false);
   const [current, setCurrent] = useState<ChatAutoDelete | null>();
@@ -66,7 +66,7 @@ export function AutoDeleteTimer({ actions, chat = false }: { actions: AutoDelete
     {open && <>
       {current === undefined && !error && <p role="status">{tr("Loading ")}{timer}…</p>}
       {current === null && <p>{tr("Auto-delete is unavailable for this chat.")}</p>}
-      {current && !current.editable && <p>{current.days ? tr("Auto-delete after {0} days.", [current.days]) : tr("Auto-delete is off.")}{tr(" Changing the timer requires permission in Telegram.")}</p>}
+      {current && !current.editable && <p>{current.days ? plural(current.days, "Auto-delete after {0} days.", "Auto-delete after {0} days.", [current.days]) : tr("Auto-delete is off.")}{tr(" Changing the timer requires permission in Telegram.")}</p>}
       {current?.editable && <form onSubmit={(event) => { event.preventDefault(); if (changed && !busy) setConfirm(true); }}>
         <p>{chat ? tr("Telegram applies this timer to new messages in this chat.") : tr("Telegram applies this timer to new chats.")}{tr(" Set it to 0 to turn it off.")}</p>
         <label>{tr("Auto-delete after (days) ")}<input type="number" min={0} max={365} step={1} required value={draft}

@@ -166,7 +166,7 @@ export function ForumTopics({ setViewedChat, chatId, chat, loadAvatar, loadMessa
   deletedIds?: ReadonlySet<string>;
   close: () => void;
 }) {
-  const { t: tr } = useTelegramLocale();
+  const { t: tr, plural } = useTelegramLocale();
   const inlineDraftConfirmation = tr("Replace the current draft with the bot’s search query?");
   const [linkPreviews, setLinkPreviews] = useDraftRecord(draftStorage?.previews);
   const [drafts, setDrafts] = useDraftRecord(draftStorage?.text);
@@ -1078,9 +1078,9 @@ export function ForumTopics({ setViewedChat, chatId, chat, loadAvatar, loadMessa
             setSelected(topic);
           }}>
             <TopicName topic={topic} />{topic.closed && tr(" · Closed")}{topic.hidden && tr(" · Hidden")}{topic.pinned && tr(" · Pinned")}
-            {topic.unread && <span className="mtg-unread mtg-topic-unread" aria-label={tr("{0} unread messages", [topic.unread])}>{topic.unread}</span>}
-            {topic.unreadMentions && <span className="mtg-unread-mentions mtg-topic-unread" aria-label={tr("{0} unread mentions", [topic.unreadMentions])}>@{topic.unreadMentions}</span>}
-            {topic.unreadReactions && <span className="mtg-unread-reactions mtg-topic-unread" aria-label={tr("{0} unread reactions", [topic.unreadReactions])}>♥ {topic.unreadReactions}</span>}
+            {topic.unread && <span className="mtg-unread mtg-topic-unread" aria-label={plural(topic.unread, "{0} unread messages", "{0} unread messages", [topic.unread])}>{topic.unread}</span>}
+            {topic.unreadMentions && <span className="mtg-unread-mentions mtg-topic-unread" aria-label={plural(topic.unreadMentions, "{0} unread mentions", "{0} unread mentions", [topic.unreadMentions])}>@{topic.unreadMentions}</span>}
+            {topic.unreadReactions && <span className="mtg-unread-reactions mtg-topic-unread" aria-label={plural(topic.unreadReactions, "{0} unread reactions", "{0} unread reactions", [topic.unreadReactions])}>♥ {topic.unreadReactions}</span>}
           </button>
           {!!topic.unread && markTopicRead && <button type="button" className="mtg-reply-action" disabled={readingTopic !== undefined}
             aria-label={tr("Mark {0} as read", [topic.name])} title={tr("Mark topic as read")}

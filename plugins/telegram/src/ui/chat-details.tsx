@@ -37,7 +37,7 @@ export function ChatDetails({ chatId, name, avatar, subtitle, load, change, brow
   openChat?: (chat: Chat) => void;
   recentActions?: (dismiss: () => void) => ReactNode;
 }) {
-  const { locale, t: tr } = useTelegramLocale();
+  const { locale, t: tr, plural } = useTelegramLocale();
   const dialog = useRef<HTMLDialogElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
   const lastRequest = useRef<number | undefined>(undefined);
@@ -198,7 +198,7 @@ export function ChatDetails({ chatId, name, avatar, subtitle, load, change, brow
     <div className="mtg-detail-sections" ref={sections} hidden={matches?.size === 0}>
       {browse && <button type="button" className="mtg-library-entry" data-detail-section="media"
         hidden={matches !== undefined && !matches.has("media")} aria-label={tr("Shared media")}
-        aria-description={counts.photoVideo === undefined ? undefined : tr("{0} messages", [counts.photoVideo.toLocaleString(locale)])}
+        aria-description={counts.photoVideo === undefined ? undefined : plural(counts.photoVideo, "{0} messages", "{0} messages", [counts.photoVideo.toLocaleString(locale)])}
         data-search-terms={["Photos and videos", "Files", "Links", "Audio", "Voice and video messages", "GIFs"].map((label) => tr(label)).join(" ")}
         onClick={() => { dialog.current?.close(); browse(counts); }}>
         <Image size={17} aria-hidden="true" /><span>{tr("Shared media")}</span>

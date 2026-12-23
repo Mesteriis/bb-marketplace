@@ -172,7 +172,7 @@ export function useMessageSelection(chatId: string, byId: ReadonlyMap<string, Me
               forward.send(id, forwardIds, target, presentation, delivery, ...(comment ? [comment] : [])),
           }} />}
         {pendingQueueIds.length > 0 && !selection.forwarding && <button type="button" className="mtg-selection-button"
-          aria-label={selection.queueing ? tr("Adding selected attachments…") : tr("Queue {0} {1}", [pendingQueueIds.length, pendingQueueIds.length === 1 ? "attachment" : "attachments"])}
+          aria-label={selection.queueing ? tr("Adding selected attachments…") : plural(pendingQueueIds.length, "Queue {0} {1}", "Queue {0} {1}", [pendingQueueIds.length, pendingQueueIds.length === 1 ? "attachment" : "attachments"])}
           title={tr("Add to downloads")} disabled={busy} onClick={() => void queueSelected()}>
           <Download size={16} aria-hidden="true" /><span aria-hidden="true">{tr("Downloads")}</span>
         </button>}
