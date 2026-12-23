@@ -194,7 +194,7 @@ export function MessageEdit({ draft, change, cancel, save, replacePhoto, replace
         setUploadStatus({ ...uploadStatus, canCancel: false, cancelling: true });
       }}>{tr("Cancel replacement upload")}</button>}
     </div>}
-    {draft.error && <p role="alert">{draft.error}</p>}
+    {draft.error && <p role="alert">{tr(draft.error)}</p>}
     <div>
       <DraftFormatButton formatting={formatting} busy={draft.busy} />
       <button type="button" className="mtg-action" disabled={draft.busy} onClick={cancel}>{tr("Cancel edit")}</button>

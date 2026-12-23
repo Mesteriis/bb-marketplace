@@ -64,7 +64,7 @@ export function ChatBoostHistory({ id, load }: { id: string; load: LoadChatBoost
         {page.boosts.map((boost) => <li key={boost.id}>
           {boost.name && <><bdi>{boost.name}</bdi> · </>}
           {boostSources[boost.source]} · {boost.count} {plural(boost.count, "boost", "boosts")}
-          {boost.stars && <> · {boost.stars.toLocaleString(uiLocale)}{tr(" Stars")}</>}
+          {boost.stars && <> · {plural(boost.stars, "{0} Stars", "{0} Stars", [boost.stars.toLocaleString(uiLocale)])}</>}
           {boost.unclaimed && tr(" · Unclaimed")}
           {boost.startedAt > 0 && <>{tr(" · Applied ")}<BoostDate seconds={boost.startedAt} /></>}
           {tr(" · Expires ")}<BoostDate seconds={boost.expiresAt} />

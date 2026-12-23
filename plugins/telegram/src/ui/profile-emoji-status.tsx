@@ -93,9 +93,9 @@ export function ProfileEmojiEditor({ status, actions, reload }: {
         const entries = choices.filter((choice) => choice.section === section);
         if (!entries.length) return null;
         return <fieldset key={section}>
-          <legend>{title}</legend>
+          <legend>{tr(title)}</legend>
           {entries.map((choice, index) => {
-            const label = choice.giftTitle ?? tr("{0} emoji {1}", [title, index + 1]);
+            const label = choice.giftTitle ?? tr("{0} emoji {1}", [tr(title), index + 1]);
             return <button type="button" key={choice.key} className="mtg-action" disabled={busy}
               aria-pressed={selected?.key === choice.key} aria-label={label} onClick={() => setSelected(choice)}>
               {load && choice.emoji ? <InlineCustomEmoji id={choice.emoji} label={label} load={load} /> : label}
@@ -105,11 +105,11 @@ export function ProfileEmojiEditor({ status, actions, reload }: {
       })}
       {selected && <>
         <label>{tr("Duration ")}<select value={duration} disabled={busy} onChange={(event) => setDuration(Number(event.target.value))}>
-          {emojiStatusDurations.map(([seconds, title]) => <option key={seconds} value={seconds}>{title}</option>)}
+          {emojiStatusDurations.map(([seconds, title]) => <option key={seconds} value={seconds}>{tr(title)}</option>)}
         </select></label>
         <button type="button" className="mtg-action" disabled={busy} onClick={() => void save(selected.key)}>{tr("Save emoji status")}</button>
       </>}
     </div>}
-    {message && <p role="status">{message}</p>}
+    {message && <p role="status">{tr(message)}</p>}
   </section>;
 }

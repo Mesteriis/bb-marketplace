@@ -404,7 +404,7 @@ function CommunityRequestQueue({ id, requests, decide, decideAll, refresh }: {
       <time dateTime={new Date(row.date * 1000).toISOString()}> · {new Date(row.date * 1000).toLocaleDateString(uiLocale)}</time>
       {decide && <div>
         {([true, false] as const).map((approve) => <button type="button" key={String(approve)} className="mtg-action"
-          disabled={busy || !!review || !!batch} aria-label={`${approve ? "Approve" : "Decline"} ${title}`}
+          disabled={busy || !!review || !!batch} aria-label={tr(approve ? "Approve {0}" : "Decline {0}", [title])}
           onClick={() => setReview({ input: { ...row, id, approve }, title })}>{approve ? tr("Approve") : tr("Decline")}</button>)}
       </div>}
     </li>)}</ul>}

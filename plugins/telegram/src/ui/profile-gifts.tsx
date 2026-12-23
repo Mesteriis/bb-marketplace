@@ -249,7 +249,7 @@ function AuctionTime({ timestamp }: { timestamp: number }) {
 function GiftAuctionDetails({ id, recipient, giftId, auctionId, load, actions }: {
   id: string; recipient?: string; giftId: string; auctionId: string; actions: ProfileGiftActions; load: NonNullable<ProfileGiftActions["auction"]>;
 }) {
-  const { t: tr } = useTelegramLocale();
+  const { t: tr, plural } = useTelegramLocale();
   const [open, setOpen] = useState(false);
   const [auction, setAuction] = useState<GiftAuctionView | null>();
   const [busy, setBusy] = useState(false);
@@ -317,9 +317,9 @@ function GiftAuctionDetails({ id, recipient, giftId, auctionId, load, actions }:
           {auction.totalRounds !== undefined && tr(" of {0}", [catalogNumber.format(auction.totalRounds)])}</div>}
         {auction.roundEndsAt && <div>{tr("Round ends ")}<AuctionTime timestamp={auction.roundEndsAt} /></div>}
         <div>{tr("Auction ends ")}<AuctionTime timestamp={auction.endsAt} /></div>
-        {auction.minBid !== undefined && <div>{tr("Minimum bid: ")}{catalogNumber.format(auction.minBid)}{tr(" Stars")}</div>}
+        {auction.minBid !== undefined && <div>{tr("Minimum bid: ")}{plural(auction.minBid, "{0} Stars", "{0} Stars", [catalogNumber.format(auction.minBid)])}</div>}
         {auction.remaining !== undefined && <div>{catalogNumber.format(auction.remaining)}{tr(" gifts left")}</div>}
-        {auction.ownBid !== undefined && <div>{tr("Your bid: ")}{catalogNumber.format(auction.ownBid)}{tr(" Stars")}</div>}
+        {auction.ownBid !== undefined && <div>{tr("Your bid: ")}{plural(auction.ownBid, "{0} Stars", "{0} Stars", [catalogNumber.format(auction.ownBid)])}</div>}
       </>}
       {auction?.state === "active" && auction.canBid && threshold !== undefined && recipient
         && actions.reviewBid && actions.confirmBid && (reviewed
@@ -331,13 +331,13 @@ function GiftAuctionDetails({ id, recipient, giftId, auctionId, load, actions }:
         : <form onSubmit={(event) => { event.preventDefault(); void review(); }}>
           <label>{tr("Bid amount in Stars ")}<input type="text" inputMode="numeric" value={amount} maxLength={16}
             disabled={busy || bidBusy} onChange={(event) => setAmount(event.target.value)} /></label>
-          {threshold !== auction.minBid && <div>{tr("Your minimum next bid: ")}{catalogNumber.format(threshold)}{tr(" Stars")}</div>}
+          {threshold !== auction.minBid && <div>{tr("Your minimum next bid: ")}{plural(threshold, "{0} Stars", "{0} Stars", [catalogNumber.format(threshold)])}</div>}
           <button type="submit" className="mtg-action" disabled={!valid || busy || bidBusy}>{tr("Review bid")}</button>
         </form>)}
       {bidNotice && <p role="status">{tr(bidNotice)}</p>}
       {auction?.state === "finished" && <>
         <div>{tr("Auction ended ")}<AuctionTime timestamp={auction.endsAt} /></div>
-        {auction.averageStars !== undefined && <div>{tr("Average price: ")}{catalogNumber.format(auction.averageStars)}{tr(" Stars")}</div>}
+        {auction.averageStars !== undefined && <div>{tr("Average price: ")}{plural(auction.averageStars, "{0} Stars", "{0} Stars", [catalogNumber.format(auction.averageStars)])}</div>}
         {auction.acquired !== undefined && <div>{tr("Gifts acquired: ")}{catalogNumber.format(auction.acquired)}</div>}
       </>}
     </>}
@@ -431,7 +431,7 @@ function BrowseGiftCatalog({ id, recipient, load, actions, shortcut }: {
         <GiftArtwork id={id} gift={gift} actions={actions} />
         <div>
           <strong><bdi>{gift.title}</bdi></strong>
-          {!gift.auctionId && <div>{catalogNumber.format(gift.stars)}{tr(" Stars")}{gift.premiumOnly && tr(" · Premium")}</div>}
+          {!gift.auctionId && <div>{plural(gift.stars, "{0} Stars", "{0} Stars", [catalogNumber.format(gift.stars)])}{gift.premiumOnly && tr(" · Premium")}</div>}
           {gift.supply && <div>{gift.supply.remaining === 0 ? tr("Sold out")
             : tr("{0} of {1} left", [catalogNumber.format(gift.supply.remaining), catalogNumber.format(gift.supply.total)])}</div>}
           {gift.resale && <div>{catalogNumber.format(gift.resale.count)}{tr(" listed for resale")}{gift.resale.minStars !== undefined && plural(gift.resale.minStars, ", from {0} Stars", ", from {0} Stars", [catalogNumber.format(gift.resale.minStars)])}</div>}

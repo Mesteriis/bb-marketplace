@@ -249,7 +249,7 @@ export function ScheduledMessages({ chatId, topicId, loadGroupEmoji, draft, canS
         {repeatAllowed && <label>{tr("Repeat ")}<select value={repeatEvery ?? ""} disabled={busy}
           onChange={(event) => setRepeatEvery(scheduleRepeatPeriods.find((seconds) => seconds === Number(event.target.value)))}>
           <option value="">{tr("Never")}</option>
-          {scheduleRepeatPeriods.map((seconds) => <option key={seconds} value={seconds}>{repeatLabel(seconds)}</option>)}
+          {scheduleRepeatPeriods.map((seconds) => <option key={seconds} value={seconds}>{repeatLabel(seconds, uiLocale)}</option>)}
         </select></label>}
         <label><input type="checkbox" checked={silent} disabled={busy} onChange={(event) => setSilent(event.target.checked)} />{tr(" Silent")}</label>
         <button type="button" className="mtg-action" disabled={busy || !canSend || !draft.trim() || !when} onClick={() => void submit("date")}>{tr("Schedule message")}</button>
@@ -280,7 +280,7 @@ export function ScheduledMessages({ chatId, topicId, loadGroupEmoji, draft, canS
             ? group.filter(({ media }) => media && isSaveableAttachment(media)).map(({ id }) => id) : [];
           return <li key={key}>
             <span>{row.whenOnline ? tr("When online") : row.at === undefined ? tr("Scheduled") : new Date(row.at * 1000).toLocaleString(uiLocale)}</span>
-            {row.repeatEvery && <p>{repeatLabel(row.repeatEvery)}</p>}
+            {row.repeatEvery && <p>{repeatLabel(row.repeatEvery, uiLocale)}</p>}
             {album && <p>{tr("Album · ")}{group.length}{tr(" items")}</p>}
             {mediaLoaders && media.length > 0 ? <>
               <button type="button" className="mtg-action" aria-expanded={preview}

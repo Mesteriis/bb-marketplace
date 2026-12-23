@@ -31,7 +31,7 @@ function PaidReactionPeople({ chatId, messageId, load, setAnonymity }: {
   chatId: string; messageId: string; load: NonNullable<ReactionActions["loadPaidPeople"]>;
   setAnonymity?: ReactionActions["setPaidAnonymity"];
 }) {
-  const { locale: uiLocale, t: tr } = useTelegramLocale();
+  const { locale: uiLocale, t: tr, plural } = useTelegramLocale();
   const [people, setPeople] = useState<Awaited<ReturnType<typeof load>>>();
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState(false);
@@ -65,7 +65,7 @@ function PaidReactionPeople({ chatId, messageId, load, setAnonymity }: {
     {failed && <p role="alert">{tr("Could not load Stars reactions.")}</p>}
     {people?.length === 0 && <p>{tr("No Stars reaction details available.")}</p>}
     {!!people?.length && <ul aria-label={tr("Top Stars reactions")}>{people.map((row, index) => <li key={index}>
-      <bdi>{row.name}</bdi>{row.own && row.anonymous && tr(" (anonymous)")} · {row.stars.toLocaleString(uiLocale)}{tr(" Stars")}{row.own && setAnonymity && <button type="button" className="mtg-action" disabled={busy}
+      <bdi>{row.name}</bdi>{row.own && row.anonymous && tr(" (anonymous)")} · {plural(row.stars, "{0} Stars", "{0} Stars", [row.stars.toLocaleString(uiLocale)])}{row.own && setAnonymity && <button type="button" className="mtg-action" disabled={busy}
         onClick={() => void change(row.anonymous)}>{row.anonymous ? tr("Show my name") : tr("Make my reaction anonymous")}</button>}
     </li>)}</ul>}
     {status && <p role="status">{tr(status)}</p>}

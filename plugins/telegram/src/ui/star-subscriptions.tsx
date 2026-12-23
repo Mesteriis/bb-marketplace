@@ -29,7 +29,7 @@ function StarRevenueChart({ series }: { series: NonNullable<StarRevenueSummary["
     <h4><bdi>{series.name}</bdi></h4>
     <ul>{points.map(({ date, stars }) => <li key={date}>
       <time dateTime={new Date(date).toISOString()}>{dateFormat.format(date)}</time>
-      {" · "}{numberFormat.format(stars)}{tr(" Stars")}{" "}
+      {" · "}{plural(stars, "{0} Stars", "{0} Stars", [numberFormat.format(stars)])}{" "}
       <meter min={0} max={scale} value={Math.abs(stars)} aria-label={plural(Math.abs(stars), "{0}: {1} Stars", "{0}: {1} Stars", [dateFormat.format(date), numberFormat.format(stars)])} />
     </li>)}</ul>
     {visible < series.points.length && <button type="button" className="mtg-action"
@@ -75,7 +75,7 @@ export function StarTransactions({ load, subscription, openSource, revenue, load
   load: LoadStarTransactions; subscription?: string; openSource?: OpenStarTransactionSource; revenue?: boolean;
   loadRevenue?: () => Promise<StarRevenueSummary | null>;
 }) {
-  const { locale: uiLocale, t: tr } = useTelegramLocale();
+  const { locale: uiLocale, t: tr, plural } = useTelegramLocale();
   const [direction, setDirection] = useState<StarTransactionDirection>(revenue ? "incoming" : "all");
   const [page, setPage] = useState<Awaited<ReturnType<typeof load>>>();
   const [summary, setSummary] = useState<StarRevenueSummary | null>();
@@ -116,9 +116,9 @@ export function StarTransactions({ load, subscription, openSource, revenue, load
     {busy && <p role="status">{tr("Loading Stars transactions…")}</p>}
     {page === null && <p>{tr("Stars transactions are unavailable.")}</p>}
     {summary && <dl aria-label={tr("Channel Stars revenue summary")}>
-      <dt>{tr("Total earned")}</dt><dd>{formatStarBalance(summary.total)}{tr(" Stars")}</dd>
-      <dt>{tr("Current balance")}</dt><dd>{formatStarBalance(summary.current)}{tr(" Stars")}</dd>
-      <dt>{tr("Available to withdraw")}</dt><dd>{formatStarBalance(summary.available)}{tr(" Stars")}</dd>
+      <dt>{tr("Total earned")}</dt><dd>{plural(summary.total.stars + summary.total.nanostars / 1e9, "{0} Stars", "{0} Stars", [formatStarBalance(summary.total)])}</dd>
+      <dt>{tr("Current balance")}</dt><dd>{plural(summary.current.stars + summary.current.nanostars / 1e9, "{0} Stars", "{0} Stars", [formatStarBalance(summary.current)])}</dd>
+      <dt>{tr("Available to withdraw")}</dt><dd>{plural(summary.available.stars + summary.available.nanostars / 1e9, "{0} Stars", "{0} Stars", [formatStarBalance(summary.available)])}</dd>
       <dt>{tr("Withdrawal status")}</dt><dd>{!summary.withdrawalEnabled ? tr("Unavailable")
         : summary.nextWithdrawalIn > 0 ? tr("Cooldown: {0}", [formatStarBillingPeriod(summary.nextWithdrawalIn, uiLocale)]) : tr("Enabled")}</dd>
     </dl>}
@@ -126,7 +126,7 @@ export function StarTransactions({ load, subscription, openSource, revenue, load
       <summary>{tr("Daily Stars revenue")}</summary>
       {summary.daily.map((series, index) => <StarRevenueChart key={index} series={series} />)}
     </details>}
-    {!summary && revenue && page?.balance && <p>{tr("Channel balance: ")}{formatStarBalance(page.balance)}{tr(" Stars")}</p>}
+    {!summary && revenue && page?.balance && <p>{tr("Channel balance: ")}{plural(page.balance.stars + page.balance.nanostars / 1e9, "{0} Stars", "{0} Stars", [formatStarBalance(page.balance)])}</p>}
     {page && !page.transactions.length && <p>{tr("No Stars transactions on this page.")}</p>}
     {page && !!page.transactions.length && <ul aria-label={tr("Stars transactions")}>
       {page.transactions.map((row) => <li key={JSON.stringify([row.id, row.date, row.refund])}>
@@ -148,7 +148,7 @@ export function StarSubscriptions({ load, edit, loadTransactions, openSource }: 
   loadTransactions?: (offset: string, direction: StarTransactionDirection, subscription: string) => ReturnType<LoadStarTransactions>;
   openSource?: OpenStarTransactionSource;
 }) {
-  const { locale: uiLocale, t: tr } = useTelegramLocale();
+  const { locale: uiLocale, t: tr, plural } = useTelegramLocale();
   const [page, setPage] = useState<SubscriptionPage | null>();
   const [offsets, setOffsets] = useState([""]);
   const [review, setReview] = useState<StarSubscription>();
@@ -198,8 +198,8 @@ export function StarSubscriptions({ load, edit, loadTransactions, openSource }: 
     {busy && <p role="status">{tr("Loading Stars subscriptions…")}</p>}
     {status && <p role="status">{tr(status)}</p>}
     {page === null && <p>{tr("Stars subscriptions are unavailable.")}</p>}
-    {page?.balance && <p>{tr("Balance: ")}{formatStarBalance(page.balance)}{tr(" Stars")}</p>}
-    {!!page?.requiredStars && <p>{tr("Needed for upcoming renewals: ")}{page.requiredStars.toLocaleString(uiLocale)}{tr(" Stars")}</p>}
+    {page?.balance && <p>{tr("Balance: ")}{plural(page.balance.stars + page.balance.nanostars / 1e9, "{0} Stars", "{0} Stars", [formatStarBalance(page.balance)])}</p>}
+    {!!page?.requiredStars && <p>{tr("Needed for upcoming renewals: ")}{plural(page.requiredStars, "{0} Stars", "{0} Stars", [page.requiredStars.toLocaleString(uiLocale)])}</p>}
     {page && !page.subscriptions.length && <p>{tr("No subscriptions on this page.")}</p>}
     {page && !!page.subscriptions.length && <ul aria-label={tr("Stars subscriptions")}>
       {page.subscriptions.map((row) => <li key={row.id}>

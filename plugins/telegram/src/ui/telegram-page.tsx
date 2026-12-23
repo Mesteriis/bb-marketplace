@@ -466,7 +466,7 @@ export function TelegramPage({ live, boundChat, draftStorage, navigation, connec
   switchTimer?: Pick<SwitchTimer, "start" | "committed" | "flush">;
   workspace?: { sidebar?: HTMLElement; details: HTMLElement | null; openDetails: () => boolean; closeDetails?: () => boolean };
 } = {}) {
-  const { locale: uiLocale, t: tr } = useTelegramLocale();
+  const { locale: uiLocale, t: tr, plural } = useTelegramLocale();
   const rowTime = useMemo(() => new Intl.DateTimeFormat(uiLocale, { hour: "numeric", minute: "2-digit" }), [uiLocale]);
   const rowDate = useMemo(() => new Intl.DateTimeFormat(uiLocale, { month: "short", day: "numeric" }), [uiLocale]);
   const inlineDraftConfirmation = tr("Replace the current draft with the bot’s search query?");
@@ -3963,7 +3963,7 @@ export function TelegramPage({ live, boundChat, draftStorage, navigation, connec
           {selection.toolbar}
           <div className="mtg-compose-region" hidden={selection.active} ref={composerRegion}>
           {!overlayOpen && !edit && replyTarget && <div className="mtg-reply-preview">
-            <div><strong>{replyDeleted ? tr("Original message was deleted") : tr("Replying to {0}{1}", [replyTarget.author, externalReply ? " in another conversation" : ""])}</strong>
+            <div><strong>{replyDeleted ? tr("Original message was deleted") : tr("Replying to {0}{1}", [replyTarget.author, externalReply ? tr(" in another conversation") : ""])}</strong>
               {!replyDeleted && (!externalReply || replyTarget.selectedQuote) && <p>{replyTarget.selectedQuote?.text ?? displayMessagePreview(replyTarget, tr)}</p>}
               {!replyDeleted && !externalReply && canSendText && !attachment && !currentAttachmentStatus?.preparing && replyTarget.canQuote &&
                 <SelectReplyQuote key={replyTarget.id} text={replyTarget.text} layout={replyTarget.richMessage} quote={replyTarget.selectedQuote}
@@ -4353,7 +4353,7 @@ export function TelegramPage({ live, boundChat, draftStorage, navigation, connec
                 if (archivePicker.current?.isPreparing()) return;
                 setPaidReview(undefined);
                 void sendLive(live, activeId, draft.trim(), replyTarget?.id, attachment, paidStars);
-              }}>{tr("Send for ")}{paidStars}{tr(" Stars")}</button>
+              }}>{tr("Send for ")}{plural(paidStars, "{0} Stars", "{0} Stars", [paidStars])}</button>
             </>}
             {canChooseMessageEffect && live?.loadMessageEffects && <ComposerActionEntry primary keepOpen><MessageEffectPicker menu key={`message-effect:${activeId}`} chatId={activeId}
               load={live.loadMessageEffects} selected={draftEffects[activeId]} disabled={sendingDraft}

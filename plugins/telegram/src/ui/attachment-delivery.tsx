@@ -1,4 +1,4 @@
-import { useTelegramLocale } from "./i18n/index.tsx";
+import { makeTelegramPlural, makeTelegramTranslator, useTelegramLocale, type TelegramLanguage } from "./i18n/index.tsx";
 import type { AttachmentSendDelivery } from "../core/contract.ts";
 import { useEffect, useState, type ReactNode } from "react";
 
@@ -27,12 +27,13 @@ export function useCanScheduleAttachmentWhenOnline(chatId?: string, check?: (id:
   return !!check && !!chatId && chatId === eligible;
 }
 
-export function repeatLabel(seconds: number): string {
-  if (seconds === 86400) return "Every day";
-  if (seconds === 604800) return "Every week";
-  if (seconds % 86400 === 0) return `Every ${seconds / 86400} days`;
-  if (seconds % 60 === 0) return `Every ${seconds / 60} min`;
-  return `Every ${seconds} sec`;
+export function repeatLabel(seconds: number, locale: TelegramLanguage): string {
+  const tr = makeTelegramTranslator(locale), plural = makeTelegramPlural(locale);
+  if (seconds === 86400) return tr("Every day");
+  if (seconds === 604800) return tr("Every week");
+  if (seconds % 86400 === 0) return plural(seconds / 86400, "Every {0} days", "Every {0} days", [seconds / 86400]);
+  if (seconds % 60 === 0) return plural(seconds / 60, "Every {0} min", "Every {0} min", [seconds / 60]);
+  return plural(seconds, "Every {0} sec", "Every {0} sec", [seconds]);
 }
 
 export function AttachmentDeliveryControls({ draft, disabled, change, subject = "attachment", dateDisabled, onlineAllowed, children }: {

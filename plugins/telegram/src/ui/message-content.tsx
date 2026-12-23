@@ -212,7 +212,7 @@ function MessageBody({ chatId, message, autoplayLimits, mediaTimestamp, replyPla
   saveDocument?: (chatId: string, messageId: string, attachment?: RichAttachmentReference) => Promise<boolean>;
   loadPhoto?: RichPhotoLoader;
 }) {
-  const { locale: uiLocale, t: tr } = useTelegramLocale();
+  const { locale: uiLocale, t: tr, plural } = useTelegramLocale();
   const loadPreviewCover = useContext(LoadMessagePreviewCover);
   const loadPreviewPlayback = useContext(LoadMessagePreviewPlayback);
   const loadPoster = useContext(LoadMessagePoster);
@@ -279,7 +279,7 @@ function MessageBody({ chatId, message, autoplayLimits, mediaTimestamp, replyPla
       styles={message.styles} customEmoji={message.customEmoji} />;
     return <>{preamble}{message.captionAboveMedia && caption}
       <section aria-label={tr("Paid media")}>
-        {locked && <p>{tr("Locked · ")}{stars.toLocaleString(uiLocale)}{tr(" Stars")}</p>}
+        {locked && <p>{tr("Locked · ")}{plural(stars, "{0} Stars", "{0} Stars", [stars.toLocaleString(uiLocale)])}</p>}
         <ul>{items.map((item, index) => <li key={`${index}:${item.reference?.fileId ?? item.kind}`}>
           <PaidAttachment item={item} chatId={chatId} messageId={message.id}
             loadPhoto={actionable ? loadPhoto : undefined} loadVideoStream={actionable ? loadVideoStream : undefined} />

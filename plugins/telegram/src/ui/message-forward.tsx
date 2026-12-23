@@ -38,7 +38,7 @@ export function MessageForward({ chatId, messageId, actions, album, hasCaption, 
   selectionCount?: number; onOpenChange?: (open: boolean) => void;
   game?: true; reviewRequest?: number;
 }) {
-  const { t: tr } = useTelegramLocale();
+  const { locale: uiLocale, t: tr } = useTelegramLocale();
   const subject = selectionCount ? "selected messages" : album ? "album" : game ? "game" : "message";
   const actionLabel = selectionCount ? tr("Forward selected messages") : album ? tr("Forward album") : tr("Forward message");
   const title = game ? tr("Share game") : selectionCount ? tr("Forward {0} messages", [selectionCount]) : actionLabel;
@@ -399,7 +399,7 @@ export function MessageForward({ chatId, messageId, actions, album, hasCaption, 
           {availability?.repeat && !!deliveryDraft?.date && <label>{tr("Repeat forward")}<select value={repeatEvery ?? ""} disabled={busy} onChange={(event) =>
               setRepeatEvery(scheduleRepeatPeriods.find((seconds) => seconds === Number(event.currentTarget.value)))}>
               <option value="">{tr("Never")}</option>
-              {scheduleRepeatPeriods.map((seconds) => <option key={seconds} value={seconds}>{repeatLabel(seconds)}</option>)}
+              {scheduleRepeatPeriods.map((seconds) => <option key={seconds} value={seconds}>{repeatLabel(seconds, uiLocale)}</option>)}
             </select>
           </label>}
         </AttachmentDeliveryControls>

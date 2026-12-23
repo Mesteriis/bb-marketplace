@@ -861,7 +861,7 @@ export function RichMessageComposer({ load, send, disabled, scheduled, initial, 
         update={(change) => setBlocks((current) => current.map((block) => block.id === id && block.listEntries
           ? { ...block, listEntries: change(block.listEntries) } : block))} />}
       {kind !== "rule" && kind !== "blockQuote" && kind !== "formattedList" && kind !== "buttons" && !structuredTable && (!existingMedia || existingMedia.captionDraft) && <>
-      <label>{tr("Block ")}{index + 1} {kind === "math" ? tr("LaTeX") : isAttachment(kind) ? tr("caption") : "text"}
+      <label>{tr("Block ")}{index + 1} {kind === "math" ? tr("LaTeX") : isAttachment(kind) ? tr("caption") : tr("text")}
         {kind === "table" && <span>{tr(" Paste cells from a spreadsheet. The first row becomes the header.")}</span>}
         {(kind === "bulletList" || kind === "numberedList") && <span>{tr(" Enter one item per line.")}</span>}
         <textarea autoFocus={firstTextId === id}

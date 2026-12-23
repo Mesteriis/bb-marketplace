@@ -193,7 +193,7 @@ export function ChatMembers({ chatId, load, ban, unban, moderate, setTag, saveAd
       {page && !page.members.length && page.next === null && !loading && !error && <p>{tr("No matching members.")}</p>}
       {!!page?.members.length && <ul className="mtg-scheduled-list" aria-label={tr("Telegram members")}>
         {page.members.map(({ id, name, role, tag, joinedAt, bannedUntil, restriction, canDemote, administratorRights, canEditTag }) => <li key={id}>
-          <bdi>{name}</bdi> · {role === "banned" && id.startsWith("-") ? tr("Banned chat") : roles[role]}{tag && <> · <bdi>{tag}</bdi></>}
+          <bdi>{name}</bdi> · {role === "banned" && id.startsWith("-") ? tr("Banned chat") : tr(roles[role])}{tag && <> · <bdi>{tag}</bdi></>}
           {bannedUntil !== undefined && (bannedUntil ? <>{tr(" until ")}<time dateTime={new Date(bannedUntil * 1000).toISOString()}>
             {new Date(bannedUntil * 1000).toLocaleString(uiLocale)}</time></> : tr(" indefinitely"))}
           {restriction && (restriction.until ? <>{tr(" until ")}<time dateTime={new Date(restriction.until * 1000).toISOString()}>
@@ -244,7 +244,7 @@ export function ChatMembers({ chatId, load, ban, unban, moderate, setTag, saveAd
             ? <div role="group" aria-label={tr("Confirm administrator demotion")}>
               <p>{tr("Remove administrator rights from ")}<bdi>{name}</bdi>?</p>
               <button type="button" className="mtg-action" disabled={savingModeration || loading}
-                onClick={() => void applyModeration(() => demote(chatId, id))}>{tr("Confirm removal")}</button>
+                onClick={() => void applyModeration(() => demote(chatId, id))}>{tr("Remove rights")}</button>
               <button type="button" className="mtg-action" disabled={savingModeration} onClick={() => setConfirmMember(undefined)}>{tr("Cancel")}</button>
             </div>
             : <button type="button" className="mtg-action" disabled={loading || savingModeration}

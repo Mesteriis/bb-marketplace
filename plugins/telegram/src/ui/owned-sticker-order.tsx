@@ -172,7 +172,8 @@ function OwnedStickerEditor({ id, actions, updateTitle, close, packDeleted }: { 
           cover: "Pack cover updated." }[change]);
       } else {
         setRequiresReload(true);
-        const detail = result.state === "changed" ? `The ${change} changed in Telegram.` : "Telegram did not confirm the change.";
+        const detail = tr(result.state === "changed" ? { order: "The order changed in Telegram.", pack: "The pack changed in Telegram.",
+          emoji: "The emoji changed in Telegram.", cover: "The cover changed in Telegram." }[change] : "Telegram did not confirm the change.");
         setNotice(tr("{0} Reload the pack.", [detail]));
       }
     } catch {

@@ -778,7 +778,7 @@ export function ForumTopics({ setViewedChat, chatId, chat, loadAvatar, loadMessa
           onSent={reply && (() => setReplies((previous) => previous[selected.id] === reply
             ? { ...previous, [selected.id]: undefined } : previous))} allowVisibleVotes send={sendPoll} />}
         {reply && <div className="mtg-reply-preview">
-          <div><strong>{replyDeleted ? tr("Original message was deleted") : tr("Replying to {0}{1}", [reply.author, externalReply ? " in another conversation" : ""])}</strong>
+          <div><strong>{replyDeleted ? tr("Original message was deleted") : tr("Replying to {0}{1}", [reply.author, externalReply ? tr(" in another conversation") : ""])}</strong>
             {!replyDeleted && (!externalReply || reply.selectedQuote) && <p>{reply.selectedQuote?.text ?? displayMessagePreview(reply, tr)}</p>}
             {!replyDeleted && !externalReply && !attachment && sendTopicText && reply.canQuote &&
               <SelectReplyQuote key={reply.id} text={reply.text} layout={reply.richMessage} quote={reply.selectedQuote}
@@ -923,7 +923,7 @@ export function ForumTopics({ setViewedChat, chatId, chat, loadAvatar, loadMessa
               topicInput.current?.focus();
             }} />}
         {(sendTopicText || attachment) && <DraftFormatButton formatting={formatting} busy={delivery[selected.id] === "sending"} />}
-        {draftStashNotice?.topicId === selected.id && <p role="status">{draftStashNotice.text}</p>}
+        {draftStashNotice?.topicId === selected.id && <p role="status">{tr(draftStashNotice.text)}</p>}
         {(sendTopicText || sendPhoto || attachment || canStashDraft) && <textarea ref={topicInput} rows={1}
           aria-keyshortcuts={sendTopicText || attachment ? `${reply ? "Escape " : attachment ? "" : "ArrowUp "}${draftFormattingShortcuts} ${draftLinkShortcuts}${navigateTopicReply ? ` ${replyNavigationShortcuts}` : ""}${canStashDraft ? " Control+S" : ""}`
             : canStashDraft ? "Control+S" : reply ? "Escape" : undefined}
@@ -1024,7 +1024,7 @@ export function ForumTopics({ setViewedChat, chatId, chat, loadAvatar, loadMessa
               || attachmentDelivery(attachment.delivery) === null || !!attachment.delivery?.whenOnline
             : !sendTopicText || !drafts[selected.id]?.trim()) || delivery[selected.id] === "sending"}>{tr("Send to topic")}</button>
         </form>
-        {fileErrors[selected.id] && <p role="alert">{fileErrors[selected.id]}</p>}
+        {fileErrors[selected.id] && <p role="alert">{tr(fileErrors[selected.id]!)}</p>}
         {delivery[selected.id] === "failed" && <p role="alert">{tr("Telegram rejected the message. Your draft is still here.")}</p>}
         {delivery[selected.id] === "unknown" && <><p role="alert">{tr("Telegram did not confirm delivery. Check the topic before retrying.")}</p>
           <button type="button" className="mtg-action" onClick={() => setDelivery((previous) => ({ ...previous, [selected.id]: undefined }))}>{tr("Allow retry after checking the topic")}</button></>}
