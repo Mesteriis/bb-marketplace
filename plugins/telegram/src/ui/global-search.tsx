@@ -162,12 +162,12 @@ function RecentPublicTags({ prefix, actions, select, focusQuery }: {
       {prefix.length <= 1 && telegramSearchTagKind.options.map((kind) => tags.some((tag) => tagKind(tag) === kind) &&
         <button key={kind} ref={(button) => { clearTriggers.current[kind] = button; }}
           type="button" className="mtg-action" data-search-action disabled={busy} aria-expanded={confirm === kind}
-          onClick={() => { setConfirm(confirm === kind ? undefined : kind); setChangeFailed(false); }}>{tr("Clear ")}{kind}{tr(" history")}</button>)}
+          onClick={() => { setConfirm(confirm === kind ? undefined : kind); setChangeFailed(false); }}>{tr(kind === "hashtag" ? "Clear hashtag history" : "Clear cashtag history")}</button>)}
     </li>}
     {confirm && <li className="mtg-recent-search-heading">
-      <span>{tr("Clear all recent ")}{confirm}{tr(" searches?")}</span>
+      <span>{tr(confirm === "hashtag" ? "Clear all recent hashtag searches?" : "Clear all recent cashtag searches?")}</span>
       <button type="button" className="mtg-action" data-search-action disabled={busy}
-        onClick={() => void change({ kind: confirm })}>{tr("Clear ")}{confirm}s</button>
+        onClick={() => void change({ kind: confirm })}>{tr(confirm === "hashtag" ? "Clear hashtags" : "Clear cashtags")}</button>
       <button type="button" className="mtg-action" data-search-action disabled={busy} onClick={() => {
         clearTriggers.current[confirm]?.focus({ preventScroll: true });
         setConfirm(undefined);

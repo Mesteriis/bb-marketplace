@@ -19,3 +19,12 @@ test("names the attachment kind in Russian in the labels and the upload failure"
   fireEvent.click(screen.getByRole("button", { name: tr("Save message") }));
   expect(await screen.findByText("Не удалось загрузить в Telegram: документ.")).toBeTruthy();
 });
+
+test("asks in Russian before deleting a whole quick reply", async () => {
+  render(<TelegramLocaleProvider preference="ru"><QuickReplySettings load={async () => [{ id: 7, name: "hello", messageCount: 3 }]} loadMessages={vi.fn()} rename={vi.fn()}
+    addText={vi.fn()} addDocument={vi.fn()} remove={vi.fn()} reorder={vi.fn()} editText={vi.fn()} removeMessage={vi.fn()} /></TelegramLocaleProvider>);
+  fireEvent.click(screen.getByRole("button", { name: "Загрузить быстрые ответы" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Удалить /hello" }));
+  expect(screen.getByRole("group", { name: "Удалить /hello" }).querySelector("p")?.textContent)
+    .toBe("Удалить /hello — всего 3 сообщения — из быстрых ответов?");
+});
