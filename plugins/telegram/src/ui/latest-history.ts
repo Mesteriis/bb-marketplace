@@ -7,7 +7,10 @@ const maxAgeMs = 120_000;
 // A single line, its toolbar, padding and gap at the default text size.
 const estimatedTextRowHeight = 72;
 
-type RowSizes = { width: number; windowWidth: number; paneHeight: number; windowHeight: number; heights: Map<string, number> };
+type RowSizes = { width: number; windowWidth: number; paneHeight: number; windowHeight: number; heights: Map<string, number>;
+  /** From the top of the read position to the end of the list, with the gaps and date lines between. */
+  fromOpen?: number };
+type Entry = { messages: HistoryPage["messages"]; openAt?: string; expires: number; sizes?: RowSizes };
 type LocalReader = (id: string) => Promise<HistoryPage | null>;
 
 export function isTextPreview(messages: HistoryPage["messages"]) {
@@ -47,7 +50,7 @@ export function historyPreview(messages: HistoryPage["messages"], viewportHeight
 
 // Display only. Never restore drafts, read cursors or pagination from a snapshot.
 export function createLatestHistory() {
-  const entries = new Map<string, { messages: HistoryPage["messages"]; openAt?: string; expires: number; sizes?: RowSizes }>();
+  const entries = new Map<string, Entry>();
   // Only the current mouse press may hand its disk request to the click.
   // Never insert this unverified response into the memory cache.
   let pressed: {
@@ -60,18 +63,17 @@ export function createLatestHistory() {
   function measuredAt(sizes: RowSizes | undefined, width?: number) {
     return sizes && sizes.width === width && sizes.windowWidth === window.innerWidth ? sizes : undefined;
   }
-  // A read chat opens with its read position at the top of the pane, unless the rows from there to the
-  // end fit: only then is it at the bottom, where a part of the history is shown too.
-  function opensAtBottom(messages: HistoryPage["messages"], openAt: string, viewportHeight: number, measured: RowSizes | undefined) {
+  // A read chat opens with its read position at the top of the pane; the scroll observer then takes it to
+  // the bottom when no more than its threshold is left below. Only such a chat may show its end first.
+  function opensAtBottom(entry: Entry | undefined, { messages, openAt }: Pick<HistoryPage, "messages" | "openAt">,
+    viewportHeight: number, width?: number) {
+    const measured = measuredAt(entry?.sizes, width);
     const start = messages.findIndex(({ id }) => id === openAt);
-    if (start < 0 || !measured || measured.windowHeight !== viewportHeight) return false;
-    let covered = 0;
-    for (const { id } of messages.slice(start)) {
-      const height = measured.heights.get(id);
-      if (!height) return false;
-      covered += height;
-    }
-    return covered <= measured.paneHeight;
+    // The measured distance holds only for the same position with the same rows after it.
+    if (!entry || start < 0 || entry.openAt !== openAt || entry.messages.at(-1)!.id !== messages.at(-1)!.id
+      || !measured || measured.windowHeight !== viewportHeight || measured.fromOpen === undefined
+      || !messages.slice(start).every(({ id }) => measured.heights.get(id))) return false;
+    return measured.fromOpen <= measured.paneHeight + latestScrollThreshold;
   }
   function tail(messages: HistoryPage["messages"], viewportHeight: number, sizes: RowSizes | undefined, width?: number, paneHeight?: number) {
     const measured = measuredAt(sizes, width);
@@ -95,14 +97,14 @@ export function createLatestHistory() {
       if (!entry || now >= entry.expires) return;
       const { messages, openAt, sizes } = entry;
       if (!viewportHeight) return messages;
-      if (openAt && !opensAtBottom(messages, openAt, viewportHeight, measuredAt(sizes, width))) return;
+      if (openAt && !opensAtBottom(entry, entry, viewportHeight, width)) return;
       return tail(messages, viewportHeight, sizes, width);
     },
     /** The end of a newer page that fills the pane, sized by the rows measured when the chat was last shown. */
-    tail(id: string, { messages, openAt }: HistoryPage, viewportHeight: number, width?: number, paneHeight?: number) {
-      const sizes = entries.get(id)?.sizes;
-      if (openAt && !opensAtBottom(messages, openAt, viewportHeight, measuredAt(sizes, width))) return messages;
-      return tail(messages, viewportHeight, sizes, width, paneHeight);
+    tail(id: string, page: HistoryPage, viewportHeight: number, width?: number, paneHeight?: number) {
+      const entry = entries.get(id);
+      if (page.openAt && !opensAtBottom(entry, page, viewportHeight, width)) return page.messages;
+      return tail(page.messages, viewportHeight, entry?.sizes, width, paneHeight);
     },
     measure(id: string, list: HTMLElement, width: number, changes: ResizeObserverEntry[]) {
       const entry = entries.get(id);
@@ -121,6 +123,11 @@ export function createLatestHistory() {
         const key = target.getAttribute("data-message-id");
         const height = borderBoxSize?.[0]?.blockSize;
         if (key && heights.has(key)) heights.set(key, height && Number.isFinite(height) && height > 0 ? height : 0);
+      }
+      if (entry.openAt) {
+        const row = list.querySelector(`:scope [data-message-id="${entry.openAt}"]`);
+        entry.sizes.fromOpen = row ? list.scrollHeight - list.scrollTop
+          - (row.getBoundingClientRect().top - list.getBoundingClientRect().top) : undefined;
       }
     },
     forget(id: string) {

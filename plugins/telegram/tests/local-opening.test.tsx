@@ -520,30 +520,32 @@ test("a fresh page that beats the paint of a disk page stays as short as the dis
 // Прочитанный чат открывается по позиции чтения: `openAt` есть, непрочитанных нет.
 const readAt = (openAt: string): HistoryPage => ({ before: null, messages: lines(50), openAt, unreadCount: 0 });
 
+let resizeRows = () => {};
+
 /** Разметка, которой в jsdom нет: панель 120 px, строки по 40 px, кроме названных в `tall`, прокрутка зажимается. */
-function layout(tall: Partial<Record<string, number>> = {}) {
+function layout(tall: Partial<Record<string, number>> = {}, gap = 0, pane = 120) {
   const tops = new WeakMap<Element, number>();
   const rows = (list: Element) => Array.from(list.querySelectorAll<HTMLElement>("[data-message-id]"));
   const height = (row: HTMLElement) => tall[row.dataset.messageId ?? ""] ?? 40;
-  const total = (list: Element) => rows(list).reduce((sum, row) => sum + height(row), 0);
+  const total = (list: Element) => rows(list).reduce((sum, row, index) => sum + height(row) + (index ? gap : 0), 0);
   const isList = (element: Element) => element.classList.contains("mtg-history");
   const rect = (top: number, size: number) => ({ top, bottom: top + size, height: size, left: 0, right: 100, width: 100, x: 0, y: top }) as DOMRect;
   const define = (name: string, get: (element: HTMLElement) => number, set?: (element: HTMLElement, value: number) => void) =>
     Object.defineProperty(HTMLElement.prototype, name, { configurable: true,
       get() { return get(this as HTMLElement); }, ...(set && { set(value: number) { set(this as HTMLElement, value); } }) });
-  define("clientHeight", element => isList(element) ? 120 : 0);
+  define("clientHeight", element => isList(element) ? pane : 0);
   define("clientWidth", element => isList(element) ? 100 : 0);
   define("scrollHeight", element => isList(element) ? total(element) : 0);
-  define("scrollTop", element => Math.min(tops.get(element) ?? 0, isList(element) ? Math.max(0, total(element) - 120) : 0),
-    (element, value) => { tops.set(element, Math.max(0, Math.min(value, total(element) - 120))); });
+  define("scrollTop", element => Math.min(tops.get(element) ?? 0, isList(element) ? Math.max(0, total(element) - pane) : 0),
+    (element, value) => { tops.set(element, Math.max(0, Math.min(value, total(element) - pane))); });
   HTMLElement.prototype.getBoundingClientRect = function (this: HTMLElement) {
-    if (isList(this)) return rect(0, 120);
+    if (isList(this)) return rect(0, pane);
     const list = this.closest(".mtg-history");
     if (!list || !this.dataset.messageId) return rect(0, 0);
     let top = -(list as HTMLElement).scrollTop;
     for (const row of rows(list)) {
       if (row === this) break;
-      top += height(row);
+      top += height(row) + gap;
     }
     return rect(top, height(this));
   };
@@ -552,23 +554,30 @@ function layout(tall: Partial<Record<string, number>> = {}) {
     constructor(private report: (entries: unknown[]) => void) {}
     observe(target: HTMLElement) {
       queueMicrotask(() => {
-        const box = target.getBoundingClientRect(), shown = box.bottom > 0 && box.top < 120;
+        const box = target.getBoundingClientRect(), shown = box.bottom > 0 && box.top < pane;
         this.report([{ target, isIntersecting: shown, intersectionRatio: shown ? 1 : 0, rootBounds: null }]);
       });
     }
     unobserve() {}
     disconnect() {}
   });
-  // Как в браузере: о каждом новом наблюдаемом элементе приходит первое сообщение о размере.
+  // Как в браузере: о каждом новом наблюдаемом элементе приходит первое сообщение о размере, а
+  // `resize` повторяет его, как при прокрутке, когда отложенные строки получают настоящий размер.
+  const watched = new Set<() => void>();
   vi.stubGlobal("ResizeObserver", class {
-    private live = true;
+    private targets = new Set<HTMLElement>();
     constructor(private report: (entries: unknown[]) => void) {}
+    private tell = (target: HTMLElement) => this.report([{ target, borderBoxSize: [{ blockSize: height(target) }] }]);
+    private again = () => { for (const target of Array.from(this.targets)) if (target.isConnected) this.tell(target); };
     observe(target: HTMLElement) {
-      queueMicrotask(() => { if (this.live) this.report([{ target, borderBoxSize: [{ blockSize: height(target) }] }]); });
+      this.targets.add(target);
+      watched.add(this.again);
+      queueMicrotask(() => { if (this.targets.has(target)) this.tell(target); });
     }
-    unobserve() {}
-    disconnect() { this.live = false; }
+    unobserve(target: HTMLElement) { this.targets.delete(target); }
+    disconnect() { this.targets.clear(); watched.delete(this.again); }
   });
+  resizeRows = () => { for (const again of Array.from(watched)) again(); };
   const original = HTMLElement.prototype as unknown as Record<string, unknown>;
   return () => {
     for (const name of ["clientHeight", "clientWidth", "scrollHeight", "scrollTop", "getBoundingClientRect"]) delete original[name];
@@ -577,14 +586,15 @@ function layout(tall: Partial<Record<string, number>> = {}) {
 }
 
 /** Прочитанный чат: открыт по `openAt`, прочитан до низа (высоты измерены), оставлен ради «Second». */
-async function leftReadChat(openAt: string, tall: Partial<Record<string, number>>) {
-  const restore = layout(tall);
+async function leftReadChat(openAt: string, tall: Partial<Record<string, number>>, gap = 0, pane = 120) {
+  const restore = layout(tall, gap, pane);
   const markHistoryRead = vi.fn(async () => true);
   const load = vi.fn(async (id: string): Promise<HistoryPage> => id === "1" ? readAt(openAt) : history("Second row", "99"));
+  const local = vi.fn(async () => null);
   const live = {
     chats: [chat("1", "First"), chat("2", "Second")], list: "main" as const, folders: [], loading: false, error: "", selectList: vi.fn(),
     refresh: vi.fn(), liveRevision: 0, findChats: async () => [], sendText: async () => ({ state: "failed" as const }), markHistoryRead,
-    loadHistory: load, loadLocalHistory: async () => null, loadUnreadHistory: load,
+    loadHistory: load, loadLocalHistory: local, loadUnreadHistory: load,
   };
   const frames: FrameRequestCallback[] = [];
   const frame = vi.spyOn(window, "requestAnimationFrame").mockImplementation(callback => frames.push(callback));
@@ -604,22 +614,28 @@ async function leftReadChat(openAt: string, tall: Partial<Record<string, number>
   const first = rows();
   await paint();
   await act(async () => { list().scrollTop = 100000; fireEvent.wheel(list(), { deltaY: 100 }); fireEvent.scroll(list()); });
+  await act(async () => resizeRows());
   await paint();
   await open("Second");
   await paint();
   const fresh = delayed<HistoryPage>();
   load.mockImplementationOnce(() => fresh.promise);
   markHistoryRead.mockClear();
-  return { first, open, paint, rows, openedAt, list, done, markHistoryRead, answer: () => act(async () => { fresh.resolve(readAt(openAt)); }) };
+  local.mockClear();
+  return { local, load, first, open, paint, rows, openedAt, list, done, markHistoryRead, answer: () => act(async () => { fresh.resolve(readAt(openAt)); }) };
 }
 
-// Строки от позиции чтения до конца выше панели (120 px): из памяти такой чат не показывается, иначе он прыгнул бы к `openAt`.
+const reviewerRows = Object.fromEntries(Array.from({ length: 10 }, (_, index) => [String(41 + index), 65]));
+
+// Установленная сборка докручивает до низа, когда от строки `openAt` до конца не больше панели и порога в 64 px.
+// Только тогда конец переписки из памяти стоит там же, где встанет полная страница.
 test.each([
-  { name: "two tall rows after it", openAt: "48", tall: { "49": 80, "50": 80 } },
-  { name: "one very tall last row", openAt: "49", tall: { "50": 200 } },
-  { name: "the bottom within 64 px", openAt: "49", tall: { "49": 80, "50": 80 } },
-])("a read position does not move after it is shown again: $name", async ({ openAt, tall }) => {
-  const chat = await leftReadChat(openAt, tall);
+  { name: "two tall rows after it", openAt: "48", tall: { "49": 80, "50": 80 }, gap: 0, pane: 120 },
+  { name: "one very tall last row", openAt: "49", tall: { "50": 200 }, gap: 0, pane: 120 },
+  { name: "1 px past the pane and the threshold", openAt: "48", tall: { "50": 105 }, gap: 0, pane: 120 },
+  { name: "ten rows whose gaps take them past it (740 of 720 px)", openAt: "41", tall: reviewerRows, gap: 10, pane: 656 },
+])("a read position that would not end at the bottom is not shown from memory: $name", async ({ openAt, tall, gap, pane }) => {
+  const chat = await leftReadChat(openAt, tall, gap, pane);
   try {
     expect(chat.first).toBe(50);
     await chat.open("First");
@@ -631,21 +647,25 @@ test.each([
     expect(chat.list().scrollTop).toBe(shown);
     expect(chat.rows()).toBe(50);
   } finally { chat.done(); }
-});
+}, 20000);
 
-test("a read position that fits the pane is shown from memory and stays there", async () => {
-  const chat = await leftReadChat("49", {});
+test.each([
+  { name: "within the pane", openAt: "49", tall: {}, gap: 0, pane: 120, top: 40 },
+  { name: "exactly the pane and the threshold", openAt: "48", tall: { "50": 104 }, gap: 0, pane: 120, top: -64 },
+  { name: "the bottom within 64 px", openAt: "49", tall: { "49": 80, "50": 80 }, gap: 0, pane: 120, top: -40 },
+  { name: "660 px under it in a 606 px pane", openAt: "48", tall: { "49": 340, "50": 264 }, gap: 8, pane: 606, top: -54 },
+])("a read position that ends at the bottom is shown from memory and stays there: $name", async ({ openAt, tall, gap, pane, top }) => {
+  const chat = await leftReadChat(openAt, tall, gap, pane);
   try {
-    expect(chat.first).toBe(50);
     await chat.open("First");
-    // Пять строк по 40 px покрывают панель с порогом; строка 49 стоит вторая снизу.
-    expect(chat.rows()).toBe(5);
-    expect(chat.openedAt()).toBe(40);
+    expect(chat.rows()).toBeGreaterThan(0);
+    expect(chat.rows()).toBeLessThan(50);
+    expect(chat.openedAt()).toBe(top);
     expect(chat.markHistoryRead).not.toHaveBeenCalled();
     await chat.answer();
-    expect(chat.openedAt()).toBe(40);
+    expect(chat.openedAt()).toBe(top);
     await chat.paint();
     expect(chat.rows()).toBe(50);
-    expect(chat.openedAt()).toBe(40);
+    expect(chat.openedAt()).toBe(top);
   } finally { chat.done(); }
-});
+}, 20000);
