@@ -16,6 +16,14 @@ export function isTextPreview(messages: HistoryPage["messages"]) {
     && !row.paidMedia && !row.linkPreview && !row.richMessage && !row.gameArtwork && !row.sharedStory);
 }
 
+/**
+ * A read chat opens at its read position, normally one of the last messages: that place is in the
+ * end of the history, so such a page can be shown from its end. An earlier one needs the whole page.
+ */
+export function opensAtEnd({ openAt, messages }: HistoryPage) {
+  return !openAt || messages.slice(-3).some(({ id }) => id === openAt);
+}
+
 export function historyPreview(messages: HistoryPage["messages"], viewportHeight: number, heights?: ReadonlyMap<string, number>, paneHeight = 0) {
   // Without a measured pane, reserve two extra rows beyond a window of compact messages.
   let start = Math.max(0, messages.length - Math.ceil(viewportHeight / 56) - 2);
@@ -109,7 +117,7 @@ export function createLatestHistory() {
     },
     remember(id: string, page: HistoryPage, now: number) {
       entries.delete(id);
-      if (page.after || page.openAt || page.migration || page.unreadCount || !page.messages.length) return;
+      if (page.after || !opensAtEnd(page) || page.migration || page.unreadCount || !page.messages.length) return;
       const messages = page.messages.slice(-maxRows);
       if (messages.some(row => row.oneView || row.retained || row.pendingDelivery || row.failedDelivery)) return;
       entries.set(id, { messages, expires: now + maxAgeMs });

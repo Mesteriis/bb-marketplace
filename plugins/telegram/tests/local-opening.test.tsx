@@ -516,3 +516,42 @@ test("a fresh page that beats the paint of a disk page stays as short as the dis
     expect(page.getByText("Line 51")).toBeTruthy();
   } finally { frame.mockRestore(); vi.unstubAllGlobals(); page.unmount(); }
 });
+
+// Прочитанный чат открывается по позиции чтения: `openAt` есть, непрочитанных нет.
+const readAt = (openAt: string): HistoryPage => ({ before: null, messages: lines(50), openAt, unreadCount: 0 });
+
+test.each([
+  { openAt: "49", rows: 18 },
+  { openAt: "12", rows: 50 },
+])("a read chat opened at message $openAt of 50 paints $rows rows first", async ({ openAt, rows: first }) => {
+  const { page, open, local, request } = setup();
+  const frames: FrameRequestCallback[] = [];
+  const frame = vi.spyOn(window, "requestAnimationFrame").mockImplementation(callback => frames.push(callback));
+  vi.stubGlobal("innerHeight", 850);
+  try {
+    local.mockResolvedValue(null);
+    open("First");
+    await act(async () => request.resolve(readAt(openAt)));
+    expect(page.container.querySelectorAll(".mtg-history [data-message-id]")).toHaveLength(first);
+    expect(page.container.querySelector(`[data-message-id="${openAt}"]`)).toBeTruthy();
+  } finally { frame.mockRestore(); vi.unstubAllGlobals(); page.unmount(); }
+});
+
+test.each([
+  { openAt: "49", rows: 18 },
+  { openAt: "12", rows: 0 },
+])("returning to a read chat opened at message $openAt of 50 shows $rows remembered rows", async ({ openAt, rows: remembered }) => {
+  const { page, open, local, live, request } = setup();
+  vi.stubGlobal("innerHeight", 850);
+  try {
+    local.mockResolvedValue(null);
+    open("First");
+    await act(async () => request.resolve(readAt(openAt)));
+    live.loadUnreadHistory.mockResolvedValueOnce(history("Second row", "99"));
+    open("Second");
+    await page.findByText("Second row");
+    live.loadUnreadHistory.mockReturnValueOnce(delayed<HistoryPage>().promise);
+    open("First");
+    expect(page.container.querySelectorAll(".mtg-history [data-message-id]")).toHaveLength(remembered);
+  } finally { vi.unstubAllGlobals(); page.unmount(); }
+});

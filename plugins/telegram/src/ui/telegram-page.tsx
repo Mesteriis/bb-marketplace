@@ -56,7 +56,7 @@ import { droppedAttachment } from "./attachment-drop.ts";
 import { ArchiveAttachment, droppedFolderArchive, type ArchiveAttachmentController } from "./archive-attachment.tsx";
 import { photoTimeline, type DrawPhotoReplyFromMessage } from "./photo-preview.tsx";
 import { SharedFolderInvite, type ImportFolderInvite } from "./shared-folder-invite.tsx";
-import { createLatestHistory, isTextPreview } from "./latest-history.ts";
+import { createLatestHistory, isTextPreview, opensAtEnd } from "./latest-history.ts";
 import { PinnedBanner } from "./pinned-banner.tsx";
 import { ChatListRow, type ChatRowActions } from "./chat-list-row.tsx";
 import { LinkPreviewControls, linkPreviewDelivery, restoreDraftPreview, savedDraftPreview } from "./link-preview-controls.tsx";
@@ -1450,7 +1450,7 @@ export function TelegramPage({ live, boundChat, draftStorage, navigation, connec
     const disk = active?.historyRestricted ? undefined : started?.local ?? (!previewRows ? readDisk() : undefined);
     let fresh = false;
     const openingPreview = (page: HistoryPage, pane?: HTMLElement | null) => {
-      if (!loadLocalHistory || active?.unread || active?.markedUnread || page.openAt || page.after || page.unreadCount || page.migration) return;
+      if (!loadLocalHistory || active?.unread || active?.markedUnread || !opensAtEnd(page) || page.after || page.unreadCount || page.migration) return;
       const tail = latestHistory.tail(activeId, page.messages, window.innerHeight, lastHistoryWidth.current, pane?.clientHeight);
       return tail.length < page.messages.length ? tail : undefined;
     };
