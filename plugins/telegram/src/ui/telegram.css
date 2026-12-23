@@ -1700,6 +1700,12 @@
 .mtg-forum[data-topic-open="true"] > button { align-self: flex-start; }
 .mtg-forum > .mtg-conversation-search { max-height: 45%; }
 .mtg-conversation-search .mtg-composer select { max-inline-size: 40%; }
+/* In a pane this narrow the message type no longer fits beside the query: the query takes its own line. */
+@container mtg-conversation (max-width: 860px) {
+  .mtg-conversation-search > form.mtg-composer { flex-wrap: wrap; }
+  .mtg-conversation-search > form.mtg-composer input[type="search"] { flex: 1 0 100%; }
+  .mtg-conversation-search > form.mtg-composer select { flex: 1 1 0; max-inline-size: none; }
+}
 .mtg-document-size { margin-inline-start: 6px; color: var(--mtg-muted-fg); font-size: 12px; }
 .mtg-archive-attachment { display: grid; justify-items: start; gap: 4px; margin: 0 12px 6px; }
 .mtg-archive-attachment > [role="group"] { display: grid; gap: 6px; padding: 8px; border: 1px dashed var(--mtg-control-border); border-radius: 8px; max-width: 100%; }

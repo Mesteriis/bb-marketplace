@@ -176,7 +176,7 @@ export function SavedSources({ chatId, actions, media, close, hidden, liveRevisi
             <bdi>{source.title}</bdi>{source.pinned ? tr(" · Pinned") : ""}
           </button>
           {actions.setPinned && <button type="button" className="mtg-action" disabled={pinning || status !== "ready"}
-            aria-label={`${source.pinned ? "Unpin" : "Pin"} ${source.title}`}
+            aria-label={tr(source.pinned ? "Unpin {0}" : "Pin {0}", [source.title])}
             onClick={() => void changePin(source)}>{source.pinned ? tr("Unpin") : tr("Pin")}</button>}
           {canReorder && index !== -1 && <>
             <button type="button" className="mtg-action" aria-label={tr("Move {0} up", [source.title])}

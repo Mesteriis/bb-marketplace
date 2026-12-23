@@ -786,7 +786,7 @@ export function ProfileStories({ id, actions, archive = false, album, management
       </button>
       {canSaveOrder && currentOrder && <>
         {pinnedOrder && <button className="mtg-action" type="button" disabled={saving || pending}
-          aria-label={tr("{0} story from {1}", [pinnedOrder.includes(story.id) ? "Unpin" : "Pin", new Date(story.date * 1000).toLocaleString(uiLocale)])}
+          aria-label={tr("{0} story from {1}", [pinnedOrder.includes(story.id) ? tr("Unpin") : tr("Pin"), new Date(story.date * 1000).toLocaleString(uiLocale)])}
           onClick={() => void saveOrder(pinnedOrder.includes(story.id)
             ? pinnedOrder.filter((id) => id !== story.id) : [story.id, ...pinnedOrder])}>
           {pinnedOrder.includes(story.id) ? tr("Unpin from top") : tr("Pin to top")}
