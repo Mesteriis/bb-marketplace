@@ -113,3 +113,15 @@ test("covers literal UI translation keys in the client source", () => {
   }
   expect([...missing]).toEqual([]);
 });
+
+// Подписи, видимые в обычной работе: термины как в русском Telegram, на кнопках — действие без точки.
+test("names everyday actions the way the Russian Telegram does", () => {
+  expect(Object.keys(russian)).toHaveLength(5719);
+  const tr = makeTelegramTranslator("ru");
+  expect([tr("Retry send"), tr("Pin in chat"), tr("Unpin all messages"), tr("Jump to unread"), tr("Scheduled messages"),
+    tr("Send silently"), tr("Choose photo"), tr("Dismiss"), tr("Sent"), tr("Read"), tr("Quiz"), tr("chat"), tr("Close media")])
+    .toEqual(["Повторить отправку", "Закрепить в чате", "Открепить все сообщения", "К непрочитанным", "Отложенные сообщения",
+      "Отправить без звука", "Выбрать фото", "Скрыть", "Отправлено", "Прочитано", "Викторина", "чат", "Закрыть медиа"]);
+  expect([tr("Forward {0} messages", [4]), tr("{0} Stars per message", [5]), tr("Replying to {0}{1}", ["Anna", ""])])
+    .toEqual(["Переслать сообщения (4)", "Звёзд за сообщение: 5", "Ответ для Anna"]);
+});
