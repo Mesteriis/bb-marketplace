@@ -292,3 +292,45 @@ test("changing a scheduled message asks the shared rule", async () => {
     expect(sent("editMessageSchedulingState")).toHaveLength(0);
   } finally { await session.close(); }
 });
+
+/** Быстрый ответ «hours» из одного сообщения вида `kind` в личный чат. */
+function quickReply(kind: string) {
+  return world((query) => {
+    switch (query["@type"]) {
+      case "getChat": return { "@type": "chat", id: friend, title: "Fixture friend", type: { "@type": "chatTypePrivate", user_id: friend } };
+      case "getMe": return { "@type": "user", id: saved };
+      case "getUser": return { "@type": "user", id: friend, type: { "@type": "userTypeRegular" } };
+      case "loadQuickReplyShortcuts": case "loadQuickReplyShortcutMessages": return { "@type": "ok" };
+      case "getCurrentState": return { "@type": "updates", updates: [
+        { "@type": "updateQuickReplyShortcuts", shortcut_ids: [2] },
+        { "@type": "updateQuickReplyShortcut", shortcut: { "@type": "quickReplyShortcut", id: 2, name: "hours", message_count: 1 } },
+        { "@type": "updateQuickReplyShortcutMessages", shortcut_id: 2,
+          messages: [{ "@type": "quickReplyMessage", id: 1, content: { "@type": kind } }] },
+      ] };
+      case "sendQuickReplyShortcutMessages": return { "@type": "messages", messages: [{ "@type": "message", id: 9, chat_id: friend }] };
+      default: return undefined;
+    }
+  });
+}
+
+test("a quick reply with a poll is sent to a private chat", async () => {
+  const { session, sent, ready } = quickReply("messagePoll");
+  try {
+    await ready();
+    await expect(session.sendQuickReply(String(friend), 2, "hours", 1)).resolves.toBe("submitted");
+    expect(sent("sendQuickReplyShortcutMessages")).toHaveLength(1);
+  } finally { await session.close(); }
+});
+
+// Быстрые ответы идут только в личный чат с обычным человеком, где всё разрешено: отказ достижим только поломкой общего правила.
+test("a quick reply is refused by the shared rule without a send request", async () => {
+  const { session, sent, ready } = quickReply("messagePhoto");
+  try {
+    await ready();
+    rule.broken = true;
+    await expect(session.sendQuickReply(String(friend), 2, "hours", 1)).resolves.toBe("unavailable");
+    expect(sent("sendQuickReplyShortcutMessages")).toHaveLength(0);
+    rule.broken = false;
+    await expect(session.sendQuickReply(String(friend), 2, "hours", 1)).resolves.toBe("submitted");
+  } finally { await session.close(); }
+});

@@ -21901,6 +21901,7 @@ export function createTelegram(
       if (draft.length !== messageCount || draft.some((message) => message?.["@type"] !== "quickReplyMessage")) {
         return "changed" as const;
       }
+      if (!await canPost(Number(chatId), draft.map((message) => object(message?.content)?.["@type"]), true)) return "unavailable" as const;
       requireReady();
       const result = await request({ "@type": "sendQuickReplyShortcutMessages", chat_id: Number(chatId),
         shortcut_id: id, sending_id: 0 }).catch((error) => {
