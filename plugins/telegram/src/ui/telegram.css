@@ -564,6 +564,8 @@
 .mtg-composer textarea { field-sizing: content; flex: 1; resize: none; max-height: min(25vh, 12rem); overflow-y: auto; }
 .mtg-composer button { display: grid; place-items: center; height: 34px; width: 34px; flex: none; border-radius: 50%; color: var(--mtg-primary-fg); background: var(--mtg-primary); }
 .mtg-composer button:disabled { background: var(--mtg-muted); color: var(--mtg-muted-fg); }
+/* A search button carries a word, not an icon: it takes the width of its text. */
+.mtg-composer button.mtg-action[type="submit"] { width: auto; padding-inline: 12px; border-radius: 17px; }
 .mtg-composer-card { flex: none; min-width: 0; margin: 4px 10px 10px; }
 /* Held while posting rights are unknown; the default is one field with its margins. */
 .mtg-composer-room { flex: none; block-size: 62px; }
