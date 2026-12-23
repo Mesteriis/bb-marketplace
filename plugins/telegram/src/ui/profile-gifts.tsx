@@ -985,7 +985,7 @@ export function ProfileGifts({ id, recipient, actions, own = false }: { id: stri
                 onClick={() => { setEditNotice(""); setTransfer(receivedId); }}>{tr("Review gift transfer")}</button>)}
           {canManage && receivedId && upgradeable && actions.reviewUpgrade && actions.confirmUpgrade
             && (upgrade?.gift === receivedId ? <div role="group" aria-label={tr("Confirm gift upgrade")}>
-              <p>{tr("Upgrade ")}<bdi>{title}</bdi>{tr(" to a collectible? ")}{upgrade.stars
+              <p>{tr("Upgrade {0} to a collectible?").split("{0}")[0]}<bdi>{title}</bdi>{tr("Upgrade {0} to a collectible?").split("{0}")[1]}{" "}{upgrade.stars
                 ? tr("You will pay {0} Stars.", [catalogNumber.format(upgrade.stars)]) : tr("The upgrade is prepaid.")}</p>
               {!!upgrade.examples.length && <p>{tr("Possible models include ")}{upgrade.examples.join(", ")}.</p>}
               <label><input type="checkbox" checked={upgrade.keepOriginalDetails} disabled={busy}

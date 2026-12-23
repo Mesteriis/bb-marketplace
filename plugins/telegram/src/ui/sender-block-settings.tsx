@@ -57,11 +57,11 @@ export function SenderBlockSettings({ chatId, actions }: { chatId: string; actio
       {value && <>
         <p role="status">{blocked ? tr("User is blocked.") : value === "stories" ? tr("User is blocked from seeing your stories.") : tr("User is not blocked.")}</p>
         {confirm ? <>
-          <button type="button" className="mtg-action" disabled={busy} onClick={() => void submit()}>{confirm.label}</button>
+          <button type="button" className="mtg-action" disabled={busy} onClick={() => void submit()}>{tr(confirm.label)}</button>
           <button type="button" className="mtg-action" disabled={busy} onClick={() => setConfirm(undefined)}>{tr("Cancel")}</button>
         </> : <>
           <button type="button" className="mtg-action" disabled={busy}
-            onClick={() => setConfirm({ next: blocked ? "none" : "main", label: blocked ? "Confirm unblock" : "Confirm block" })}>{action}{tr(" user")}</button>
+            onClick={() => setConfirm({ next: blocked ? "none" : "main", label: blocked ? "Confirm unblock" : "Confirm block" })}>{tr(action)}{tr(" user")}</button>
           {!blocked && <button type="button" className="mtg-action" disabled={busy} onClick={() => setConfirm(value === "stories"
             ? { next: "none", label: "Confirm showing stories" }
             : { next: "stories", label: "Confirm hiding stories" })}>{value === "stories" ? tr("Show stories to user") : tr("Hide stories from user")}</button>}

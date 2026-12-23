@@ -1147,7 +1147,8 @@ function ChannelInboxModeration({ channelName, load, change }: {
   return <section aria-label={tr("Channel inbox moderation")}>
     {!review ? <button type="button" className="mtg-action" disabled={busy} onClick={() => void prepare()}>{tr("Review channel ban")}</button>
       : <div>
-        <p>{unban ? tr("Lift the channel ban for") : tr("Permanently ban")} <bdi>{review.name}</bdi> {unban ? tr("in") : tr("from")} <bdi>{channelName}</bdi>?</p>
+        <p>{tr(unban ? "Lift the channel ban for {0} in {1}?" : "Permanently ban {0} from {1}?").split(/\{\d\}/).flatMap((part, index) =>
+          index ? [<bdi key={index}>{index === 1 ? review.name : channelName}</bdi>, part] : [part])}</p>
         <button type="button" className="mtg-action" disabled={busy} onClick={() => void confirm(review)}>
           {unban ? tr("Confirm channel unban") : tr("Confirm channel ban")}
         </button>

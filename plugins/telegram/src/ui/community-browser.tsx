@@ -490,7 +490,8 @@ function CommunityMembership({ group, chats, candidates, changeChat, refresh }: 
       </button>
     </li>)}</ul>}
     {review && <div role="group" aria-label={tr("Confirm community chat change")}>
-      <p>{review.input.action === "add" ? canAddDirectly ? tr("Add") : tr("Suggest") : tr("Remove")} <bdi>{review.title}</bdi>?</p>
+      <p>{review.input.action === "add" ? <>{canAddDirectly ? tr("Add") : tr("Suggest")} <bdi>{review.title}</bdi>?</>
+        : <>{tr("Remove {0} from the community?").split("{0}")[0]}<bdi>{review.title}</bdi>{tr("Remove {0} from the community?").split("{0}")[1]}</>}</p>
       {review.input.action === "remove" && <p>{tr("Members who belong only to this chat will also leave the community.")}</p>}
       <button type="button" className="mtg-action" disabled={busy} onClick={async () => {
         if (busy) return;

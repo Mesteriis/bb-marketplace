@@ -10,7 +10,7 @@ test.each([
   ["снятие ограничений", say("Remove all custom restrictions for ", ["Анна"], ["?"]), "Снять все особые ограничения с участника Анна?", "Confirm lifting restrictions"],
   ["удаление участника", say("Remove ", ["Анна"], " from this chat? They can rejoin under the chat’s rules."), "Удалить Анна из этого чата? Вернуться можно по правилам чата.", "Confirm member removal"],
   ["удаление сообщений участника", say("Delete all messages sent by ", ["Анна"], " in this group for everyone?"), "Удалить все сообщения участника Анна в этой группе у всех?", "Confirm deletion"],
-  ["блокировка в чате", say("Ban ", ["Анна"], " from this chat? They cannot rejoin while the ban is active."), "Заблокировать Анна из этого чата? Пока действует блокировка, вернуться нельзя.", "Confirm ban"],
+  ["блокировка в чате", say("Ban ", ["Анна"], " from this chat? They cannot rejoin while the ban is active."), "Заблокировать Анна в этом чате? Пока действует блокировка, вернуться нельзя.", "Confirm ban"],
   ["блокировка в сообществе", say("Ban ", ["Анна"], " from the community ", ["Клуб"], ["?"]), "Заблокировать Анна в сообществе Клуб?", "Confirm community ban"],
   ["разблокировка в сообществе", say("Lift any ban for ", ["Анна"], " across ", ["Клуб"], ["?"]), "Снять все блокировки с участника Анна во всём сообществе Клуб?", "Confirm community unban"],
   ["разблокировка", say("Lift the ban for ", ["Анна"], ["?"]), "Разблокировать Анна?", "Confirm unban"],
@@ -23,7 +23,7 @@ test.each([
   ["отзыв ссылки", say("Revoke this invite?"), "Отозвать это приглашение?", "Confirm revoke"],
   ["удаление отозванной ссылки", say("Permanently delete this revoked invitation from Telegram?"), "Навсегда удалить эту отозванную ссылку из Telegram?", "Confirm deletion"],
   ["удаление приветствия", say("Delete this welcome message for the chat?"), "Удалить это приветствие чата?", "Keep welcome message"],
-  ["выход на этом устройстве", say("Sign this device out of Telegram?"), "Выйти из Telegram на этом устройстве?", "Confirm sign-out"],
+  ["завершение другого сеанса", say("Sign this device out of Telegram?"), "Завершить сеанс на выбранном устройстве?", "Confirm sign-out"],
   ["выход из аккаунта", say("Signing out ends this Telegram session, clears its local cache and requires a new QR sign-in."), "Выход завершит этот сеанс Telegram и очистит его локальный кэш. Чтобы войти снова, понадобится новый QR-код.", "Confirm sign-out"],
   ["открепление всего", say("Unpin all messages in this chat?"), "Открепить все сообщения в этом чате?", "Confirm unpin all"],
   ["сброс статистики", say("Reset the sent and received data counters?"), "Обнулить счётчики отправленных и полученных данных?", "Confirm reset"],
@@ -42,7 +42,7 @@ test.each([
   ["Confirm ban", "Заблокировать"], ["Confirm community ban", "Заблокировать в сообществе"], ["Confirm community unban", "Разблокировать в сообществе"],
   ["Confirm unban", "Разблокировать"], ["Confirm unlink", "Отвязать"], ["Confirm link", "Привязать"], ["Confirm disconnect", "Отключить"], ["Confirm delete link", "Удалить"],
   ["Confirm remove bot", "Убрать бота"], ["Confirm delete community", "Удалить сообщество"], ["Confirm revoke", "Отозвать"], ["Keep welcome message", "Оставить приветствие"],
-  ["Confirm sign-out", "Выйти"], ["Confirm unpin all", "Открепить все"], ["Confirm reset", "Обнулить"], ["Confirm sticker removal", "Удалить стикер"],
+  ["Confirm sign-out", "Завершить сеанс"], ["Confirm unpin all", "Открепить все"], ["Confirm reset", "Обнулить"], ["Confirm sticker removal", "Удалить стикер"],
   ["Confirm deletion", "Подтвердить удаление"], ["Confirm album deletion", "Удалить альбом"], ["Confirm folder deletion", "Удалить папку"], ["Keep message", "Оставить"],
 ])("button %s", (key, expected) => {
   expect(ru(key)).toBe(expected);
@@ -82,4 +82,22 @@ test("keeps shared replacement and limit phrases true on every screen", () => {
   expect(say("This will replace ", ["Котики"], ["."])).toBe("Это заменит Котики.");
   expect(say("Telegram folder limit reached (", ["10"], "). You can still edit existing folders.")).toBe("Достигнут лимит папок Telegram (10). Вы можете редактировать существующие папки.");
   expect(say("Add the selected contacts to ", ["Клуб"], ["?"])).toBe("Добавить выбранные контакты в чат Клуб?");
+});
+
+// Места, которые первый отбор пропустил: вопрос стоит не в блоке с ролью.
+test.each([
+  ["блокировка в канале", ru("Permanently ban {0} from {1}?", ["Анна", "Новости"]), "Навсегда заблокировать Анна в канале Новости?"],
+  ["разблокировка в канале", ru("Lift the channel ban for {0} in {1}?", ["Анна", "Новости"]), "Разблокировать Анна в канале Новости?"],
+  ["исключение чата из сообщества", ru("Remove {0} from the community?", ["Чат клуба"]), "Убрать Чат клуба из сообщества?"],
+  ["улучшение подарка", ru("Upgrade {0} to a collectible?", ["Мишка"]), "Улучшить Мишка до коллекционного?"],
+  ["удаление фото профиля", say("Permanently delete this photo from your Telegram profile?"), "Навсегда удалить это фото из профиля Telegram?"],
+  ["добавление музыки", say("Add ", ["Песня"], [" "], "to your Telegram profile?"), "Добавить Песня в профиль Telegram?"],
+  ["удаление сообщения", say("Delete this message?"), "Удалить это сообщение?"],
+  ["блокировка пользователя", say("Block", [" "], "user"), "Заблокировать пользователя"],
+  ["срок неактивных сеансов", say("Sign out devices after (days) "), "Завершать неактивные сеансы через (дней) "],
+  ["отвязка группы", say("Unlink group"), "Отвязать группу"],
+  ["отвязка канала", say("Unlink channel"), "Отвязать канал"],
+  ["платная подписка", say("Confirm Stars subscription"), "Оформить подписку за звёзды"],
+])("%s", (_name, shown, expected) => {
+  expect(shown).toBe(expected);
 });

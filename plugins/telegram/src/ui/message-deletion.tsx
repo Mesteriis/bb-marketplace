@@ -40,7 +40,7 @@ export function MessageDeletion({ chatId, messageId, deletionOptions, deleteMess
     title={tr("Delete message")} disabled={disabled} onClick={() => void open()}><Trash2 size={15} aria-hidden="true" /></button>;
 
   return <div className="mtg-edit" role="group" aria-label={tr("Message deletion")}>
-    <p role="status">{prompt.text}</p>
+    <p role="status">{tr(prompt.text)}</p>
     <div>
       {prompt.scopes?.map((scope) => <button key={scope} type="button" className="mtg-action" disabled={disabled}
         onClick={() => void remove(scope)}>{scope === "self" ? tr("Delete for me") : tr("Delete for everyone")}</button>)}
