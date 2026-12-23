@@ -24,8 +24,8 @@ export function HistoryAccess({ payload, expiresAt, submit, cancel }: {
     {parsed.success && <>
       <bdi>{parsed.data.name}</bdi>
       <div>{parsed.data.account && <bdi>{parsed.data.account} · </bdi>}ID {parsed.data.id}</div>
-      <p>{ru ? "Все агенты BB смогут искать и читать сообщения всех участников, пока вы не отключите доступ в сведениях о чате."
-        : "All BB agents can search and read messages from everyone until you revoke access in Chat details."}</p>
+      <p>{ru ? "Все агенты BB смогут искать и читать сообщения всех участников этого чата — до отключения доступа в сведениях о чате или выхода из аккаунта. Прочитанное может передаваться поставщику модели агента. Отключение прекращает новые чтения, но не возвращает уже прочитанное: оно остаётся в тредах BB и у поставщика модели, если было ему передано."
+        : "All BB agents can search and read messages from everyone in this chat until you revoke access in Chat details or log out of the account. What they read may be sent to the agent's model provider. Revoking stops new reads but does not take back what was already read: it stays in BB threads and with the model provider if it was sent there."}</p>
     </>}
     {(!parsed.success || state === "failed" || seconds === 0) && <p role="alert">{ru ? "Запрос недоступен" : "Request unavailable"}</p>}
     <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>

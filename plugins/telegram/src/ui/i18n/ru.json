@@ -5853,5 +5853,6 @@
   "Telegram confirmed clearing history for the selected dates.": "Telegram подтвердил очистку истории за выбранные даты.",
   "Could not clear history for the selected dates.": "Не удалось очистить историю за выбранные даты.",
   "Telegram did not confirm the result. Check the chat before trying again.": "Telegram не подтвердил результат. Перед повтором проверьте чат.",
-  "Telegram cleared the history. BB could not confirm cleanup of the local copies.": "Telegram очистил историю. BB не смог подтвердить очистку локальных копий."
+  "Telegram cleared the history. BB could not confirm cleanup of the local copies.": "Telegram очистил историю. BB не смог подтвердить очистку локальных копий.",
+  "BB agents can search chats by name or username and get their titles and IDs without separate permission — up to 40 per query, except secret chats and chats with protected content. Messages are available to them only where reading is allowed.": "Агенты BB могут искать чаты по названию или имени пользователя и без отдельного разрешения получать их названия и ID — до 40 за запрос, кроме секретных чатов и чатов с защитой содержимого. Сообщения доступны им только там, где разрешено чтение."
 }
