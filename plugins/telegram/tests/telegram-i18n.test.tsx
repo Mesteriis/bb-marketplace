@@ -160,3 +160,14 @@ test("names the conversation's actions and terms consistently", () => {
       "Кто прочитал сообщение", "Закрыть список прочитавших", "Платная реакция", "Случайный порядок", "Загрузить фото снова"]);
   expect(Object.values(russian).filter((value) => /жив(ое|ого|ому) фото|мгновенн|избирател/i.test(value))).toEqual([]);
 });
+
+// Списки, поиск и отложенные: действия названы действиями, «закрепить» и «открепить» не машинные.
+test("names list, search and saved actions in Russian", () => {
+  const tr = makeTelegramTranslator("ru");
+  expect([tr("Pin"), tr("Unpin"), tr("Move pin up"), tr("Recent chats"), tr("Open original chat"), tr("Load more matches"), tr("Refresh comments")])
+    .toEqual(["Закрепить", "Открепить", "Поднять закреплённый", "Недавние чаты", "Открыть исходный чат", "Загрузить ещё совпадения", "Обновить комментарии"]);
+  // Слова «предыдущие» и «следующие» подставляются в фразы о сообщениях.
+  expect([tr("Load {0} messages", [tr("earlier")]), tr("Loading {0} messages…", [tr("newer")]), tr("No {0} messages", [tr("earlier")])])
+    .toEqual(["Загрузить предыдущие сообщения", "Загружаются следующие сообщения…", "Это все предыдущие сообщения"]);
+  expect(Object.values(russian).filter((value) => /матч|раскрутить|пин-код|заколоч|засекли/i.test(value))).toEqual([]);
+});
