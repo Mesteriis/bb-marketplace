@@ -27,12 +27,17 @@ function world(respond: (query: TdObject) => TdObject | undefined = () => undefi
       status: { "@type": "chatMemberStatusMember" } };
     throw new Error(`Unexpected fixture query ${query["@type"]}`);
   });
-  const open: typeof connectTdJson = () => ({ request, close: async () => {} });
+  let update!: (event: TdObject) => void;
+  const open: typeof connectTdJson = (_, onUpdate) => {
+    update = onUpdate;
+    return { request, close: async () => {} };
+  };
+  const logOut = () => update({ "@type": "updateAuthorizationState", authorization_state: { "@type": "authorizationStateLoggingOut" } });
   const session = createTelegram({ library: "fixture", directory: "fixture", key: "fixture", apiId: 1, apiHash: "fixture" },
     open, vi.fn(), vi.fn());
   const sent = (type: string) => request.mock.calls.filter(([query]) => query["@type"] === type);
   const ready = () => vi.waitFor(() => expect(session.status().state).toBe("ready"));
-  return { session, request, rights, sent, ready };
+  return { session, request, rights, sent, ready, logOut };
 }
 
 test("an ordinary send asks the shared rule", async () => {
@@ -347,3 +352,22 @@ test("a failed message tells the page which kind a retry would send", async () =
     ]);
   } finally { await session.close(); }
 });
+
+test.each([["messagePhoto", "refused", 0], ["messagePoll", "sent", 1]] as const)(
+  "a forward of a text and a %s into a group without the photo right is %s", async (kind, result, requests) => {
+    const { session, rights, sent, ready, request } = forwarding();
+    const respond = request.getMockImplementation()!;
+    request.mockImplementation(async (query) => {
+      if (query["@type"] === "getMessage") return { "@type": "message", id: query.message_id, chat_id: source,
+        content: { "@type": query.message_id === 12 ? "messageText" : kind } };
+      if (query["@type"] === "forwardMessages") return { "@type": "messages",
+        messages: (query.message_ids as number[]).map((id) => ({ "@type": "message", id: id + 100, chat_id: query.chat_id })) };
+      return respond(query);
+    });
+    rights.can_send_photos = false;
+    try {
+      await ready();
+      await expect(session.forwardSelectedMessages(String(source), ["12", "13"], toGroup)).resolves.toBe(result);
+      expect(sent("forwardMessages")).toHaveLength(requests);
+    } finally { await session.close(); }
+  });
