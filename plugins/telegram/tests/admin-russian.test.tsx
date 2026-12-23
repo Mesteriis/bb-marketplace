@@ -2,8 +2,10 @@
 // Администрирование группы: настройки модерации и закрепление — целыми русскими фразами.
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import type { ReactElement } from "react";
-import { afterEach, expect, test } from "vitest";
+import { afterEach, expect, test, vi } from "vitest";
 import { makeTelegramPlural, makeTelegramTranslator, TelegramLocaleProvider } from "../src/ui/i18n/index.tsx";
+import { ChannelDirectMessages } from "../src/ui/channel-direct-messages.tsx";
+import { ChatEvents } from "../src/ui/chat-events.tsx";
 import { GroupModerationSetting } from "../src/ui/group-moderation-setting.tsx";
 
 afterEach(cleanup);
@@ -55,4 +57,44 @@ test("names administration actions by what they do", () => {
 test("keeps the forum topic loading phrases true where the topic list itself loads", () => {
   const ru = makeTelegramTranslator("ru");
   expect([ru("Loading forum topics…"), ru("Could not load forum topics.")]).toEqual(["Загрузка тем форума…", "Не удалось загрузить темы форума."]);
+});
+
+// Бессрочная ссылка в журнале: «Действует до · Никогда» читалось бы как «не действует».
+test.each([
+  ["ru", "Недавние действия", "Сведения о ссылке", ["Название · Гости", "Срок действия · Бессрочно"], "Срок действия · "],
+  ["en", "Recent actions", "Invite link details", ["Name · Гости", "Expiry · Never"], "Expiry · "],
+] as const)("describes an invite link without expiry in the event log (%s)", async (locale, log, details, endless, dated) => {
+  const invite = (expiresAt: number) => ({ settings: { name: "Гости", expiresAt } });
+  const load = async () => ({ events: [
+    { id: "1", date: 100, actor: "Анна", action: "Invite link created", invite: invite(0) },
+    { id: "2", date: 100, actor: "Анна", action: "Invite link created", invite: invite(1_900_000_000) },
+  ], next: null });
+  const { container } = render(<TelegramLocaleProvider preference={locale}><ChatEvents chatId="-42" load={load} /></TelegramLocaleProvider>);
+  const panel = screen.getByText(log).closest("details")!;
+  panel.open = true;
+  fireEvent(panel, new Event("toggle"));
+  await screen.findAllByText(details);
+  const lists = Array.from(container.querySelectorAll("li li, details details ul")).filter((node) => node.tagName === "UL");
+  expect(Array.from(lists[0]!.querySelectorAll("li")).map((item) => item.textContent)).toEqual([...endless]);
+  expect(lists[1]!.querySelectorAll("li")[1]!.textContent!.startsWith(dated)).toBe(true);
+});
+
+test.each([
+  [1, "Отметить «Гость» прочитанным"],
+  [0, "Отметить «Гость» непрочитанным"],
+] as const)("names the inbox read button in whole Russian (unread %i)", async (unread, name) => {
+  const inbox = { id: "-43", name: "Входящие", initials: "В", color: "#246dbd", subtitle: "Channel inbox", messages: [] };
+  russian(<ChannelDirectMessages id="-42" channelName="Канал" load={async () => inbox} open={vi.fn()}
+    inboxActions={{ loadTopics: async () => ({ topics: [{ id: "8", name: "Гость", unread, markedUnread: false }], next: null }),
+      loadHistory: async () => ({ before: null, messages: [] }), sendText: async () => ({ state: "failed" }), mark: async () => null }} />);
+  fireEvent.click(await screen.findByRole("button", { name: "Открыть сообщения канала" }));
+  expect(await screen.findByRole("button", { name })).toBeTruthy();
+});
+
+test("calls a link name a name of a thing and dates a subscriber's joining", () => {
+  const ru = makeTelegramTranslator("ru");
+  expect([ru("Name "), ru("Name · "), ru("Joined "), ru("Revoke this invite?")])
+    .toEqual(["Название ", "Название · ", "Дата вступления: ", "Отозвать эту ссылку?"]);
+  expect([ru("Opening topic…"), ru("Loading contacts…"), ru("Loading channel messages…"), ru("Loading saved GIFs…"), ru("The reply target is no longer available.")])
+    .toEqual(["Открытие темы…", "Загрузка контактов…", "Загрузка сообщений канала…", "Загрузка сохранённых GIF…", "Сообщение, на которое вы отвечаете, больше недоступно."]);
 });

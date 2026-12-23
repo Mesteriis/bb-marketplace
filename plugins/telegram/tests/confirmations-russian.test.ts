@@ -20,7 +20,7 @@ test.each([
   ["удаление ссылки для клиентов", say("Delete the link ", ["Заказ"], ["?"]), "Удалить ссылку Заказ?", "Confirm delete link"],
   ["удаление бота из чата", say("Remove the Business bot from this chat?"), "Убрать бизнес-бота из этого чата?", "Confirm remove bot"],
   ["удаление сообщества", say("Permanently delete ", ["Клуб"], ["?"]), "Удалить навсегда Клуб?", "Confirm delete community"],
-  ["отзыв ссылки", say("Revoke this invite?"), "Отозвать это приглашение?", "Confirm revoke"],
+  ["отзыв ссылки", say("Revoke this invite?"), "Отозвать эту ссылку?", "Confirm revoke"],
   ["удаление отозванной ссылки", say("Permanently delete this revoked invitation from Telegram?"), "Навсегда удалить эту отозванную ссылку из Telegram?", "Confirm deletion"],
   ["удаление приветствия", say("Delete this welcome message for the chat?"), "Удалить это приветствие чата?", "Keep welcome message"],
   ["завершение другого сеанса", say("Sign this device out of Telegram?"), "Завершить сеанс на выбранном устройстве?", "Confirm sign-out"],

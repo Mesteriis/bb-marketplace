@@ -116,7 +116,7 @@ test("covers literal UI translation keys in the client source", () => {
 
 // Подписи, видимые в обычной работе: термины как в русском Telegram, на кнопках — действие без точки.
 test("names everyday actions the way the Russian Telegram does", () => {
-  expect(Object.keys(russian)).toHaveLength(5974);
+  expect(Object.keys(russian)).toHaveLength(5975);
   const tr = makeTelegramTranslator("ru");
   expect([tr("Retry send"), tr("Pin in chat"), tr("Unpin all messages"), tr("Jump to unread"), tr("Scheduled messages"),
     tr("Send silently"), tr("Choose photo"), tr("Dismiss"), tr("Sent"), tr("Read"), tr("Quiz"), tr("chat"), tr("Close media")])
@@ -187,7 +187,7 @@ test("names chat details, contact and topic actions in Russian", () => {
   const tr = makeTelegramTranslator("ru");
   expect([tr("Upgrade to supergroup"), tr("Confirm leave"), tr("Report chat"), tr("Discard wallpaper"), tr("Retry more topics"), tr("Mark {0} as read", ["A"]),
     tr("Close topic"), tr("Unpin topic"), tr("Manage boost slots")])
-    .toEqual(["Сделать супергруппой", "Выйти", "Пожаловаться на чат", "Не применять обои", "Загрузить темы снова", "Прочитать A",
+    .toEqual(["Сделать супергруппой", "Выйти", "Пожаловаться на чат", "Не применять обои", "Загрузить темы снова", "Отметить «A» прочитанным",
       "Закрыть тему", "Открепить тему", "Распределить голоса"]);
   // Как в официальном клиенте: реклама, а не «спонсорские сообщения».
   expect(tr("Disable sponsored messages")).toBe("Отключить рекламные сообщения");

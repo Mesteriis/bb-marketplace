@@ -361,7 +361,7 @@ function ChannelInbox({ channelId, channelName, inboxId, actions, media, forward
               </button>
               {actions.mark && <button type="button" className="mtg-action"
                 aria-disabled={!!markingTopic || status !== "ready"}
-                aria-label={tr("Mark {0} as {1}", [topic.name, unread ? "read" : "unread"])}
+                aria-label={unread ? tr("Mark {0} as read", [topic.name]) : tr("Mark {0} as unread", [topic.name])}
                 onClick={() => void mark(topic, !unread)}>{unread ? tr("Mark read") : tr("Mark unread")}</button>}
             </li>;
           })}

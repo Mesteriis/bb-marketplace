@@ -45,8 +45,8 @@ function InviteEventSettings({ settings }: { settings: NonNullable<ChatEventPage
   return <ul>
     {settings.name !== undefined && <li>{tr("Name · ")}<bdi>{settings.name || tr("Unnamed link")}</bdi></li>}
     {settings.primary && <li>{tr("Primary invite link")}</li>}
-    {settings.expiresAt !== undefined && <li>{tr("Expiry · ")}{settings.expiresAt === 0
-      ? tr("Never") : <time dateTime={new Date(settings.expiresAt * 1000).toISOString()}>{new Date(settings.expiresAt * 1000).toLocaleString(uiLocale)}</time>}</li>}
+    {settings.expiresAt !== undefined && <li>{settings.expiresAt === 0
+      ? tr("Expiry · Never") : <>{tr("Expiry · ")}<time dateTime={new Date(settings.expiresAt * 1000).toISOString()}>{new Date(settings.expiresAt * 1000).toLocaleString(uiLocale)}</time></>}</li>}
     {settings.memberLimit !== undefined && <li>{tr("Member limit · ")}{settings.memberLimit || tr("Unlimited")}</li>}
     {settings.approval !== undefined && <li>{tr("Join approval · ")}{settings.approval ? tr("Required") : tr("Off")}</li>}
   </ul>;
