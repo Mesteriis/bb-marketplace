@@ -10,7 +10,9 @@ const cannotSend = "Your account cannot send messages in this chat.";
 
 // jsdom has no layout: the composer parts report the heights a browser gives them.
 const heights = (element: Element) => element.classList.contains("mtg-composer-card") ? 62
-  : element.classList.contains("mtg-composer-media") ? 12 : element.hasAttribute("data-posting") ? 17 : 0;
+  : element.classList.contains("mtg-composer-media") ? 12 : element.hasAttribute("data-posting") ? 17
+  // the archive picker has no height of its own, only the 6px margin the stylesheet gives it
+  : element.classList.contains("mtg-archive-attachment") ? 6 : 0;
 
 beforeEach(() => {
   Object.defineProperty(HTMLElement.prototype, "offsetHeight", { configurable: true, get() { return heights(this); } });
@@ -195,4 +197,34 @@ test("remembered chat rights open no topic composer before current rights arrive
 
   expect(topicField()).not.toBeNull();
   expect(sendTopicText).not.toHaveBeenCalled();
+});
+
+// The composer's parts are flex items with a gap between them: the place held for them has one item
+// where they are several.
+test("the place held for a composer with bars counts the gaps between them", async () => {
+  const stand = page();
+  const mediaComposer = () => ({ choices: async () => [], sendChoice: async () => "sent" as const,
+    sendAlbum: async () => "sent" as const, sendVoice: async () => "sent" as const });
+  stand.view.rerender(<TelegramPage connectionScope="account-1" live={{ ...stand.live, mediaComposer,
+    scheduledMessages: async () => [], cancelScheduledMessage: async () => true,
+    sendDocument: async () => ({ state: "failed" as const }) }} />);
+  // as in the stylesheet: the wrapper of the region is `display: contents`, the column is above it
+  const wrapper = () => document.querySelector<HTMLElement>(".mtg-compose-region")!.parentElement!;
+  await stand.open(/Fixture friend/);
+  wrapper().style.display = "contents";
+  wrapper().parentElement!.style.rowGap = "6px";
+  await stand.answer(allowed);
+  expect(document.querySelectorAll(".mtg-compose-region > .mtg-composer-media")).toHaveLength(2);
+
+  expect(document.querySelector(".mtg-compose-region > .mtg-archive-attachment")).not.toBeNull();
+  // a group not visited yet takes what a personal chat showed: 6 + 12 + 12 + 62 and four gaps of 6
+  await stand.open(/Fixture group/);
+  expect(room()?.style.blockSize).toBe("110px");
+
+  await stand.answer(allowed);
+  await stand.open(/Fixture friend/);
+  await stand.answer(allowed);
+  await stand.open(/Fixture group/);
+  // beside the field, which keeps its own gap, the three other parts and theirs
+  expect(room()?.style.blockSize).toBe("42px");
 });

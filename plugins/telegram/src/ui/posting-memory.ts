@@ -1,7 +1,10 @@
 import type { PostingPermissions } from "../core/contract.ts";
 
-/** Heights of the parts of the composer that depend on posting rights, and of the field itself. */
-export type ComposerSize = { block: number; field: number };
+/**
+ * What the parts of the composer that depend on posting rights take of the column, what the field takes of
+ * that, and the column's gap. Each part counts with its margins and one gap.
+ */
+export type ComposerSize = { block: number; field: number; gap: number };
 
 export type RememberedPosting = { permissions: PostingPermissions; size?: ComposerSize };
 

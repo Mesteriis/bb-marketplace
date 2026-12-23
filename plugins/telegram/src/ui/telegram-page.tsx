@@ -859,7 +859,8 @@ export function TelegramPage({ live, boundChat, draftStorage, navigation, connec
   const writingShown = canSendText || (rememberedField && remembered.permissions.text);
   // The place held besides what is drawn: the whole composer on a first visit, else its parts around the field.
   const roomSize = remembered?.size ?? (remembered && !rememberedField ? undefined : postingMemory.lastWritable());
-  const composerRoom = roomSize && roomSize.block - (rememberedField ? roomSize.field : 0);
+  // The room is itself one item of the column, so it brings one gap of its own.
+  const composerRoom = roomSize && roomSize.block - (rememberedField ? roomSize.field : 0) - roomSize.gap;
   const composerRegion = useRef<HTMLDivElement>(null);
   const deletedIds = deletions?.id === activeId ? deletions.ids : undefined;
   const readOutbox = live?.list === "saved" ? undefined : selectedHistory?.page?.readOutbox;
@@ -1173,16 +1174,22 @@ export function TelegramPage({ live, boundChat, draftStorage, navigation, connec
 
   // Read after the paint, when layout is already clean, so that measuring forces none.
   useEffect(() => {
-    if (!restrictedChat || !permissions) return;
+    if (!postingChat || !permissions) return;
     let task: ReturnType<typeof setTimeout> | undefined;
     const frame = requestAnimationFrame(() => { task = setTimeout(() => {
+      // Everything but what stays whatever the rights are: a reply, an attachment, notices about them.
       const parts = Array.from(composerRegion.current?.children ?? []).filter((part): part is HTMLElement =>
-        part.matches(".mtg-composer-card, .mtg-composer-media, [data-posting]"));
+        !part.matches(".mtg-reply-preview, .mtg-send-status:not([data-posting]), .mtg-composer-room"));
+      let column = composerRegion.current?.parentElement;
+      while (column && getComputedStyle(column).display === "contents") column = column.parentElement;
+      const gap = column ? parseFloat(getComputedStyle(column).rowGap) || 0 : 0;
+      // Each part is an item of the column: its box, its margins and the gap it adds.
       const outer = (part: HTMLElement) => {
         const style = getComputedStyle(part);
-        return part.offsetHeight + (parseFloat(style.marginTop) || 0) + (parseFloat(style.marginBottom) || 0);
+        return part.offsetHeight + (parseFloat(style.marginTop) || 0) + (parseFloat(style.marginBottom) || 0) + gap;
       };
-      postingMemory.measure(restrictedChat, {
+      postingMemory.measure(postingChat, {
+        gap,
         block: parts.reduce((sum, part) => sum + outer(part), 0),
         field: parts.filter((part) => part.matches(".mtg-composer-card")).reduce((sum, part) => sum + outer(part), 0),
       });
@@ -1191,7 +1198,7 @@ export function TelegramPage({ live, boundChat, draftStorage, navigation, connec
       cancelAnimationFrame(frame);
       clearTimeout(task);
     };
-  }, [restrictedChat, permissions, postingMemory]);
+  }, [postingChat, permissions, postingMemory]);
 
   useEffect(() => {
     setDeletions(undefined);
@@ -3906,7 +3913,7 @@ export function TelegramPage({ live, boundChat, draftStorage, navigation, connec
           </p>}
           {active && !overlayOpen && !edit && canCompose && permissions?.postingSender &&
             <p className="mtg-send-status" data-posting>{tr("Sending as ")}<bdi>{permissions.postingSender}</bdi></p>}
-          {active && !overlayOpen && !edit && composerWaiting && <div className="mtg-composer-room"
+          {active && !overlayOpen && !edit && composerWaiting && (composerRoom === undefined || composerRoom > 0) && <div className="mtg-composer-room"
             style={composerRoom === undefined ? undefined : { blockSize: `${composerRoom}px` }}>
             <span className="mtg-visually-hidden" role="status">{tr("Checking posting permission…")}</span>
           </div>}
