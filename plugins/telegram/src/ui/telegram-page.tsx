@@ -1,4 +1,5 @@
 import { useTelegramLocale } from "./i18n/index.tsx";
+import { HeldUntilPainted } from "./held-until-painted.tsx";
 import { ComposerActionEntry, ComposerActionMenu, ComposerActions } from "./composer-actions.tsx";
 import { ChatListDisclosure } from "./chat-list-disclosure.tsx";
 import { Button } from "../../components/ui/button.tsx";
@@ -3235,7 +3236,7 @@ export function TelegramPage({ live, boundChat, draftStorage, navigation, connec
               && joinStatus[active.id] !== "joined" && joinStatus[active.id] !== "verification_required" &&
               <button type="button" className="mtg-action" disabled={joinStatus[active.id] === "joining"}
                 onClick={() => void joinActive(active)}>{permissions.join === "request" ? tr("Request to join") : tr("Join")}</button>}
-            {active && live && <ChatDetails key={`details:${active.id}`}
+            <HeldUntilPainted id={active.id}>{active && live && <ChatDetails key={`details:${active.id}`}
               sidePanel={workspace && {
                 target: workspace.details ?? (showInlineDetails ? inlineDetailsTarget : null),
                 open: () => {
@@ -3442,7 +3443,7 @@ export function TelegramPage({ live, boundChat, draftStorage, navigation, connec
                 onClick={() => void moveActive(active)}><Archive size={18} aria-hidden="true" /> {active.archived ? tr("Restore chat from archive") : tr("Archive chat")}</button>}
               {archiveStatus[active.id] === "failed" && <p role="alert">{tr("Could not move this chat.")}</p>}
               {markStatus[active.id] === "failed" && <p role="alert">{tr("Could not update the read state.")}</p>}
-            </ChatDetails>}
+            </ChatDetails>}</HeldUntilPainted>
             {topics && <Button type="button" variant="ghost" size="sm" aria-pressed={topicsOpen} onClick={() => {
               setSearchView(undefined);
               setForumView(topicsOpen ? undefined : { chatId: activeId });

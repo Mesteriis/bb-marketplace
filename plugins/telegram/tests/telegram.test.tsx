@@ -4776,7 +4776,7 @@ test("docks chat details beside the conversation when BB declines its side panel
   const panel = await screen.findByRole("region", { name: "Telegram chat details" });
   expect(panel.closest(".mtg-inline-details")?.previousElementSibling?.classList.contains("mtg-conversation")).toBe(true);
   expect(page.container.querySelector("dialog[open]")).toBeNull();
-  fireEvent.keyDown(await within(panel).findByRole("searchbox"), { key: "Escape" });
+  fireEvent.keyDown(within(panel).getByRole("searchbox"), { key: "Escape" });
   expect(screen.queryByRole("region", { name: "Telegram chat details" })).toBeNull();
   expect(document.activeElement).toBe(trigger);
 });
@@ -4796,7 +4796,7 @@ test("opens shared media in the center without remounting chat navigation or the
   fireEvent.change(draft, { target: { value: "Fixture draft" } });
   fireEvent.click(screen.getByRole("button", { name: "Chat details" }));
   const inspector = await screen.findByRole("region", { name: "Telegram chat details" });
-  fireEvent.click(await within(inspector).findByRole("button", { name: "Shared media" }));
+  fireEvent.click(within(inspector).getByRole("button", { name: "Shared media" }));
   const gallery = await screen.findByRole("region", { name: "Shared media" });
   expect(gallery.closest(".mtg-conversation-gallery")).toBeTruthy();
   expect(screen.getByRole("list", { name: "Telegram chats" })).toBe(navigation);
@@ -4809,7 +4809,7 @@ test("opens shared media in the center without remounting chat navigation or the
   expect((draft as HTMLTextAreaElement).value).toBe("Fixture draft");
 });
 
-test("groups chat detail actions in the reference order and searches the collapsed sections", async () => {
+test("groups chat detail actions in the reference order and searches the collapsed sections", () => {
   const target = render(<aside />).container.firstElementChild as HTMLElement;
   const browse = vi.fn();
   const close = vi.fn(() => true);
@@ -4818,7 +4818,6 @@ test("groups chat detail actions in the reference order and searches the collaps
     notifications={<button>Mute chat fixture</button>}><button>Export chat history fixture</button></ChatDetails>);
   const panel = within(target);
   expect(panel.getByText("About this chat")).toBeTruthy();
-  await panel.findByRole("searchbox", { name: "Search settings and actions" });
   const sections = Array.from(target.querySelectorAll<HTMLElement>("[data-detail-section]"));
   expect(sections.map((section) => section.dataset.detailSection)).toEqual(["media", "notifications", "members", "ai", "settings"]);
   expect(sections[0]).toBe(panel.getByRole("button", { name: "Shared media" }));

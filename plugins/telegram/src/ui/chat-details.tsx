@@ -4,16 +4,22 @@ import type { Chat } from "../core/demo.ts";
 import { CommonGroups, type CommonGroupLoader } from "./common-groups.tsx";
 import { Bell, ChevronDown, ChevronRight, Cpu, Image, Info, Search, Settings, Settings2, Users, X } from "lucide-react";
 import { Button } from "../../components/ui/button.tsx";
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode, type SyntheticEvent } from "react";
 import { createPortal } from "react-dom";
 import { isPlainKey } from "./composer-keys.ts";
-import { useAfterPaint } from "./after-paint.ts";
 
-export function ChatDetails({ chatId, name, avatar, subtitle, load, change, browse, loadCounts, children, conversationActions, recentActions, members, notifications, commonGroups, openChat, clearCache, openRequest, onDismiss, sidePanel, leaving }: {
+const swallow = (event: SyntheticEvent) => {
+  event.preventDefault();
+  event.stopPropagation();
+};
+
+export function ChatDetails({ chatId, name, avatar, subtitle, load, change, browse, loadCounts, children, conversationActions, recentActions, members, notifications, commonGroups, openChat, clearCache, openRequest, onDismiss, sidePanel, leaving, stale }: {
   chatId: string;
   openRequest?: number;
   onDismiss?: () => void;
   leaving?: boolean;
+  /** Another chat is open: the panel is only a picture until it is replaced. */
+  stale?: boolean;
   sidePanel?: { target: HTMLElement | null; open: () => boolean; close?: () => boolean };
   name: string;
   avatar?: ReactNode;
@@ -47,8 +53,6 @@ export function ChatDetails({ chatId, name, avatar, subtitle, load, change, brow
   const sections = useRef<HTMLDivElement>(null);
   const canBrowse = browse !== undefined;
   const visible = open || !!sidePanel?.target;
-  // The sections are about a hundred elements nobody waits for while a chat opens.
-  const filled = useAfterPaint() || open || openRequest !== undefined;
 
   useEffect(() => {
     if (!visible || !canBrowse || !loadCounts) return;
@@ -177,7 +181,7 @@ export function ChatDetails({ chatId, name, avatar, subtitle, load, change, brow
     { id: "ai", title: tr("AI access"), Icon: Cpu, body: access },
     { id: "settings", title: tr("Chat settings"), Icon: Settings, body: settings },
   ];
-  const content = filled && <>
+  const content = <>
     <div className="mtg-detail-profile">{avatar}<div><h2><bdi>{name}</bdi></h2>{subtitle && <small>{tr(subtitle)}</small>}</div></div>
     <label className="mtg-detail-search"><Search size={16} aria-hidden="true" /><input type="search" aria-label={tr("Search settings and actions")}
       placeholder={tr("Search settings and actions")} value={search} onChange={(event) => {
@@ -211,12 +215,14 @@ export function ChatDetails({ chatId, name, avatar, subtitle, load, change, brow
   </>;
   return <>
     <Button ref={trigger} type="button" variant="ghost" size="icon" aria-label={tr("Chat details")} aria-haspopup={sidePanel ? undefined : "dialog"}
-      aria-keyshortcuts={"Alt+Shift+I Control+\\"} onClick={openDetails}>
+      aria-keyshortcuts={"Alt+Shift+I Control+\\"} onClick={stale ? undefined : openDetails}>
       <Settings2 size={16} aria-hidden="true" />
     </Button>
     {sidePanel?.target && !open ? createPortal(
-      <section className="mtg-chat-inspector mtg-detail-overview" data-leaving={leaving || undefined} inert={leaving}
-        aria-hidden={leaving || undefined} aria-label={tr("Telegram chat details")} onKeyDown={(event) => {
+      <section className="mtg-chat-inspector mtg-detail-overview" data-leaving={leaving || undefined} inert={leaving || stale}
+        aria-hidden={leaving || undefined} aria-busy={stale || undefined} aria-label={tr("Telegram chat details")}
+        // `inert` already keeps input out in a browser; nothing of the previous chat may run even without it.
+        onClickCapture={stale ? swallow : undefined} onKeyDownCapture={stale ? swallow : undefined} onKeyDown={(event) => {
         if (!sidePanel.close || event.defaultPrevented || !isPlainKey(event, "Escape")
           || !(event.target instanceof Element) || event.target.closest("dialog")) return;
         event.preventDefault();
