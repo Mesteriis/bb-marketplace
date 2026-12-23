@@ -176,6 +176,8 @@ test("names list, search and saved actions in Russian", () => {
 test("names composer tools in Russian", () => {
   const tr = makeTelegramTranslator("ru");
   expect([tr("Delete shortcut"), tr("Retry shortcut"), tr("Record voice"), tr("Record video note"), tr("Rotate left"), tr("Trim GIF"), tr("Serif"), tr("Merge right")])
-    .toEqual(["Удалить быстрый ответ", "Повторить отправку", "Записать голосовое", "Записать видеосообщение", "Повернуть влево", "Обрезать GIF", "С засечками", "Объединить вправо"]);
+    .toEqual(["Удалить быстрый ответ", "Повторить загрузку", "Записать голосовое", "Записать видеосообщение", "Повернуть влево", "Обрезать GIF", "С засечками", "Объединить вправо"]);
+  // Подпись говорит, что разблокирует отправку: добавление текста тут не поможет.
+  expect(tr("Choose an album caption to send this album.")).toBe("Чтобы отправить этот альбом, отключите индивидуальные подписи.");
   expect(Object.values(russian).filter((value) => /инсульт|растение|урожай|видеозапис|Моционн|Zoom (в|Out)/i.test(value))).toEqual([]);
 });
