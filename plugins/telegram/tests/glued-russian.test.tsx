@@ -45,7 +45,7 @@ test("names sticker packs in Russian without an English plural ending", async ()
 
 test("keeps the punctuation that closes the sentence around an inserted name", () => {
   const lost = Object.entries(russian).filter(([key, value]) => {
-    const mark = /^[?).,;!]+/.exec(key)?.[0];
+    const mark = /^[?).,;!·]+/.exec(key)?.[0];
     return mark !== undefined && !value.startsWith(mark);
   }).map(([key]) => key);
   expect(lost).toEqual([]);
