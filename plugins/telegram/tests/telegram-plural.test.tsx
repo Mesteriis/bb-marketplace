@@ -126,8 +126,8 @@ test("translates the words a paid send button is built from and drops the Englis
     .toBe("Опубликовать фото за 5 звёзд");
   expect(ru.plural(1, "{0} {1} for {2} Stars", "{0} {1} for {2} Stars", [ru("Schedule"), ru("album"), 1]))
     .toBe("Отложить альбом за 1 звезду");
-  expect([ru("Could not find {0}s.", [ru("sticker pack")]), ru("Could not load {0}s.", [ru("emoji pack")])])
-    .toEqual(["Не удалось найти: набор стикеров.", "Не удалось загрузить: набор эмодзи."]);
+  expect([ru("Could not find sticker packs."), ru("Could not load emoji packs.")])
+    .toEqual(["Не удалось найти наборы стикеров.", "Не удалось загрузить наборы эмодзи."]);
   expect(ru("{0} unfinished, {1} paused, {2} completed", [1, 2, 5])).toBe("Незавершено: 1, на паузе: 2, завершено: 5");
 });
 
@@ -136,5 +136,5 @@ test("writes billing and stealth periods in the interface language", () => {
   expect([2592000, 86400, 7200, 300].map((seconds) => formatStarBillingPeriod(seconds, "ru"))).toEqual(["30 дней", "1 день", "2 часа", "5 минут"]);
   expect([2592000, 86400].map((seconds) => formatStarBillingPeriod(seconds, "en"))).toEqual(["30 days", "1 day"]);
   expect([storyStealthPeriod(300, "ru"), storyStealthPeriod(1500, "ru"), storyStealthPeriod(45, "ru")]).toEqual(["5 минут", "25 минут", "45 секунд"]);
-  expect(makeTelegramTranslator("ru")("Could not load more archived {0}s.", ["набор стикеров"])).toBe("Не удалось загрузить остальное из архива: набор стикеров.");
+  expect(makeTelegramTranslator("ru")("Could not load more archived sticker packs.")).toBe("Не удалось загрузить остальные архивные наборы стикеров.");
 });

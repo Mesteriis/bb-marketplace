@@ -16,7 +16,6 @@ export function StickerPackDiscovery({ actions, onInstalled, emoji = false }: {
 }) {
   const { t: tr } = useTelegramLocale();
   const title = emoji ? tr("Emoji pack") : tr("Sticker pack");
-  const packLabel = emoji ? tr("emoji pack") : tr("sticker pack");
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
   const [page, setPage] = useState<Page>();
@@ -39,7 +38,7 @@ export function StickerPackDiscovery({ actions, onInstalled, emoji = false }: {
         return { packs: [...previous.packs, ...result.packs.filter(({ id }) => !existing.has(id))], next: result.next };
       });
     } catch {
-      if (generation.current === current) setError(tr("Could not find {0}s.", [packLabel]));
+      if (generation.current === current) setError(tr(emoji ? "Could not find emoji packs." : "Could not find sticker packs."));
     } finally {
       if (generation.current === current) setLoading(false);
     }
@@ -56,7 +55,7 @@ export function StickerPackDiscovery({ actions, onInstalled, emoji = false }: {
         ++generation.current;
         setLoading(false);
       }
-    }}>{tr("Discover ")}{packLabel}s</button>
+    }}>{tr(emoji ? "Discover emoji packs" : "Discover sticker packs")}</button>
     {open && <div role="region" aria-label={tr("{0} discovery", [title])}
       onKeyDown={(event) => {
         if (event.target instanceof HTMLInputElement && event.key === "Enter" && !event.nativeEvent.isComposing && query.trim()) {
@@ -65,12 +64,12 @@ export function StickerPackDiscovery({ actions, onInstalled, emoji = false }: {
           void find({ query: query.trim() });
         }
       }}>
-      <label>{title}{tr(" name ")}<input type="search" maxLength={80} value={query} onChange={(event) => setQuery(event.currentTarget.value)} /></label>
-      <button type="button" className="mtg-action" disabled={!query.trim()} onClick={() => void find({ query: query.trim() })}>{tr("Find ")}{packLabel}s</button>
-      <button type="button" className="mtg-action" onClick={() => { setQuery(""); void find({ offset: 0 }); }}>{tr("Trending ")}{packLabel}s</button>
-      {loading && <p role="status">{tr("Loading ")}{packLabel}s…</p>}
+      <label>{tr(emoji ? "Emoji pack name " : "Sticker pack name ")}<input type="search" maxLength={80} value={query} onChange={(event) => setQuery(event.currentTarget.value)} /></label>
+      <button type="button" className="mtg-action" disabled={!query.trim()} onClick={() => void find({ query: query.trim() })}>{tr(emoji ? "Find emoji packs" : "Find sticker packs")}</button>
+      <button type="button" className="mtg-action" onClick={() => { setQuery(""); void find({ offset: 0 }); }}>{tr(emoji ? "Trending emoji packs" : "Trending sticker packs")}</button>
+      {loading && <p role="status">{tr(emoji ? "Loading emoji packs…" : "Loading sticker packs…")}</p>}
       {error && <p role="alert">{tr(error)}</p>}
-      {page && !page.packs.length && !next && <p>{tr("No ")}{packLabel}{tr("s found.")}</p>}
+      {page && !page.packs.length && !next && <p>{tr(emoji ? "No emoji packs found." : "No sticker packs found.")}</p>}
       {!!page?.packs.length && <ul>{page.packs.map(({ id, title, link }) => <li key={id}>
         <bdi>{title}</bdi>
         <StickerPackPreview emoji={emoji} load={async (offset) => {

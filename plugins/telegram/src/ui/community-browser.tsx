@@ -434,7 +434,7 @@ function CommunityRequestQueue({ id, requests, decide, decideAll, refresh }: {
       <button type="button" className="mtg-action" disabled={busy || !!review} onClick={() => reviewAll(false)}>{tr("Decline all pending requests")}</button>
     </div>}
     {batch && <div role="group" aria-label={tr("Confirm community batch decision")}>
-      <p>{batch.approve ? tr("Approve") : tr("Decline")}{tr(" all ")}{batch.expected.length}{tr(" reviewed requests?")}</p>
+      <p>{tr(batch.approve ? "Approve all {0} reviewed requests?" : "Decline all {0} reviewed requests?", [batch.expected.length])}</p>
       <button type="button" className="mtg-action" disabled={busy} onClick={() => void applyBatch()}>
         {batch.approve ? tr("Confirm approval of all requests") : tr("Confirm decline of all requests")}
       </button>

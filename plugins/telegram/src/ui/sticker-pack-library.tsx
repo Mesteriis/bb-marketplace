@@ -40,11 +40,11 @@ export function StickerPackLibrary({ actions, onChanged, emoji = false }: {
     void load.then((result) => { if (active) setPage(result); }, () => {
       if (active) {
         setPage(undefined);
-        setNotice(tr("Could not load {0}s.", [packLabel]));
+        setNotice(tr(emoji ? "Could not load emoji packs." : "Could not load sticker packs."));
       }
     });
     return () => { active = false; };
-  }, [view, revision, installed, archived, packLabel]);
+  }, [view, revision, installed, archived, emoji]);
 
   function select(next: typeof view) {
     setNotice("");
@@ -65,7 +65,7 @@ export function StickerPackLibrary({ actions, onChanged, emoji = false }: {
         return { packs: [...previous.packs, ...next.packs.filter(({ id }) => !known.has(id))], next: next.next };
       });
     } catch {
-      setNotice(tr("Could not load more archived {0}s.", [packLabel]));
+      setNotice(tr(emoji ? "Could not load more archived emoji packs." : "Could not load more archived sticker packs."));
     } finally {
       setPending(false);
     }
@@ -79,9 +79,11 @@ export function StickerPackLibrary({ actions, onChanged, emoji = false }: {
       const result = await change(pack.id, action);
       if (result === "saved") {
         if (mounted.current) onChanged();
-        setNotice(`${title} ${action === "restore" ? "restored" : action === "archive" ? "archived" : "removed"}.`);
+        setNotice(action === "restore" ? emoji ? "Emoji pack restored." : "Sticker pack restored."
+          : action === "archive" ? emoji ? "Emoji pack archived." : "Sticker pack archived."
+          : emoji ? "Emoji pack removed." : "Sticker pack removed.");
       } else {
-        setNotice(result === "changed" ? tr("This {0} changed in Telegram.", [packLabel]) :
+        setNotice(result === "changed" ? emoji ? "This emoji pack changed in Telegram." : "This sticker pack changed in Telegram." :
           result === "unavailable" ? "Telegram does not allow this change." : "Could not verify the change in Telegram.");
       }
       setPage(undefined);

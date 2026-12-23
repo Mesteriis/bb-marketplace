@@ -116,7 +116,7 @@ test("covers literal UI translation keys in the client source", () => {
 
 // Подписи, видимые в обычной работе: термины как в русском Telegram, на кнопках — действие без точки.
 test("names everyday actions the way the Russian Telegram does", () => {
-  expect(Object.keys(russian)).toHaveLength(5769);
+  expect(Object.keys(russian)).toHaveLength(5785);
   const tr = makeTelegramTranslator("ru");
   expect([tr("Retry send"), tr("Pin in chat"), tr("Unpin all messages"), tr("Jump to unread"), tr("Scheduled messages"),
     tr("Send silently"), tr("Choose photo"), tr("Dismiss"), tr("Sent"), tr("Read"), tr("Quiz"), tr("chat"), tr("Close media")])
@@ -178,7 +178,7 @@ test("names composer tools in Russian", () => {
   expect([tr("Delete shortcut"), tr("Retry shortcut"), tr("Record voice"), tr("Record video note"), tr("Rotate left"), tr("Trim GIF"), tr("Serif"), tr("Merge right")])
     .toEqual(["Удалить быстрый ответ", "Повторить загрузку", "Записать голосовое", "Записать видеосообщение", "Повернуть влево", "Обрезать GIF", "С засечками", "Объединить вправо"]);
   // Подпись говорит, что разблокирует отправку: добавление текста тут не поможет.
-  expect(tr("Choose an album caption to send this album.")).toBe("Чтобы отправить этот альбом, отключите индивидуальные подписи.");
+  expect(tr("Choose an album caption to send this album.")).toBe("Чтобы отправить этот альбом, отключите «Отдельные подписи».");
   expect(Object.values(russian).filter((value) => /инсульт|растение|урожай|видеозапис|Моционн|Zoom (в|Out)/i.test(value))).toEqual([]);
 });
 
