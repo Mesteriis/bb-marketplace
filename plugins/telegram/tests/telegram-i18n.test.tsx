@@ -116,7 +116,7 @@ test("covers literal UI translation keys in the client source", () => {
 
 // Подписи, видимые в обычной работе: термины как в русском Telegram, на кнопках — действие без точки.
 test("names everyday actions the way the Russian Telegram does", () => {
-  expect(Object.keys(russian)).toHaveLength(5973);
+  expect(Object.keys(russian)).toHaveLength(5974);
   const tr = makeTelegramTranslator("ru");
   expect([tr("Retry send"), tr("Pin in chat"), tr("Unpin all messages"), tr("Jump to unread"), tr("Scheduled messages"),
     tr("Send silently"), tr("Choose photo"), tr("Dismiss"), tr("Sent"), tr("Read"), tr("Quiz"), tr("chat"), tr("Close media")])

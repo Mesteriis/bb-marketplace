@@ -80,6 +80,7 @@ export function AgentAccessPanel({ read, readRuntime, change, disconnect, signOu
         <p>{tr("In Chat details, allow agents to search and read that conversation without a confirmation dialog.")}</p>
         <label><input type="checkbox" checked={config.send} disabled={busy}
           onChange={(event) => void update("send", event.target.checked)} />{tr(" Propose messages and replies")}</label>
+        <p>{tr("BB agents can search chats by name or username and get their titles and IDs without separate permission — up to 40 per query, except secret chats and chats with protected content. Messages are available to them only where reading is allowed.")}</p>
       </> : !error && <p role="status">{tr("Loading settings…")}</p>}
       {error && <p role="alert">{tr("Could not load or save agent access.")}</p>}
       {runtime && <div>

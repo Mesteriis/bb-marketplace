@@ -5971,5 +5971,6 @@
   "Formatted message unavailable.": "Сообщение с оформлением недоступно.",
   "Could not confirm the current welcome messages. Reload the list.": "Не удалось проверить приветствия. Обновите список.",
   "Play community video avatar": "Включить видеоаватар сообщества",
-  "Telegram pack {0}": "Набор Telegram {0}"
+  "Telegram pack {0}": "Набор Telegram {0}",
+  "BB agents can search chats by name or username and get their titles and IDs without separate permission — up to 40 per query, except secret chats and chats with protected content. Messages are available to them only where reading is allowed.": "Агенты BB могут искать чаты по названию или имени пользователя и без отдельного разрешения получать их названия и ID — до 40 за запрос, кроме секретных чатов и чатов с защитой содержимого. Сообщения доступны им только там, где разрешено чтение."
 }
