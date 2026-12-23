@@ -1,5 +1,7 @@
 // @vitest-environment jsdom
 import { fireEvent, render, screen, within } from "@testing-library/react";
+import { createRoot } from "react-dom/client";
+import { flushSync } from "react-dom";
 import { expect, test, vi } from "vitest";
 
 import { ChatDetails } from "../src/ui/chat-details.tsx";
@@ -62,4 +64,34 @@ test.each([
   expect(select.options).toHaveLength(110);
   expect(screen.getByRole("option", { name: "German" })).toBeTruthy();
   expect(screen.getByRole("option", { name: "Zulu" })).toBeTruthy();
+});
+
+// Outside act, React schedules ordinary updates for later, as in the browser: there they queue behind
+// the history that renders after the first paint.
+test("the panel is filled in the task that follows the paint, ahead of queued rendering", () => {
+  const environment = globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean };
+  const before = environment.IS_REACT_ACT_ENVIRONMENT;
+  const frames: FrameRequestCallback[] = [];
+  vi.useFakeTimers();
+  vi.stubGlobal("requestAnimationFrame", (callback: FrameRequestCallback) => frames.push(callback));
+  environment.IS_REACT_ACT_ENVIRONMENT = false;
+  const panel = sidePanel();
+  const host = document.body.appendChild(document.createElement("div"));
+  const root = createRoot(host);
+  try {
+    flushSync(() => root.render(<ChatDetails chatId="1" name="Fixture group one" sidePanel={panel} />));
+    expect(panel.target.querySelector("h2")).toBeNull();
+
+    for (const frame of frames.splice(0)) frame(0);
+    vi.advanceTimersByTime(0);
+
+    expect(panel.target.querySelector("h2")?.textContent).toBe("Fixture group one");
+  } finally {
+    flushSync(() => root.unmount());
+    environment.IS_REACT_ACT_ENVIRONMENT = before;
+    vi.unstubAllGlobals();
+    vi.useRealTimers();
+    panel.target.remove();
+    host.remove();
+  }
 });
