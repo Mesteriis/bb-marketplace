@@ -343,8 +343,9 @@ export function QuickReplySettings({ review, load, loadMessages, loadPhoto, load
   const hasMotion = adding?.albumFiles?.some(({ motion }) => !!motion);
   const mixedAlbum = albumSelected && adding?.albumFiles?.some(({ file, motion }) => !!motion || quickReplyMediaKind(file.name) === "video");
   const videoNote = adding?.mediaKind === "videoNote";
-  const attachmentKind = albumSelected ? "album" : videoNote ? "video note" : adding?.mediaKind === "animation" ? "GIF" : adding?.mediaKind === "voice" ? "voice message"
-    : adding?.mediaKind ?? "document";
+  // Named in the interface language: the word goes into labels and into the upload failure.
+  const attachmentKind = adding?.mediaKind === "animation" && !albumSelected ? "GIF"
+    : tr(albumSelected ? "album" : videoNote ? "video note" : adding?.mediaKind === "voice" ? "voice message" : adding?.mediaKind ?? "document");
   const visualMedia = adding?.mediaKind === "video" || adding?.mediaKind === "animation";
   const hasMediaOptions = !!adding?.albumFiles || visualMedia;
   const mediaLabel = adding?.albumFiles ? albumSelected ? tr("album") : tr("photo") : attachmentKind;
@@ -677,7 +678,7 @@ export function QuickReplySettings({ review, load, loadMessages, loadPhoto, load
       }} /></label>}
       {mediaOption && <label>
         <input type="checkbox" checked={adding.mediaKind === mediaOption} disabled={busy} onChange={(event) =>
-          setAdding({ ...adding, mediaKind: event.target.checked ? mediaOption : undefined })} />{tr(" Upload as ")}{mediaOption === "animation" ? "GIF" : mediaOption === "voice" ? tr("voice message") : mediaOption}
+          setAdding({ ...adding, mediaKind: event.target.checked ? mediaOption : undefined })} />{tr(" Upload as ")}{mediaOption === "animation" ? "GIF" : tr(mediaOption === "voice" ? "voice message" : mediaOption)}
       </label>}
       {canUseVideoNote && <label>
         <input type="checkbox" checked={videoNote} disabled={busy} onChange={(event) =>
