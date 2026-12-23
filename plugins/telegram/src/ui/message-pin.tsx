@@ -66,7 +66,7 @@ export function MessagePin({ chatId, messageId, pinStatus, setMessagePinned, inT
     title={tr("Manage message pin")} onClick={() => void open()}><Pin size={15} aria-hidden="true" /></button>;
 
   return <div ref={panel} className="mtg-edit" role="group" aria-label={tr("Message pin")}>
-    {prompt.status && <p role="status">{prompt.status}</p>}
+    {prompt.status && <p role="status">{tr(prompt.status)}</p>}
     <div className="mtg-message-pin-actions">
       {prompt.pinned !== undefined && <button type="button" className="mtg-action"
         onClick={() => void change(!prompt.pinned)}>{prompt.pinned ? (inTopic ? tr("Unpin from topic") : tr("Unpin from chat")) : (inTopic ? tr("Pin in topic") : tr("Pin in chat"))}</button>}

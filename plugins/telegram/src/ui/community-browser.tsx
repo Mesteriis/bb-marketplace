@@ -216,7 +216,7 @@ function CommunityVideo({ community, actions }: {
   }}>
     <summary>{tr("Community video avatar")}</summary>
     {open && (video ? <MediaPlayer chatId={`community:${community.id}`} messageId={video.photoId} playbackFileId={video.fileId}
-      mime="video/mp4" loop loadLabel="Play community video avatar"
+      mime="video/mp4" loop loadLabel={tr("Play community video avatar")}
       poster={community.avatarJpeg && `data:image/jpeg;base64,${community.avatarJpeg}`}
       posterSize={{ width: 320, height: 320 }} stream={() => actions.stream(community.id, video)} />
       : video === null ? <p role="status">{tr("Community video avatar unavailable.")}</p>

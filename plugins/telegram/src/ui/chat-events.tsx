@@ -242,8 +242,8 @@ export function ChatEvents({ chatId, load, loadActors, openMessage, openTopic, r
               </li>)}
             </ul>
           </details>}
-          {event.edit && <EventComparison label={tr("Compare versions")} empty="No text" {...event.edit} />}
-          {event.settingChange && <EventComparison label={tr("Compare settings")} empty="None" {...event.settingChange} />}
+          {event.edit && <EventComparison label={tr("Compare versions")} empty={tr("No text")} {...event.edit} />}
+          {event.settingChange && <EventComparison label={tr("Compare settings")} empty={tr("None")} {...event.settingChange} />}
           {event.reactionChange && <ReactionEventComparison {...event.reactionChange} />}
           {event.invite && <details>
             <summary>{tr("Invite link details")}</summary>
@@ -261,7 +261,7 @@ export function ChatEvents({ chatId, load, loadActors, openMessage, openTopic, r
           </details>}
           {event.richSnapshot && <details className="mtg-event-edit">
             <summary>{tr("View recorded formatted message")}</summary>
-            <EventSnapshot text="Formatted message unavailable." html={event.richSnapshot} />
+            <EventSnapshot text={tr("Formatted message unavailable.")} html={event.richSnapshot} />
           </details>}
           <time>{new Date(event.date * 1000).toLocaleString(uiLocale)}</time>
           {event.reportSpamDeletion && reportAntiSpam && <AntiSpamReportAction submit={() => reportAntiSpam(chatId, event.id)} />}

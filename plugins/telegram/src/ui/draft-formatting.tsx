@@ -316,7 +316,7 @@ export function DraftFormatControls({ formatting, busy, floating, previewLabel =
         moreButton.current?.focus();
       } else formatting.toggle();
     }}>{controls}</div> : controls}
-    {!!(ranges.length || formatting.links.length || formatting.customEmoji.length) && <div className="mtg-composer-format-preview" aria-label={previewLabel}>
+    {!!(ranges.length || formatting.links.length || formatting.customEmoji.length) && <div className="mtg-composer-format-preview" aria-label={tr(previewLabel)}>
       <MessageText text={text} styles={ranges} links={formatting.links} customEmoji={formatting.customEmoji} />
     </div>}
   </>;

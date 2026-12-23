@@ -18,7 +18,7 @@ function PackSlot({ slot, kind, id, actions, refresh }: {
   const [status, setStatus] = useState("");
   const pending = useRef(false);
   const label = kind === "sticker" ? tr("Sticker pack") : tr("Custom emoji pack");
-  const current = slot.id ? slot.title ?? `Telegram pack ${slot.id}` : "None";
+  const current = slot.id ? slot.title ?? tr("Telegram pack {0}", [slot.id]) : tr("None");
 
   async function find() {
     if (!slot.canSet || !reference.trim() || pending.current) return;
