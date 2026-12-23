@@ -16920,6 +16920,7 @@ export function createTelegram(
         const retryAt = failedDelivery(old)?.retryAt;
         if (old["@type"] !== "message" || old.chat_id !== chat_id || old.id !== message_id
           || retryAt !== 0 || state.state !== "ready") return "unavailable";
+        if (!await canPost(chat_id, [object(old.content)?.["@type"]], true) || state.state !== "ready") return "failed";
         dispatched = true;
         const result = await request({ "@type": "resendMessages", chat_id, message_ids: [message_id],
           paid_message_star_count: 0 });

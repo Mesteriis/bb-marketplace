@@ -210,3 +210,40 @@ test("starting a linked bot is refused by the shared rule without a start reques
     expect(sent("sendBotStartMessage")).toHaveLength(1);
   } finally { await session.close(); }
 });
+
+/** Неудавшееся сообщение 5 в группе. */
+function failed(kind: string) {
+  return world((query) => {
+    switch (query["@type"]) {
+      case "getMessage": return { "@type": "message", id: 5, chat_id: group, is_outgoing: true,
+        sending_state: { "@type": "messageSendingStateFailed", can_retry: true }, content: { "@type": kind } };
+      case "resendMessages": return { "@type": "messages", messages: [{ "@type": "message", id: 5, chat_id: group }] };
+      default: return undefined;
+    }
+  });
+}
+
+test.each([
+  ["messageText", "can_send_basic_messages"], ["messagePhoto", "can_send_photos"], ["messagePoll", "can_send_polls"],
+])("retrying a failed %s follows its %s right", async (kind, right) => {
+  const { session, rights, sent, ready } = failed(kind);
+  rights[right] = false;
+  try {
+    await ready();
+    await expect(session.retryFailedMessage(String(group), "5")).resolves.toBe("failed");
+    expect(sent("resendMessages")).toHaveLength(0);
+    rights[right] = true;
+    await expect(session.retryFailedMessage(String(group), "5")).resolves.toBe("sent");
+    expect(sent("resendMessages")).toHaveLength(1);
+  } finally { await session.close(); }
+});
+
+test("retrying asks the shared rule", async () => {
+  const { session, sent, ready } = failed("messageText");
+  try {
+    await ready();
+    rule.broken = true;
+    await expect(session.retryFailedMessage(String(group), "5")).resolves.toBe("failed");
+    expect(sent("resendMessages")).toHaveLength(0);
+  } finally { await session.close(); }
+});
