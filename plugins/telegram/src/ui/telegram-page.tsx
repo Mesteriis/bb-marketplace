@@ -850,12 +850,17 @@ export function TelegramPage({ live, boundChat, draftStorage, navigation, connec
   const canAttachAudio = !migration && (!restrictedChat || permissions?.audio === true);
   const canAttachVideo = !migration && !!live?.sendDocument && (!restrictedChat || permissions?.video === true);
   const canCompose = canSendText || canAttachPhoto || canAttachDocument || canAttachVideo;
-  // While a group's current rights are on their way the composer keeps the look last seen. Every send path reads `permissions` alone, which is still unknown.
+  // While a group's current rights are on their way the composer keeps the look last seen, so that the
+  // history above it does not move. Every send path reads `permissions` alone, which is still unknown.
   const postingMemory = useMemo(createPostingMemory, [connectionScope, checkPosting]);
   const composerWaiting = !!restrictedChat && !migration && permissions === undefined;
   const remembered = composerWaiting ? postingMemory.recall(restrictedChat!) : undefined;
   const rememberedField = !!remembered && canWrite(remembered.permissions);
   const writingShown = canSendText || (rememberedField && remembered.permissions.text);
+  // The place held besides what is drawn: the whole composer on a first visit, else its parts around the field.
+  const roomSize = remembered?.size ?? (remembered && !rememberedField ? undefined : postingMemory.lastWritable());
+  const composerRoom = roomSize && roomSize.block - (rememberedField ? roomSize.field : 0);
+  const composerRegion = useRef<HTMLDivElement>(null);
   const deletedIds = deletions?.id === activeId ? deletions.ids : undefined;
   const readOutbox = live?.list === "saved" ? undefined : selectedHistory?.page?.readOutbox;
   // Keep the normal opening request authoritative, including its unread position.
@@ -1166,6 +1171,27 @@ export function TelegramPage({ live, boundChat, draftStorage, navigation, connec
     return () => { current = false; };
   }, [postingChat, checkPosting, liveRevision]);
 
+  // Read after the paint, when layout is already clean, so that measuring forces none.
+  useEffect(() => {
+    if (!restrictedChat || !permissions) return;
+    let task: ReturnType<typeof setTimeout> | undefined;
+    const frame = requestAnimationFrame(() => { task = setTimeout(() => {
+      const parts = Array.from(composerRegion.current?.children ?? []).filter((part): part is HTMLElement =>
+        part.matches(".mtg-composer-card, .mtg-composer-media, [data-posting]"));
+      const outer = (part: HTMLElement) => {
+        const style = getComputedStyle(part);
+        return part.offsetHeight + (parseFloat(style.marginTop) || 0) + (parseFloat(style.marginBottom) || 0);
+      };
+      postingMemory.measure(restrictedChat, {
+        block: parts.reduce((sum, part) => sum + outer(part), 0),
+        field: parts.filter((part) => part.matches(".mtg-composer-card")).reduce((sum, part) => sum + outer(part), 0),
+      });
+    }); });
+    return () => {
+      cancelAnimationFrame(frame);
+      clearTimeout(task);
+    };
+  }, [restrictedChat, permissions, postingMemory]);
 
   useEffect(() => {
     setDeletions(undefined);
@@ -3820,7 +3846,7 @@ export function TelegramPage({ live, boundChat, draftStorage, navigation, connec
             replacePhoto={live?.replacePhoto && edit.message.photoEditRevision ? replaceEditedPhoto : undefined}
             replaceAttachment={live?.replaceAttachment && edit.message.attachmentEdit ? replaceEditedAttachment : undefined} />}
           {selection.toolbar}
-          <div className="mtg-compose-region" hidden={selection.active}>
+          <div className="mtg-compose-region" hidden={selection.active} ref={composerRegion}>
           {!overlayOpen && !edit && replyTarget && <div className="mtg-reply-preview">
             <div><strong>{replyDeleted ? tr("Original message was deleted") : tr("Replying to {0}{1}", [replyTarget.author, externalReply ? " in another conversation" : ""])}</strong>
               {!replyDeleted && (!externalReply || replyTarget.selectedQuote) && <p>{replyTarget.selectedQuote?.text ?? displayMessagePreview(replyTarget, tr)}</p>}
@@ -3874,12 +3900,16 @@ export function TelegramPage({ live, boundChat, draftStorage, navigation, connec
           </div>}
           {active && !overlayOpen && !edit && currentAttachmentStatus?.preparing && <p className="mtg-send-status" role="status">{tr("Preparing photo…")}</p>}
           {active && !overlayOpen && !edit && currentAttachmentStatus?.error && <p className="mtg-send-status" role="alert">{currentAttachmentStatus.error}</p>}
-          {active && !overlayOpen && !edit && !canCompose && !rememberedField && (!migration?.group || !live?.loadNotificationChat) && <p className="mtg-send-status" role="status">
+          {active && !overlayOpen && !edit && !canCompose && !composerWaiting && (!migration?.group || !live?.loadNotificationChat) && <p className="mtg-send-status" role="status" data-posting>
             {migration ? tr("This group moved to a supergroup and is read-only.")
               : permissions === undefined ? tr("Checking posting permission…") : permissions === null ? tr("Could not check posting permission.") : tr("Your account cannot send messages in this chat.")}
           </p>}
           {active && !overlayOpen && !edit && canCompose && permissions?.postingSender &&
-            <p className="mtg-send-status">{tr("Sending as ")}<bdi>{permissions.postingSender}</bdi></p>}
+            <p className="mtg-send-status" data-posting>{tr("Sending as ")}<bdi>{permissions.postingSender}</bdi></p>}
+          {active && !overlayOpen && !edit && composerWaiting && <div className="mtg-composer-room"
+            style={composerRoom === undefined ? undefined : { blockSize: `${composerRoom}px` }}>
+            <span className="mtg-visually-hidden" role="status">{tr("Checking posting permission…")}</span>
+          </div>}
           {active && !overlayOpen && !edit && draftStashNotice?.chatId === activeId &&
             <p className="mtg-send-status" role="status">{draftStashNotice.text}</p>}
           {active && !overlayOpen && !edit && preparedDraft && <LinkDraftInsert draft={preparedDraft}

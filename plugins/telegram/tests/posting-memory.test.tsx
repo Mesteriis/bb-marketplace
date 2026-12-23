@@ -1,12 +1,27 @@
 // @vitest-environment jsdom
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
-import { afterEach, expect, test, vi } from "vitest";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
 import { TelegramPage } from "../src/ui/telegram-page.tsx";
 
 const allowed = { text: true, photo: true, document: true };
 const denied = { text: false, photo: false, document: false };
 const cannotSend = "Your account cannot send messages in this chat.";
+
+// jsdom has no layout: the composer parts report the heights a browser gives them.
+const heights = (element: Element) => element.classList.contains("mtg-composer-card") ? 62
+  : element.classList.contains("mtg-composer-media") ? 12 : element.hasAttribute("data-posting") ? 17 : 0;
+
+beforeEach(() => {
+  Object.defineProperty(HTMLElement.prototype, "offsetHeight", { configurable: true, get() { return heights(this); } });
+});
+afterEach(() => {
+  delete (HTMLElement.prototype as { offsetHeight?: number }).offsetHeight;
+  localStorage.clear();
+});
+
+// A frame and the task after it: what the page does once the chat has been painted.
+const painted = () => act(() => new Promise<void>((resolve) => requestAnimationFrame(() => setTimeout(resolve))));
 
 function page() {
   const pending: Array<(permissions: typeof allowed) => void> = [];
@@ -24,15 +39,40 @@ function page() {
   };
   const answer = async (permissions: typeof allowed) => {
     await act(async () => { pending.splice(0).forEach((resolve) => resolve(permissions)); });
+    await painted();
   };
   const visit = async (name: RegExp, permissions: typeof allowed) => { await open(name); await answer(permissions); };
   return { view, live, open, answer, visit, sendText, postingPermissions };
 }
 
 const field = () => screen.queryByRole<HTMLTextAreaElement>("textbox", { name: "Write a message" });
+const room = () => document.querySelector<HTMLElement>(".mtg-composer-room");
 const send = () => screen.queryByRole<HTMLButtonElement>("button", { name: "Send message" });
 
-test("a return to a group shows the field at once, before any answer", async () => {
+test("a first visit holds the composer's place instead of saying the chat is read-only", async () => {
+  const stand = page();
+  await stand.open(/Fixture group/);
+
+  expect(screen.queryByText(cannotSend)).toBeNull();
+  expect(document.querySelector("[data-posting]")).toBeNull();
+  expect(room()).not.toBeNull();
+  expect(field()).toBeNull();
+
+  await stand.answer(allowed);
+
+  expect(room()).toBeNull();
+  expect(field()).not.toBeNull();
+});
+
+test("another group's first visit holds the height of the composer last seen", async () => {
+  const stand = page();
+  await stand.visit(/Fixture group/, allowed);
+  await stand.open(/Other group/);
+
+  expect(room()?.style.blockSize).toBe("62px");
+});
+
+test("a return to a group shows the field at once, with the same place around it", async () => {
   const stand = page();
   await stand.visit(/Fixture group/, allowed);
   await stand.open(/Fixture friend/);
@@ -41,6 +81,8 @@ test("a return to a group shows the field at once, before any answer", async () 
 
   expect(field()).not.toBeNull();
   expect(send()?.disabled).toBe(true);
+  // the fixture renders a field and no bars around it, so there is nothing more to reserve
+  expect(room()?.style.blockSize ?? "0px").toBe("0px");
 });
 
 test("a remembered field sends nothing until current rights arrive, then shows the refusal", async () => {
@@ -91,7 +133,9 @@ test("a group that was read-only takes a message once the rights have arrived", 
   await stand.answer(allowed);
   await stand.open(/Fixture group/);
 
+  expect(screen.queryByText(cannotSend)).toBeNull();
   expect(field()).toBeNull();
+  expect(room()?.style.blockSize).toBe("17px");
 
   await stand.answer(allowed);
   fireEvent.change(field()!, { target: { value: "Now allowed" } });
@@ -125,6 +169,7 @@ test("another account or a reconnection starts with nothing remembered", async (
   await stand.open(/Fixture group/);
 
   expect(field()).toBeNull();
+  expect(screen.queryByText(cannotSend)).toBeNull();
 });
 
 test("remembered chat rights open no topic composer before current rights arrive", async () => {

@@ -1,6 +1,9 @@
 import type { PostingPermissions } from "../core/contract.ts";
 
-export type RememberedPosting = { permissions: PostingPermissions };
+/** Heights of the parts of the composer that depend on posting rights, and of the field itself. */
+export type ComposerSize = { block: number; field: number };
+
+export type RememberedPosting = { permissions: PostingPermissions; size?: ComposerSize };
 
 export const canWrite = (permissions: PostingPermissions) =>
   permissions.text || permissions.photo || permissions.document || permissions.video === true;
@@ -12,13 +15,22 @@ export const canWrite = (permissions: PostingPermissions) =>
  */
 export function createPostingMemory() {
   const chats = new Map<string, RememberedPosting>();
+  let lastWritable: ComposerSize | undefined;
   return {
     recall: (id: string) => chats.get(id),
     remember(id: string, permissions: PostingPermissions) {
-      chats.set(id, { permissions });
+      chats.set(id, { permissions, size: chats.get(id)?.size });
     },
     forget(id: string) {
       chats.delete(id);
     },
+    measure(id: string, size: ComposerSize) {
+      const known = chats.get(id);
+      if (!known || size.block <= 0) return;
+      known.size = size;
+      if (canWrite(known.permissions)) lastWritable = size;
+    },
+    /** The composer last seen in a chat that can be written to: what a first visit is likely to get. */
+    lastWritable: () => lastWritable,
   };
 }

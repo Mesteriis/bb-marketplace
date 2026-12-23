@@ -564,6 +564,8 @@
 .mtg-composer button { display: grid; place-items: center; height: 34px; width: 34px; flex: none; border-radius: 50%; color: var(--mtg-primary-fg); background: var(--mtg-primary); }
 .mtg-composer button:disabled { background: var(--mtg-muted); color: var(--mtg-muted-fg); }
 .mtg-composer-card { flex: none; min-width: 0; margin: 4px 10px 10px; }
+/* Held while posting rights are unknown; the default is one field with its margins. */
+.mtg-composer-room { flex: none; block-size: 62px; }
 .mtg-compose-region:not([hidden]) { display: contents; }
 .mtg-chat-composer { position: relative; display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto;
   align-items: end; gap: 4px; padding: 4px; }
