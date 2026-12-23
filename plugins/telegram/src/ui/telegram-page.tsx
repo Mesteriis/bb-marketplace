@@ -1179,6 +1179,8 @@ export function TelegramPage({ live, boundChat, draftStorage, navigation, connec
     if (!postingChat || !permissions) return;
     let task: ReturnType<typeof setTimeout> | undefined;
     const frame = requestAnimationFrame(() => { task = setTimeout(() => {
+      // Hidden while messages are selected: there is nothing to measure.
+      if (composerRegion.current?.hidden) return;
       // Everything but what stays whatever the rights are: a reply, an attachment, notices about them.
       const parts = Array.from(composerRegion.current?.children ?? []).filter((part): part is HTMLElement =>
         !part.matches(".mtg-reply-preview, .mtg-send-status:not([data-posting]), .mtg-composer-room"));

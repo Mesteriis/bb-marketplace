@@ -285,3 +285,14 @@ test("a multi-line draft does not set the height held in another chat", async ()
 
   expect(room()?.style.blockSize).toBe("62px");
 });
+
+test("a hidden composer is not measured", async () => {
+  const stand = page();
+  await stand.open(/Fixture friend/);
+  // as while messages are being selected
+  document.querySelector<HTMLElement>(".mtg-compose-region")!.hidden = true;
+  await stand.answer(allowed);
+  await stand.open(/Fixture group/);
+
+  expect(room()?.style.blockSize).toBe("");
+});
