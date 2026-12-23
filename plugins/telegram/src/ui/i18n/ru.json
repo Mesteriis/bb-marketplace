@@ -5847,5 +5847,11 @@
   "The order changed in Telegram.": "Порядок изменился в Telegram.",
   "The pack changed in Telegram.": "Набор изменился в Telegram.",
   "The emoji changed in Telegram.": "Эмодзи изменился в Telegram.",
-  "The cover changed in Telegram.": "Обложка изменилась в Telegram."
+  "The cover changed in Telegram.": "Обложка изменилась в Telegram.",
+  "Message deleted.": "Сообщение удалено.",
+  "Telegram did not allow this deletion.": "Telegram не разрешил это удаление.",
+  "Telegram confirmed clearing history for the selected dates.": "Telegram подтвердил очистку истории за выбранные даты.",
+  "Could not clear history for the selected dates.": "Не удалось очистить историю за выбранные даты.",
+  "Telegram did not confirm the result. Check the chat before trying again.": "Telegram не подтвердил результат. Перед повтором проверьте чат.",
+  "Telegram cleared the history. BB could not confirm cleanup of the local copies.": "Telegram очистил историю. BB не смог подтвердить очистку локальных копий."
 }
