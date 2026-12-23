@@ -3364,7 +3364,23 @@ export function createTelegram(
   /** Свежие права чата назначения на каждый вид содержимого; неизвестный вид запрещён. */
   async function canPost(chat_id: number, contentTypes: unknown[], existing = false) {
     const permissions = await postingPermissions(String(chat_id));
-    return contentTypes.every((type) => allowsContent(permissions, type, existing ? chat_id : undefined));
+    if (contentTypes.every((type) => allowsContent(permissions, type, existing ? chat_id : undefined))) return true;
+    return existing && contentTypes.every((type) => typeof type === "string") && canWriteToOwnInbox(chat_id);
+  }
+
+  /**
+   * Входящие своего канала обычная отправка ведёт мимо `postingPermissions` (`sendInboxContent`):
+   * туда пишет тот, кто управляет входящими канала, и вид содержимого там не ограничивается.
+   */
+  async function canWriteToOwnInbox(chat_id: number) {
+    const chat = await request({ "@type": "getChat", chat_id });
+    const type = object(chat.type);
+    if (chat.id !== chat_id || type?.["@type"] !== "chatTypeSupergroup" || type.is_channel === true) return false;
+    const group = await request({ "@type": "getSupergroup", supergroup_id: type.supergroup_id });
+    if (group.is_direct_messages_group !== true || group.is_administered_direct_messages_group !== true) return false;
+    const full = await request({ "@type": "getSupergroupFullInfo", supergroup_id: type.supergroup_id });
+    const source = await channelDirectSource(String(full.direct_messages_chat_id));
+    return !!source?.administered && source.directId === chat_id && canManageChannelInbox(source.channelGroupId);
   }
 
   async function canForward(from_chat_id: number, ids: number[], chat_id: number) {

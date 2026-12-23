@@ -387,3 +387,82 @@ test("a scheduled message is not changed when the session ends while its rights 
     expect(sent("editMessageSchedulingState")).toHaveLength(0);
   } finally { await session.close(); }
 });
+
+const channel = -100500, inbox = -100188;
+
+/** Входящие своего канала: чат -100188 принадлежит каналу -100500, `canManage` — право отвечать в них. */
+function ownInbox(canManage: boolean, respond: (query: TdObject) => TdObject | undefined) {
+  return world((query) => {
+    const own = respond(query);
+    if (own) return own;
+    switch (query["@type"]) {
+      case "getChat": return query.chat_id === inbox ? { "@type": "chat", id: inbox, title: "Fixture inbox",
+        type: { "@type": "chatTypeSupergroup", supergroup_id: 188, is_channel: false }, permissions: { "@type": "chatPermissions" } }
+        : query.chat_id === channel ? { "@type": "chat", id: channel, title: "Fixture channel",
+          type: { "@type": "chatTypeSupergroup", supergroup_id: 500, is_channel: true } } : undefined;
+      case "getSupergroup": return query.supergroup_id === 188 ? { "@type": "supergroup", id: 188, is_channel: false,
+        is_direct_messages_group: true, is_administered_direct_messages_group: true, paid_message_star_count: 0,
+        status: { "@type": "chatMemberStatusMember" } }
+        : { "@type": "supergroup", id: 500, is_channel: true,
+          status: { "@type": "chatMemberStatusAdministrator", rights: { "@type": "chatAdministratorRights", can_manage_direct_messages: canManage } } };
+      case "getSupergroupFullInfo": return { "@type": "supergroupFullInfo", direct_messages_chat_id: query.supergroup_id === 188 ? channel : inbox };
+      default: return undefined;
+    }
+  });
+}
+
+const inboxReply = { "@type": "message", id: 5, chat_id: inbox, is_outgoing: true,
+  sending_state: { "@type": "messageSendingStateFailed", can_retry: true }, content: { "@type": "messageText" } };
+
+test.each([[true, "sent", 1], [false, "failed", 0]] as const)(
+  "a failed reply in the own channel's inbox, managing it %s, retries as %s", async (canManage, result, requests) => {
+    const { session, sent, ready } = ownInbox(canManage, (query) => query["@type"] === "getMessage" ? inboxReply
+      : query["@type"] === "resendMessages" ? { "@type": "messages", messages: [{ "@type": "message", id: 5, chat_id: inbox }] } : undefined);
+    try {
+      await ready();
+      await expect(session.retryFailedMessage(String(inbox), "5")).resolves.toBe(result);
+      expect(sent("resendMessages")).toHaveLength(requests);
+    } finally { await session.close(); }
+  });
+
+test.each([[true, "sent", 1], [false, "refused", 0]] as const)(
+  "a forward into the own channel's inbox, managing it %s, is %s", async (canManage, result, requests) => {
+    const { session, sent, ready } = ownInbox(canManage, (query) => {
+      switch (query["@type"]) {
+        case "getChat": return query.chat_id === source ? { "@type": "chat", id: source } : undefined;
+        case "getMessage": return { "@type": "message", id: 12, chat_id: source, content: { "@type": "messageText" } };
+        case "getMessageProperties": return { "@type": "messageProperties", can_be_forwarded: true };
+        case "forwardMessages": return { "@type": "messages", messages: [{ "@type": "message", id: 25, chat_id: inbox }] };
+        default: return undefined;
+      }
+    });
+    try {
+      await ready();
+      await expect(session.forwardMessage(String(source), "12", { id: String(inbox), name: "Fixture inbox", kind: "Group" }))
+        .resolves.toBe(result);
+      expect(sent("forwardMessages")).toHaveLength(requests);
+    } finally { await session.close(); }
+  });
+
+test.each([[true, "updated", 1], [false, "unavailable", 0]] as const)(
+  "a scheduled message in the own channel's inbox, managing it %s, changes as %s", async (canManage, result, requests) => {
+    const at = Math.floor(Date.now() / 1000) + 3600;
+    const current = { "@type": "message", id: 22, chat_id: inbox, is_outgoing: true,
+      scheduling_state: { "@type": "messageSchedulingStateSendAtDate", send_date: at },
+      content: { "@type": "messageText", text: { "@type": "formattedText", text: "Synthetic", entities: [] } } };
+    const { session, sent, ready } = ownInbox(canManage, (query) => {
+      switch (query["@type"]) {
+        case "getMessage": return current;
+        case "getChatScheduledMessages": return { "@type": "messages", messages: [current] };
+        case "getMessageProperties": return { "@type": "messageProperties", can_edit_scheduling_state: true };
+        case "editMessageSchedulingState": return { "@type": "ok" };
+        default: return undefined;
+      }
+    });
+    try {
+      await ready();
+      const [reviewed] = await session.scheduledMessages(String(inbox));
+      await expect(session.changeScheduledMessage(String(inbox), reviewed!, null)).resolves.toBe(result);
+      expect(sent("editMessageSchedulingState")).toHaveLength(requests);
+    } finally { await session.close(); }
+  });
