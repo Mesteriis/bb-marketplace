@@ -96,6 +96,27 @@ test("no button of the previous chat's panel does anything", async () => {
   panel.target.remove();
 });
 
+// A modal dialog opened from the panel is not covered by the panel's `inert`, and a choice made in
+// its list arrives as a change event only.
+test("a choice in a dialog of the previous chat's panel does nothing", async () => {
+  heldFrames();
+  const panel = sidePanel();
+  const choose = vi.fn();
+  const withDialog = (id: string, name: string) => <HeldUntilPainted id={id}><ChatDetails key={id} chatId={id} name={name} sidePanel={panel}>
+    <dialog open aria-label="Gifts"><select aria-label="Order" defaultValue="price" onChange={(event) => choose(event.target.value)}>
+      <option value="price">Price</option><option value="recent">Recent</option></select></dialog>
+  </ChatDetails></HeldUntilPainted>;
+  const page = render(withDialog("1", "Fixture group one"));
+  page.rerender(withDialog("2", "Fixture group two"));
+
+  fireEvent.change(within(panel.target).getByRole("combobox", { name: "Order", hidden: true }), { target: { value: "recent" } });
+
+  expect(title(panel)).toBe("Fixture group one");
+  expect(choose).not.toHaveBeenCalled();
+  vi.unstubAllGlobals();
+  panel.target.remove();
+});
+
 test("a requested panel shows the new chat at once", () => {
   heldFrames();
   const panel = sidePanel();

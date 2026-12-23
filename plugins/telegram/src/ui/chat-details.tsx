@@ -222,7 +222,9 @@ export function ChatDetails({ chatId, name, avatar, subtitle, load, change, brow
       <section className="mtg-chat-inspector mtg-detail-overview" data-leaving={leaving || undefined} inert={leaving || stale}
         aria-hidden={leaving || undefined} aria-busy={stale || undefined} aria-label={tr("Telegram chat details")}
         // `inert` already keeps input out in a browser; nothing of the previous chat may run even without it.
-        onClickCapture={stale ? swallow : undefined} onKeyDownCapture={stale ? swallow : undefined} onKeyDown={(event) => {
+        onClickCapture={stale ? swallow : undefined} onKeyDownCapture={stale ? swallow : undefined}
+        // A modal dialog escapes `inert`, and a choice in its list is a change event alone.
+        onChangeCapture={stale ? swallow : undefined} onKeyDown={(event) => {
         if (!sidePanel.close || event.defaultPrevented || !isPlainKey(event, "Escape")
           || !(event.target instanceof Element) || event.target.closest("dialog")) return;
         event.preventDefault();
