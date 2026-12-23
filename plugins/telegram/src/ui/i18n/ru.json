@@ -1,4 +1,9 @@
 {
+  "Voice": "Голосовое сообщение",
+  "Photo album": "Фотоальбом",
+  "Audio file": "Аудиофайл",
+  "Formatted message": "Сообщение с оформлением",
+  "Contact card": "Карточка контакта",
   "Read notification": "Прочитано",
   "Dismiss notification": "Скрыть уведомление",
   "Collapse notifications": "Свернуть уведомления",

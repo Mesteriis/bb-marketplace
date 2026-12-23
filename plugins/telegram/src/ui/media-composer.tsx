@@ -853,7 +853,7 @@ export function MediaComposer({ actions, voice, audio, videoNote, otherMedia, ph
   function entry(enabled: unknown, target: NonNullable<typeof panel>, label: string, Icon: LucideIcon, primary = false) {
     if (!enabled) return;
     return <ComposerActionEntry primary={primary}><button type="button" className="mtg-action"
-      disabled={switchDisabled} onClick={() => void open(target)}><Icon size={16} aria-hidden="true" /> {label}</button></ComposerActionEntry>;
+      disabled={switchDisabled} onClick={() => void open(target)}><Icon size={16} aria-hidden="true" /> {tr(label)}</button></ComposerActionEntry>;
   }
 
   return <div className="mtg-composer-media">
