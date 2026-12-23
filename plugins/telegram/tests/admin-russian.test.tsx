@@ -50,3 +50,9 @@ test("names administration actions by what they do", () => {
   expect([1, 2, 5].map((count) => plural(count, "{0} Stars every {1}", "{0} Stars every {1}", [count, "30 дней"])))
     .toEqual(["1 звезда каждые 30 дней", "2 звезды каждые 30 дней", "5 звёзд каждые 30 дней"]);
 });
+
+// Эти две фразы стоят и у настройки группы, и там, где грузится сам список тем (мини-приложения, пересылка).
+test("keeps the forum topic loading phrases true where the topic list itself loads", () => {
+  const ru = makeTelegramTranslator("ru");
+  expect([ru("Loading forum topics…"), ru("Could not load forum topics.")]).toEqual(["Загрузка тем форума…", "Не удалось загрузить темы форума."]);
+});
