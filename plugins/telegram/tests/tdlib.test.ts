@@ -17447,6 +17447,7 @@ test("reschedules or releases only the unchanged scheduled message selected in B
   const { session, request } = harness((query) => {
     switch (query["@type"]) {
       case "getAuthorizationState": return { "@type": "authorizationStateReady" };
+      case "getChat": return { "@type": "chat", id: query.chat_id, type: { "@type": "chatTypePrivate", user_id: query.chat_id } };
       case "getMessage": return current();
       case "getChatScheduledMessages": return { "@type": "messages", messages: [current()] };
       case "getMessageProperties": return { "@type": "messageProperties", can_edit_scheduling_state: permitted };
@@ -17529,6 +17530,7 @@ test("lists and modifies scheduled messages only within the selected forum topic
     switch (query["@type"]) {
       case "getAuthorizationState": return { "@type": "authorizationStateReady" };
       case "getChatScheduledMessages": return { "@type": "messages", messages: [row(22, 17), row(23, 18)] };
+      case "getChat": return { "@type": "chat", id: query.chat_id, type: { "@type": "chatTypePrivate", user_id: query.chat_id } };
       case "getMessage": return Number(query.message_id) === 22 ? row(22, 17) : row(23, 18);
       case "getMessageProperties": return { "@type": "messageProperties", can_edit_scheduling_state: true };
       case "editMessageSchedulingState":

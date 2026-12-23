@@ -247,3 +247,48 @@ test("retrying asks the shared rule", async () => {
     expect(sent("resendMessages")).toHaveLength(0);
   } finally { await session.close(); }
 });
+
+/** Отложенное фото 22 в группе. */
+function scheduled() {
+  const at = Math.floor(Date.now() / 1000) + 3600;
+  const current = () => ({ "@type": "message", id: 22, chat_id: group, is_outgoing: true,
+    scheduling_state: { "@type": "messageSchedulingStateSendAtDate", send_date: at },
+    content: { "@type": "messagePhoto", photo: { "@type": "photo", sizes: [] },
+      caption: { "@type": "formattedText", text: "Synthetic caption", entities: [] } } });
+  const fixture = world((query) => {
+    switch (query["@type"]) {
+      case "getMessage": return current();
+      case "getChatScheduledMessages": return { "@type": "messages", messages: [current()] };
+      case "getMessageProperties": return { "@type": "messageProperties", can_edit_scheduling_state: true };
+      case "editMessageSchedulingState": return { "@type": "ok" };
+      default: return undefined;
+    }
+  });
+  return { ...fixture, at };
+}
+
+test.each([["sent now", null], ["rescheduled", 7200]])("a scheduled photo is not %s without the photo right", async (_, delay) => {
+  const { session, rights, sent, ready, at } = scheduled();
+  const next = delay === null ? null : at + delay;
+  try {
+    await ready();
+    const [reviewed] = await session.scheduledMessages(String(group));
+    rights.can_send_photos = false;
+    await expect(session.changeScheduledMessage(String(group), reviewed!, next)).resolves.toBe("unavailable");
+    expect(sent("editMessageSchedulingState")).toHaveLength(0);
+    rights.can_send_photos = true;
+    await expect(session.changeScheduledMessage(String(group), reviewed!, next)).resolves.toBe("updated");
+    expect(sent("editMessageSchedulingState")).toHaveLength(1);
+  } finally { await session.close(); }
+});
+
+test("changing a scheduled message asks the shared rule", async () => {
+  const { session, sent, ready } = scheduled();
+  try {
+    await ready();
+    const [reviewed] = await session.scheduledMessages(String(group));
+    rule.broken = true;
+    await expect(session.changeScheduledMessage(String(group), reviewed!, null)).resolves.toBe("unavailable");
+    expect(sent("editMessageSchedulingState")).toHaveLength(0);
+  } finally { await session.close(); }
+});
