@@ -43,12 +43,13 @@ export function MessageDelivery({ chatId, message }: { chatId: string; message: 
     }
   }
 
+  const reason = forbidden ? tr("This chat's permissions do not allow sending this kind of message.") : undefined;
   if (!message.failedDelivery) return <span className="mtg-send-status">{tr("Sending…")}</span>;
   return <div className="mtg-send-status">
     <span role="status">{status === "busy" ? tr("Retrying…") : status === "sent" ? tr("Sent.")
       : status === "unknown" ? tr("Telegram did not confirm the retry.") : status === "unavailable" ? tr("Telegram cannot retry this message yet.")
         : retryAt !== undefined && retryAt > clock ? tr("Message not sent. Waiting to retry.") : tr("Message not sent.")}</span>
     {retry && retryAt !== undefined && retryAt <= clock && status !== "sent" && status !== "busy" && status !== "unknown" &&
-      <button type="button" className="mtg-action" disabled={forbidden} onClick={() => void sendAgain()}>{tr("Retry send")}</button>}
+      <button type="button" className="mtg-action" disabled={forbidden} title={reason} aria-description={reason} onClick={() => void sendAgain()}>{tr("Retry send")}</button>}
   </div>;
 }

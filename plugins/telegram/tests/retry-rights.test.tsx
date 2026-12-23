@@ -39,6 +39,9 @@ test.each([["Group", "messagePhoto"], ["Direct message", "messagePhoto"]] as con
     const button = await stand.button();
 
     expect(button.disabled).toBe(true);
+    const reason = "This chat's permissions do not allow sending this kind of message.";
+    expect(button.title).toBe(reason);
+    expect(button.getAttribute("aria-description")).toBe(reason);
     fireEvent.click(button);
     expect(stand.retry).not.toHaveBeenCalled();
   });
@@ -50,6 +53,7 @@ test.each([["Group", "messageText"], ["Direct message", "messagePoll"]] as const
     await stand.answer(noPhoto);
     await act(async () => { fireEvent.click(await stand.button()); });
 
+    expect(screen.queryByTitle(/permissions do not allow/)).toBeNull();
     expect(stand.retry).toHaveBeenCalledExactlyOnceWith(subtitle === "Group" ? "-100" : "42", "5");
   });
 
