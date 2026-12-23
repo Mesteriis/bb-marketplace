@@ -187,7 +187,9 @@ test("names chat details, contact and topic actions in Russian", () => {
   const tr = makeTelegramTranslator("ru");
   expect([tr("Upgrade to supergroup"), tr("Confirm leave"), tr("Report chat"), tr("Discard wallpaper"), tr("Retry more topics"), tr("Mark {0} as read", ["A"]),
     tr("Close topic"), tr("Unpin topic"), tr("Manage boost slots")])
-    .toEqual(["Преобразовать в супергруппу", "Выйти", "Пожаловаться на чат", "Не применять обои", "Загрузить темы снова", "Прочитать A",
+    .toEqual(["Сделать супергруппой", "Выйти", "Пожаловаться на чат", "Не применять обои", "Загрузить темы снова", "Прочитать A",
       "Закрыть тему", "Открепить тему", "Распределить голоса"]);
-  expect(Object.values(russian).filter((value) => /Марк |Пиннес|импульс|обои.*preview/i.test(value))).toEqual([]);
+  // Как в официальном клиенте: реклама, а не «спонсорские сообщения».
+  expect(tr("Disable sponsored messages")).toBe("Отключить рекламные сообщения");
+  expect(Object.values(russian).filter((value) => /Марк |Пиннес|импульс|обои.*preview|спонсор/i.test(value))).toEqual([]);
 });
