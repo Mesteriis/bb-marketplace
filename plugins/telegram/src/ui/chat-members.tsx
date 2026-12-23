@@ -296,7 +296,7 @@ export function ChatMembers({ chatId, load, ban, unban, moderate, setTag, saveAd
           {communityModeration && page.communityModeration && (role === "member" || role === "restricted")
             && (communityReview?.userId === id
               ? <div role="group" aria-label={tr("Review community ban")}>
-                <p>{tr("Ban ")}<bdi>{name}</bdi>{tr(" from ")}<bdi>{communityReview.impact.community}</bdi>?</p>
+                <p>{tr("Ban ")}<bdi>{name}</bdi>{tr(" from the community ")}<bdi>{communityReview.impact.community}</bdi>?</p>
                 {!!communityReview.impact.joined.length && <><p>{tr("Chats this member has joined")}</p>
                   <ul>{communityReview.impact.joined.map((chat) => <li key={chat.id}><bdi>{chat.name}</bdi></li>)}</ul></>}
                 {!!communityReview.impact.owned.length && <><p>{tr("Owned chats that will be removed from the community")}</p>

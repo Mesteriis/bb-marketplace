@@ -1327,7 +1327,7 @@ function StoryPlayer({ id, story, actions, viewed, managed, next }: {
             : confirmation === "hideFromProfile" ? tr("Remove this story from the profile?")
             : tr("Keep this story visible on the profile after it expires?")}</span>
           <button type="button" className="mtg-action" disabled={managing}
-            onClick={() => void manage(confirmation)}>{tr("Confirm ")}{confirmation === "delete" ? tr("deletion") : tr("profile change")}</button>
+            onClick={() => void manage(confirmation)}>{tr(confirmation === "delete" ? "Confirm deletion" : "Confirm profile change")}</button>
           <button type="button" className="mtg-action" disabled={managing}
             onClick={() => { setConfirmation(undefined); setManageFailed(false); }}>{tr("Cancel")}</button>
         </> : <>

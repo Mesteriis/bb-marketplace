@@ -38,7 +38,7 @@ test("asks in Russian before clearing a channel conversation for a period", asyn
 test("asks in Russian before removing a poll answer", async () => {
   russian(<RemovePollOption text="Пицца" check={async () => true} remove={vi.fn()} />);
   fireEvent.click(screen.getByRole("button", { name: "Удалить вариант ответа: Пицца" }));
-  const review = await screen.findByRole("group", { name: "Проверить удаление ответа" });
+  const review = await screen.findByRole("group", { name: "Проверка удаления ответа" });
   expect(within(review).getByText("Пицца").closest("p")?.textContent).toBe("Удалить Пицца из этого опроса у всех?");
 });
 

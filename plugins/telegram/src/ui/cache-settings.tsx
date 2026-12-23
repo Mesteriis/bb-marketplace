@@ -305,7 +305,7 @@ export function CacheSettings({ historyStorage, read, setLimit, clear, clearChat
             <dl>{info.breakdown.map(({ category, bytes }) => <div key={category}>
               <dt>{tr(cacheCategoryLabels[category])}</dt>
               <dd>{formatSize(bytes)} {category !== "other" && <button type="button" className="mtg-action" disabled={busy}
-                aria-label={tr("Clear {0} cache", [cacheCategoryLabels[category].toLowerCase()])} onClick={() => clearMedia(category)}>{tr("Clear")}</button>}</dd>
+                aria-label={tr("Clear {0} cache", [tr(cacheCategoryLabels[category]).toLowerCase()])} onClick={() => clearMedia(category)}>{tr("Clear")}</button>}</dd>
             </div>)}</dl>
           </details>}
           {!!info.chats?.length && <details>

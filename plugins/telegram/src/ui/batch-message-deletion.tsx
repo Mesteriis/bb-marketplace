@@ -41,7 +41,7 @@ export function BatchMessageDeletion({ chatId, ids, actions, close }: {
     : status === "unknown" ? "Telegram did not confirm the deletion. Check the conversation before trying again."
     : "Selected messages deleted.";
   return <section className="mtg-edit" role="group" aria-label={tr("Selected message deletion")}>
-    <p role="status">{text}</p>
+    <p role="status">{status === "ready" && scopes.length ? tr("Delete {0} selected messages?", [ids.length]) : tr(text)}</p>
     {status === "ready" && scopes.map((scope) => <button key={scope} type="button" className="mtg-action"
       onClick={() => void remove(scope)}>{scope === "self" ? tr("Delete selected for me") : tr("Delete selected for everyone")}</button>)}
     <button type="button" className="mtg-action" disabled={status === "deleting"}

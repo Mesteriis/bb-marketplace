@@ -126,7 +126,7 @@ export function PrivacyExceptions({ setting, actions, updated }: {
           ? <p>{review.allowPremiumInvites
             ? tr("Allow Telegram Premium users to invite you to groups and channels?")
             : tr("Remove the Premium exception for group and channel invitations?")}</p>
-          : <p>{review.action === "add" ? decisionLabel[review.decision] : tr("Remove the exception for")} <bdi>{review.choice.name}</bdi>
+          : <p>{review.action === "add" ? tr(decisionLabel[review.decision]) : tr("Remove the exception for")} <bdi>{review.choice.name}</bdi>
             {review.choice.target.kind === "group" && tr(" · Group members")}?</p>}
         <button type="button" className="mtg-action" disabled={busy} onClick={() => void confirm()}>{tr("Confirm privacy exception")}</button>
         <button type="button" className="mtg-action" disabled={busy} onClick={() => setReview(undefined)}>{tr("Cancel")}</button>

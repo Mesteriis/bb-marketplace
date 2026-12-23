@@ -119,7 +119,7 @@ export function DiscussionGroupSettings({ id, actions, channel }: { id: string; 
         <p>{review.stage === "upgrade" ? <>{tr("Upgrade ")}<bdi>{review.target?.title}</bdi>{tr(" to a supergroup? Telegram permanently deactivates the original group.")}</>
           : review.stage === "history" ? <>{tr("Let new members of ")}<bdi>{review.target?.title}</bdi>{tr(" read earlier messages? This change applies even if you cancel linking.")}</>
           : review.target ? <>{tr("Link ")}<bdi>{review.target.title}</bdi>{tr(" as the channel’s discussion group?")}</>
-          : <>{tr("Unlink ")}<bdi>{review.expected?.title}</bdi>{tr(" from this ")}{channel ? tr("channel") : "group"}?</>}</p>
+          : <>{tr("Unlink ")}<bdi>{review.expected?.title}</bdi>{tr(channel ? " from this channel?" : " from this group?")}</>}</p>
         {!review.stage && review.target && review.expected && <p>{tr("This will replace ")}<bdi>{review.expected.title}</bdi>.</p>}
         <button type="button" className="mtg-action" disabled={busy} onClick={() => setReview(undefined)}>{tr("Cancel")}</button>
         <button type="button" className="mtg-action" disabled={busy}

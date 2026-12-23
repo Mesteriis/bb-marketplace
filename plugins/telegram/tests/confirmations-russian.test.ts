@@ -1,0 +1,49 @@
+// Необратимые подтверждения целиком: фраза, склеенная так же, как в разметке, вместе с подставленным именем.
+import { expect, test } from "vitest";
+import { makeTelegramTranslator } from "../src/ui/i18n/index.tsx";
+
+const ru = makeTelegramTranslator("ru");
+const say = (...parts: (string | [string])[]) => parts.map((part) => Array.isArray(part) ? part[0] : ru(part)).join("");
+
+test.each([
+  ["снятие прав администратора", say("Remove administrator rights from ", ["Анна"], ["?"]), "Снять права администратора с участника Анна?", "Confirm removal"],
+  ["снятие ограничений", say("Remove all custom restrictions for ", ["Анна"], ["?"]), "Снять все особые ограничения с участника Анна?", "Confirm lifting restrictions"],
+  ["удаление участника", say("Remove ", ["Анна"], " from this chat? They can rejoin under the chat’s rules."), "Удалить Анна из этого чата? Вернуться можно по правилам чата.", "Confirm member removal"],
+  ["удаление сообщений участника", say("Delete all messages sent by ", ["Анна"], " in this group for everyone?"), "Удалить все сообщения участника Анна в этой группе у всех?", "Confirm deletion"],
+  ["блокировка в чате", say("Ban ", ["Анна"], " from this chat? They cannot rejoin while the ban is active."), "Заблокировать Анна из этого чата? Пока действует блокировка, вернуться нельзя.", "Confirm ban"],
+  ["блокировка в сообществе", say("Ban ", ["Анна"], " from the community ", ["Клуб"], ["?"]), "Заблокировать Анна в сообществе Клуб?", "Confirm community ban"],
+  ["разблокировка в сообществе", say("Lift any ban for ", ["Анна"], " across ", ["Клуб"], ["?"]), "Снять все блокировки с участника Анна во всём сообществе Клуб?", "Confirm community unban"],
+  ["разблокировка", say("Lift the ban for ", ["Анна"], ["?"]), "Разблокировать Анна?", "Confirm unban"],
+  ["отвязка канала", say("Unlink ", ["Обсуждение"], " from this channel?"), "Отвязать группу Обсуждение от этого канала?", "Confirm unlink"],
+  ["привязка группы", say("Link ", ["Обсуждение"], " as the channel’s discussion group?"), "Привязать группу Обсуждение к каналу для обсуждений?", "Confirm link"],
+  ["отключение бизнес-бота", say("Disconnect the Business bot from your account?"), "Отключить бизнес-бота от вашего аккаунта?", "Confirm disconnect"],
+  ["удаление ссылки для клиентов", say("Delete the link ", ["Заказ"], ["?"]), "Удалить ссылку Заказ?", "Confirm delete link"],
+  ["удаление бота из чата", say("Remove the Business bot from this chat?"), "Убрать бизнес-бота из этого чата?", "Confirm remove bot"],
+  ["удаление сообщества", say("Permanently delete ", ["Клуб"], ["?"]), "Удалить навсегда Клуб?", "Confirm delete community"],
+  ["отзыв ссылки", say("Revoke this invite?"), "Отозвать это приглашение?", "Confirm revoke"],
+  ["удаление отозванной ссылки", say("Permanently delete this revoked invitation from Telegram?"), "Навсегда удалить эту отозванную ссылку из Telegram?", "Confirm deletion"],
+  ["удаление приветствия", say("Delete this welcome message for the chat?"), "Удалить это приветствие чата?", "Keep welcome message"],
+  ["выход на этом устройстве", say("Sign this device out of Telegram?"), "Выйти из Telegram на этом устройстве?", "Confirm sign-out"],
+  ["выход из аккаунта", say("Signing out ends this Telegram session, clears its local cache and requires a new QR sign-in."), "Выход завершит этот сеанс Telegram и очистит его локальный кэш. Чтобы войти снова, понадобится новый QR-код.", "Confirm sign-out"],
+  ["открепление всего", say("Unpin all messages in this chat?"), "Открепить все сообщения в этом чате?", "Confirm unpin all"],
+  ["сброс статистики", say("Reset the sent and received data counters?"), "Обнулить счётчики отправленных и полученных данных?", "Confirm reset"],
+  ["удаление стикера", say("Remove sticker ", ["2 (🐱"], ") from ", ["Котики"], " for everyone?"), "Удалить стикер 2 (🐱) из Котики у всех?", "Confirm sticker removal"],
+  ["удаление звука", say("Remove ", ["Звон"], " from your Telegram account?"), "Удалить Звон из вашего аккаунта Telegram?", "Remove from Telegram"],
+  ["удаление истории", say("Permanently delete this Telegram story?"), "Навсегда удалить эту историю из Telegram?", "Confirm deletion"],
+  ["удаление альбома историй", say("Delete the album “", ["Лето"], "”? Its stories will stay in Telegram."), "Удалить альбом «Лето»? Его истории останутся в Telegram.", "Confirm album deletion"],
+  ["удаление папки", say("Delete this folder and keep its chats?"), "Удалить эту папку? Чаты из неё останутся.", "Confirm folder deletion"],
+  ["отмена отложенного", say("Confirm album cancellation"), "Отменить отправку альбома", "Keep message"],
+])("%s", (_name, shown, expected) => {
+  expect(shown).toBe(expected);
+});
+
+test.each([
+  ["Confirm removal", "Убрать"], ["Confirm lifting restrictions", "Снять ограничения"], ["Confirm member removal", "Удалить участника"],
+  ["Confirm ban", "Заблокировать"], ["Confirm community ban", "Заблокировать в сообществе"], ["Confirm community unban", "Разблокировать в сообществе"],
+  ["Confirm unban", "Разблокировать"], ["Confirm unlink", "Отвязать"], ["Confirm link", "Привязать"], ["Confirm disconnect", "Отключить"], ["Confirm delete link", "Удалить"],
+  ["Confirm remove bot", "Убрать бота"], ["Confirm delete community", "Удалить сообщество"], ["Confirm revoke", "Отозвать"], ["Keep welcome message", "Оставить приветствие"],
+  ["Confirm sign-out", "Выйти"], ["Confirm unpin all", "Открепить все"], ["Confirm reset", "Обнулить"], ["Confirm sticker removal", "Удалить стикер"],
+  ["Confirm deletion", "Подтвердить удаление"], ["Confirm album deletion", "Удалить альбом"], ["Confirm folder deletion", "Удалить папку"], ["Keep message", "Оставить"],
+])("button %s", (key, expected) => {
+  expect(ru(key)).toBe(expected);
+});
