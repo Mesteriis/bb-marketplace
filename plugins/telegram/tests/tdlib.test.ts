@@ -23231,6 +23231,7 @@ test("starts a linked bot only if the resolved username still belongs to the rev
       case "getAuthorizationState": return { "@type": "authorizationStateReady" };
       case "searchPublicChat": return { "@type": "chat", id: userId, title: "Fixture Bot",
         type: { "@type": "chatTypePrivate", user_id: userId } };
+      case "getChat": return { "@type": "chat", id: query.chat_id, type: { "@type": "chatTypePrivate", user_id: query.chat_id } };
       case "getUser": return { "@type": "user", id: query.user_id, type: { "@type": bot ? "userTypeBot" : "userTypeRegular" },
         usernames: { "@type": "usernames", active_usernames: ["FixtureBot"] } };
       case "sendBotStartMessage": return { "@type": "message", chat_id: userId, id: 9 };

@@ -16825,6 +16825,7 @@ export function createTelegram(
       try {
         const target = await resolveBotStart(url);
         if (!target || target.chat.id !== id || target.chat.name !== name || state.state !== "ready") return "changed";
+        if (!await canPost(target.botId, ["inputMessageText"]) || state.state !== "ready") return "failed";
         dispatched = true;
         const result = await request({ "@type": "sendBotStartMessage", bot_user_id: target.botId,
           chat_id: target.botId, parameter: target.parameter });

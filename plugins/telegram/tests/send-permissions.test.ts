@@ -179,3 +179,34 @@ test("forwarding asks the shared rule", async () => {
     expect(sent("forwardMessages")).toHaveLength(0);
   } finally { await session.close(); }
 });
+
+const bot = 42;
+const botLink = "tg://resolve?domain=FixtureBot&start=Fixture_42";
+
+function linkedBot() {
+  const chat = { "@type": "chat", id: bot, title: "Fixture Bot", type: { "@type": "chatTypePrivate", user_id: bot } };
+  return world((query) => {
+    switch (query["@type"]) {
+      case "searchPublicChat": return chat;
+      case "getChat": return chat;
+      case "getUser": return { "@type": "user", id: bot, type: { "@type": "userTypeBot" },
+        usernames: { "@type": "usernames", active_usernames: ["FixtureBot"] } };
+      case "sendBotStartMessage": return { "@type": "message", chat_id: bot, id: 9 };
+      default: return undefined;
+    }
+  });
+}
+
+// Боту всегда пишут в личный чат, где текст разрешён: отказ здесь достижим только поломкой общего правила.
+test("starting a linked bot is refused by the shared rule without a start request", async () => {
+  const { session, sent, ready } = linkedBot();
+  try {
+    await ready();
+    rule.broken = true;
+    await expect(session.startLinkedBot(botLink, String(bot), "Fixture Bot")).resolves.toBe("failed");
+    expect(sent("sendBotStartMessage")).toHaveLength(0);
+    rule.broken = false;
+    await expect(session.startLinkedBot(botLink, String(bot), "Fixture Bot")).resolves.toBe("sent");
+    expect(sent("sendBotStartMessage")).toHaveLength(1);
+  } finally { await session.close(); }
+});
