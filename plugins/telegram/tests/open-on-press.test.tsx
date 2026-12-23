@@ -482,3 +482,16 @@ test("anything else typed into the conversation keeps its chat until a click", a
   await release("Second");
   expect(current()).toBe("Second");
 });
+
+// Уход из чата обрывает то, что в нём слушают; беззвучное автопроигрывание не в счёт.
+test.each([
+  ["a voice note being listened to", { paused: false, muted: false }, "First"],
+  ["a muted autoplay", { paused: false, muted: true }, "Second"],
+  ["a paused player", { paused: true, muted: false }, "Second"],
+])("%s: a press leaves %s", async (_name, player, open) => {
+  const { view, press, current } = await firstOpen();
+  const media = view.container.querySelector(".mtg-conversation")!.appendChild(document.createElement("audio"));
+  Object.defineProperties(media, { paused: { value: player.paused }, muted: { value: player.muted } });
+  await press("Second");
+  expect(current()).toBe(open);
+});

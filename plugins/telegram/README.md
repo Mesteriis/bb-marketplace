@@ -1550,7 +1550,7 @@ releasing confirms it. Until the release nothing is marked as read. Moving the
 pointer off the row or starting to drag it returns the chat that was open
 before. While the open chat holds work that leaving it would lose (an open
 composer panel or recording, a poll draft, a message selection, anything typed
-besides the message draft), a press changes nothing and the click opens the
+besides the message draft, a voice or video being played with sound), a press changes nothing and the click opens the
 chat. Turn this off in **Chat gestures** to open chats on click. Touch, pen,
 keyboard and narrow layouts, where the conversation replaces the list, always
 open on click.

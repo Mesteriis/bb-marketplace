@@ -2494,8 +2494,13 @@ export function TelegramPage({ live, boundChat, draftStorage, navigation, connec
       const pane = conversationPane.current;
       return !!pane && getComputedStyle(pane).display !== "none";
     }
+    // Leaving the chat stops a player that is being heard; muted autoplay loses nothing.
+    function listening() {
+      return Array.from(conversationPane.current?.querySelectorAll<HTMLMediaElement>("audio, video") ?? [])
+        .some((media) => !media.paused && !media.muted);
+    }
     /** Panels report what they hold; anything else typed is taken for unsaved. */
-    const somethingToLose = () => hasUnsavedWork() || typedIn.current === activeId;
+    const somethingToLose = () => hasUnsavedWork() || typedIn.current === activeId || listening();
     function show(chat: Chat) {
       setDetailsRequest(undefined);
       if (chat.id !== activeId) {
