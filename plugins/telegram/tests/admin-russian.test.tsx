@@ -3,7 +3,7 @@
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import type { ReactElement } from "react";
 import { afterEach, expect, test } from "vitest";
-import { TelegramLocaleProvider } from "../src/ui/i18n/index.tsx";
+import { makeTelegramPlural, makeTelegramTranslator, TelegramLocaleProvider } from "../src/ui/i18n/index.tsx";
 import { GroupModerationSetting } from "../src/ui/group-moderation-setting.tsx";
 
 afterEach(cleanup);
@@ -39,4 +39,14 @@ test.each([
   fireEvent(details, new Event("toggle"));
   fireEvent.click(await screen.findByRole("button", { name: "Отключить темы" }));
   expect((await screen.findByRole("alert")).textContent).toBe(expected);
+});
+
+// Кнопка и подпись называют действие; ссылка-приглашение — не «приглашаем обновленных».
+test("names administration actions by what they do", () => {
+  const ru = makeTelegramTranslator("ru");
+  expect([ru("Unban"), ru("Make administrator"), ru("Lift restrictions"), ru("Invite created."), ru("Revoke link"), ru("Expires"), ru("Join requests"), ru("Sign posts"), ru("Clear channel conversation"), ru("Discard")])
+    .toEqual(["Разблокировать", "Назначить администратором", "Снять ограничения", "Ссылка создана.", "Отозвать ссылку", "Действует до", "Заявки на вступление", "Подписывать посты", "Очистить переписку канала", "Не сохранять"]);
+  const plural = makeTelegramPlural("ru");
+  expect([1, 2, 5].map((count) => plural(count, "{0} Stars every {1}", "{0} Stars every {1}", [count, "30 дней"])))
+    .toEqual(["1 звезда каждые 30 дней", "2 звезды каждые 30 дней", "5 звёзд каждые 30 дней"]);
 });

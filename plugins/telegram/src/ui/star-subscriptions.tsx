@@ -203,7 +203,7 @@ export function StarSubscriptions({ load, edit, loadTransactions, openSource }: 
     {page && !page.subscriptions.length && <p>{tr("No subscriptions on this page.")}</p>}
     {page && !!page.subscriptions.length && <ul aria-label={tr("Stars subscriptions")}>
       {page.subscriptions.map((row) => <li key={row.id}>
-        <bdi>{row.title}</bdi> · {row.stars.toLocaleString(uiLocale)}{tr(" Stars every ")}{formatStarBillingPeriod(row.period, uiLocale)}
+        <bdi>{row.title}</bdi> · {plural(row.stars, "{0} Stars every {1}", "{0} Stars every {1}", [row.stars.toLocaleString(uiLocale), formatStarBillingPeriod(row.period, uiLocale)])}
         {row.expires > 0 && <p>{tr("Paid through ")}{new Date(row.expires * 1000).toLocaleDateString(uiLocale)}</p>}
         <p>{row.canceledByBot ? tr("Canceled by bot") : row.canceled ? tr("Renewal canceled") : row.expiring ? tr("Expiring") : tr("Renewal enabled")}</p>
         {loadTransactions && <>
