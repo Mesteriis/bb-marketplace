@@ -353,6 +353,7 @@
 .mtg-conversation-header .mtg-avatar { width: 34px; height: 34px; font-size: 11px; }
 .mtg .mtg-back { display: none; flex: none; }
 .mtg-pinned { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 7px 14px 0; padding: 4px 10px; border-left: 2px solid var(--mtg-primary); background: var(--mtg-popover); border-radius: 3px 8px 8px 3px; font-size: 12px; }
+.mtg-pinned-room { flex: none; margin: 7px 14px 0; }
 .mtg-pinned strong { color: var(--mtg-link); }
 .mtg-pinned-open { display: block; flex: 1; min-width: 0; text-align: start; color: inherit; cursor: pointer; }
 .mtg-pinned p, .mtg-pinned span { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; }

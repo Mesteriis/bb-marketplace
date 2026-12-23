@@ -58,6 +58,7 @@ import { photoTimeline, type DrawPhotoReplyFromMessage } from "./photo-preview.t
 import { SharedFolderInvite, type ImportFolderInvite } from "./shared-folder-invite.tsx";
 import { createLatestHistory, isTextPreview } from "./latest-history.ts";
 import { PinnedBanner } from "./pinned-banner.tsx";
+import { createPinnedMemory } from "./pinned-memory.ts";
 import { ChatListRow, type ChatRowActions } from "./chat-list-row.tsx";
 import { LinkPreviewControls, linkPreviewDelivery, restoreDraftPreview, savedDraftPreview } from "./link-preview-controls.tsx";
 import { ServiceMessageRow } from "./service-message.tsx";
@@ -858,6 +859,7 @@ export function TelegramPage({ live, boundChat, draftStorage, navigation, connec
   // While a group's current rights are on their way the composer keeps the look last seen, so that the
   // history above it does not move. Every send path reads `permissions` alone, which is still unknown.
   const postingMemory = useMemo(createPostingMemory, [connectionScope, checkPosting]);
+  const pinnedMemory = useMemo(createPinnedMemory, [connectionScope, live?.loadPinned]);
   const composerWaiting = !!restrictedChat && !migration && permissions === undefined;
   const remembered = composerWaiting ? postingMemory.recall(restrictedChat!) : undefined;
   const rememberedField = !!remembered && canWrite(remembered.permissions);
@@ -3566,7 +3568,7 @@ export function TelegramPage({ live, boundChat, draftStorage, navigation, connec
             </div>}
           </header>
           {!sharedLibraryOpen && joinStatus[activeId] && <p className="mtg-send-status" role="status">{joinMessages[joinStatus[activeId]!]}</p>}
-          {!sharedLibraryOpen && !topicsOpen && <PinnedBanner key={activeId} chatId={activeId}
+          {!sharedLibraryOpen && !topicsOpen && <PinnedBanner key={activeId} chatId={activeId} memory={pinnedMemory}
             load={showConversation ? live?.loadPinned : undefined} revision={liveRevision} deleted={deletedIds}
             fallback={!live ? active?.pinned : undefined}
             open={live?.loadMessageContext && (messageId => setSearchView({ chatId: activeId, messageId }))}
