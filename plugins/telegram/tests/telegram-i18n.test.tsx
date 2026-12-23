@@ -134,3 +134,17 @@ test("translates whole sentences and keeps two save buttons apart", () => {
     .toEqual(["Отправить альбом документов", "Отправить альбом документов позже", "Отправить аудиоальбом", "Отправить аудиоальбом позже"]);
   expect([tr("Save notification preview"), tr("Save notification sound")]).toEqual(["Сохранить показ текста", "Сохранить звук"]);
 });
+
+// Один термин — один перевод во всём словаре, как в официальном русском Telegram.
+test("uses the official Russian terms for stickers, drafts, media, votes and places", () => {
+  const banned = /буст|наклей|наклеек|СМИ|жив(ая|ой|ые|ых|ую) фот|местополож|месторасполож/i;
+  expect(Object.values(russian).filter((value) => banned.test(value))).toEqual([]);
+  // «проект» остаётся только за проектом BB.
+  expect(Object.entries(russian).filter(([, value]) => /проект/i.test(value)).map(([key]) => key))
+    .toEqual(["Project", "Select a project"]);
+  const tr = makeTelegramTranslator("ru");
+  expect([tr("Sticker pack"), tr("Telegram link draft"), tr("Paid media"), tr("Loading boosts…"), tr("Live photo"), tr("Add location"),
+    tr("Send when online"), tr("Pin and notify"), tr("End poll")])
+    .toEqual(["Набор стикеров", "Черновик из ссылки Telegram", "Платные медиа", "Загрузка голосов…", "Live-фотография",
+      "Добавить геопозицию", "Когда будет в сети", "Закрепить и уведомить", "Остановить опрос"]);
+});
