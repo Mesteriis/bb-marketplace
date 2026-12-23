@@ -3839,7 +3839,7 @@ export function TelegramPage({ live, boundChat, draftStorage, navigation, connec
                 if (byId.has(resumePlace.messageId)) focusHistoryMessage(history.current, resumePlace.messageId);
                 else setSearchView({ chatId: activeId, messageId: resumePlace.messageId });
               }}>{tr("Resume reading")}</button>}
-          {!overlayOpen && canJumpToUnread && <UnreadJumpFloat list={history} label={tr("Jump to unread")}
+          {!overlayOpen && canJumpToUnread && <UnreadJumpFloat chatId={activeId} list={history} divider={firstUnread} rows={messages.length} label={tr("Jump to unread")}
             loading={unreadJump?.id === activeId && unreadJump.state === "loading"}
             disabled={unreadJump?.id === activeId && unreadJump.state === "loading"}
             onClick={() => void jumpToUnread()} />}

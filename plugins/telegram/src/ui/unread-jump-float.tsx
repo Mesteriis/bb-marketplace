@@ -7,8 +7,12 @@ import { Button } from "../../components/ui/button.tsx";
  * comes and goes, and it stays clear of the last message, the composer and «Jump to latest». The unread
  * divider can scroll under it; the button then stands just below the divider.
  */
-export function UnreadJumpFloat({ list, label, loading, disabled, onClick }: {
+export function UnreadJumpFloat({ chatId, list, divider: dividerId, rows, label, loading, disabled, onClick }: {
+  /** The list, the unread divider and the number of rows: the place is looked for again only when they change. */
+  chatId: string;
   list: RefObject<HTMLOListElement | null>;
+  divider?: string;
+  rows: number;
   label: string;
   loading: boolean;
   disabled: boolean;
@@ -28,8 +32,14 @@ export function UnreadJumpFloat({ list, label, loading, disabled, onClick }: {
     };
     place();
     history.addEventListener("scroll", place, { passive: true });
-    return () => history.removeEventListener("scroll", place);
-  });
+    // A resized panel or a row that grows as its photo arrives moves the divider without a scroll.
+    const resized = typeof ResizeObserver === "function" ? new ResizeObserver(place) : undefined;
+    for (const element of [history, ...Array.from(history.children)]) resized?.observe(element);
+    return () => {
+      history.removeEventListener("scroll", place);
+      resized?.disconnect();
+    };
+  }, [chatId, dividerId, rows, list]);
   return <div ref={float} className="mtg-history-float mtg-history-float-top">
     <Button type="button" variant="secondary" size="icon" className="mtg-latest mtg-latest-icon"
       aria-label={label} disabled={disabled} onClick={onClick}>
