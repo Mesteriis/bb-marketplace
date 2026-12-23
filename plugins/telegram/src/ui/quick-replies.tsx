@@ -64,7 +64,7 @@ export function QuickReplyComposer({ chatId, load, send, edit, draft, disabled, 
   edit?: (shortcut: QuickReplyReference) => void;
   controls: Ref<QuickReplyComposerControls>; focusDraft: () => void; onSubmitted: (command?: string) => void;
 }) {
-  const { t: tr } = useTelegramLocale();
+  const { t: tr, plural } = useTelegramLocale();
   const panelId = useId();
   const list = useRef<HTMLUListElement>(null);
   const picker = useRef<HTMLDivElement>(null);
@@ -187,7 +187,7 @@ export function QuickReplyComposer({ chatId, load, send, edit, draft, disabled, 
       {matches?.length === 0 && (manual || !!replies?.length) && <p role="status">{prefix ? tr("No matching quick replies.") : tr("No quick replies available.")}</p>}
       {!!matches?.length && <ul ref={list} aria-label={tr("Quick replies to send")}>{matches.map((reply) =>
         <li key={reply.id}>
-          <button type="button" className="mtg-action" disabled={disabled || busy} onClick={() => void submit(reply)}>{tr("Send ")}<bdi>/{reply.name}</bdi> ({reply.messageCount} {reply.messageCount === 1 ? tr("message") : tr("messages")})
+          <button type="button" className="mtg-action" disabled={disabled || busy} onClick={() => void submit(reply)}>{tr("Send ")}<bdi>/{reply.name}</bdi> ({reply.messageCount} {plural(reply.messageCount, "message", "messages")})
           </button>
           {edit && <button type="button" className="mtg-action" disabled={disabled || busy} onClick={() => {
             close();
@@ -220,7 +220,7 @@ export function QuickReplySettings({ review, load, loadMessages, loadPhoto, load
   addLocation?: AddLocation;
   stickers?: { list: StickerPacks; load: StickerPage; add: AddSticker };
 }) {
-  const { t: tr } = useTelegramLocale();
+  const { t: tr, plural } = useTelegramLocale();
   const pollFileUpload = useContext(PollFileUpload);
   const panelId = useId();
   const reviewedHeading = useRef<HTMLElement>(null);
@@ -737,7 +737,7 @@ export function QuickReplySettings({ review, load, loadMessages, loadPhoto, load
     {!!replies?.length && <ol aria-label={tr("Quick reply shortcuts")}>{replies.map(({ id, name, messageCount, preview }, index) =>
       <li key={id}>
         <strong ref={review?.id === id && review.name === name ? reviewedHeading : undefined}
-          tabIndex={review?.id === id && review.name === name ? -1 : undefined}><bdi>/{name}</bdi></strong> · {messageCount} {messageCount === 1 ? tr("message") : tr("messages")}
+          tabIndex={review?.id === id && review.name === name ? -1 : undefined}><bdi>/{name}</bdi></strong> · {messageCount} {plural(messageCount, "message", "messages")}
         {preview && <div><bdi>{preview}</bdi></div>}
         {replies.length > 1 && <>
           <button type="button" className="mtg-action" aria-label={tr("Move /{0} up", [name])}
@@ -757,7 +757,7 @@ export function QuickReplySettings({ review, load, loadMessages, loadPhoto, load
         <button type="button" className="mtg-action" disabled={busy || !!adding} onClick={() => startAdd(name, id)}>{tr("Add message ")}<bdi>/{name}</bdi>
         </button>
         {deleting === id ? <div role="group" aria-label={tr("Delete /{0}", [name])}>
-          <p>{tr("Delete ")}<bdi>/{name}</bdi>{tr(" and its ")}{messageCount} {messageCount === 1 ? tr("message") : tr("messages")}{tr(" from quick replies?")}</p>
+          <p>{tr("Delete ")}<bdi>/{name}</bdi>{tr(" and its ")}{messageCount} {plural(messageCount, "message", "messages")}{tr(" from quick replies?")}</p>
           <button type="button" className="mtg-action" disabled={busy || !!deleteError}
             onClick={() => void deleteShortcut(id, name, messageCount)}>{tr("Delete shortcut")}</button>
           <button type="button" className="mtg-action" disabled={busy} onClick={() => setDeleting(undefined)}>{tr("Cancel")}</button>

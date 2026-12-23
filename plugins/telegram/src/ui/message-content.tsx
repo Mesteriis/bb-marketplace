@@ -760,7 +760,7 @@ function Poll({ poll, vote, stop, loadVoters, highlightedOption, copyLink, histo
   poll: PollInfo; vote?: (choices: PollChoice[]) => Promise<boolean>; stop?: () => Promise<boolean>;
   loadVoters?: (choice: PollChoice, offset: number) => Promise<PollVoterPage | null>;
 }) {
-  const { t: tr } = useTelegramLocale();
+  const { t: tr, plural } = useTelegramLocale();
   const { question, options, voters, multiple, quiz, canVote } = poll;
   const name = useId();
   const [explanationOpen, setExplanationOpen] = useState(false);
@@ -817,7 +817,7 @@ function Poll({ poll, vote, stop, loadVoters, highlightedOption, copyLink, histo
           onChange={() => setDraft(multiple ? checked ? selection.filter((choice) => choice.index !== index) : [...selection, option] : [option])} /> {label}</label> : <span>{label}</span>}
         {(percentage !== undefined || voterCount !== undefined) && <span className="mtg-poll-option-result">
           {percentage !== undefined && <span>{percentage}%</span>}
-          {voterCount !== undefined && <span>{pollVoteCountFormat.format(voterCount)} {voterCount === 1 ? tr("vote") : tr("votes")}</span>}
+          {voterCount !== undefined && <span>{pollVoteCountFormat.format(voterCount)} {plural(voterCount, "vote", "votes")}</span>}
         </span>}
         {percentage !== undefined && <div className="mtg-poll-result-track" aria-hidden="true">
           <span style={{ width: `${percentage}%` }} />
@@ -835,7 +835,7 @@ function Poll({ poll, vote, stop, loadVoters, highlightedOption, copyLink, histo
       {poll.explanation && <p>{poll.explanation}</p>}
       {explanationOpen && poll.explanationMedia && renderMedia(poll.explanationMedia, "explanation")}
     </details>}
-    {voters !== undefined && <small>{voters} {voters === 1 ? tr("voter") : tr("voters")}</small>}
+    {voters !== undefined && <small>{voters} {plural(voters, "voter", "voters")}</small>}
     {interactive && <p>
       <button type="button" disabled={!draft?.length} onClick={() => void submit(selection)}>{tr("Vote")}</button>
       {chosen.length > 0 && <button type="button" onClick={() => void submit([])}>{tr("Retract vote")}</button>}

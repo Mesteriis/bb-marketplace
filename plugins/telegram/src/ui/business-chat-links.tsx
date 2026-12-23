@@ -14,7 +14,7 @@ type Actions = {
 };
 
 export function BusinessChatLinksSettings({ read, change }: Actions) {
-  const { locale: uiLocale, t: tr } = useTelegramLocale();
+  const { locale: uiLocale, t: tr, plural } = useTelegramLocale();
   const pending = useRef(false);
   const [view, setView] = useState<View>();
   const [editor, setEditor] = useState<Link | "new">();
@@ -79,7 +79,7 @@ export function BusinessChatLinksSettings({ read, change }: Actions) {
         {view.links.map((link) => <li key={link.url}>
           <strong>{link.title || link.url}</strong>
           {link.title && <div>{link.url}</div>}
-          <p>{link.views.toLocaleString(uiLocale)} {link.views === 1 ? tr("view") : tr("views")}</p>
+          <p>{link.views.toLocaleString(uiLocale)} {plural(link.views, "view", "views")}</p>
           {link.message.text && <MessageText {...link.message} />}
           <button type="button" className="mtg-action" disabled={busy} onClick={() => {
             void run(async () => {

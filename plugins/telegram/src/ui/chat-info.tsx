@@ -66,7 +66,7 @@ function ChatBoostSummary({ boost, focus }: { boost: ChatBoostInfo; focus: boole
 function ChatBoostControls({ id, title, actions, reload }: {
   id: string; title: string; actions: ChatBoostActions; reload: () => Promise<void>;
 }) {
-  const { locale: uiLocale, t: tr } = useTelegramLocale();
+  const { locale: uiLocale, t: tr, plural } = useTelegramLocale();
   const [slots, setSlots] = useState<ChatBoostSlot[]>();
   const [selected, setSelected] = useState<number[]>([]);
   const [busy, setBusy] = useState(false);
@@ -131,7 +131,7 @@ function ChatBoostControls({ id, title, actions, reload }: {
         </label>
         {slot.source !== id && slot.cooldownUntil > now && <small>{tr(" · Available after ")}{formatDate(slot.cooldownUntil)}</small>}
       </div>)}
-      {!!selection.length && <p>{tr("Apply ")}{selection.length} {selection.length === 1 ? tr("boost") : tr("boosts")}{tr(" to ")}<bdi>{title}</bdi>?
+      {!!selection.length && <p>{plural(selection.length, "Apply {0} boost to", "Apply {0} boosts to", [selection.length])}{" "}<bdi>{title}</bdi>?
         {transfers > 0 && tr(" {0} will be removed from the chats they currently boost.", [transfers])}</p>}
       <button type="button" className="mtg-action" disabled={busy || !selection.length} onClick={() => void apply()}>{tr("Apply selected boosts")}</button>
     </fieldset>}

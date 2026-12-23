@@ -32,7 +32,7 @@ export type TelegramPrivacyActions = {
 const audienceLabels = { everyone: "Everybody", contacts: "My contacts", nobody: "Nobody" };
 
 export function TelegramPrivacy({ actions, openChat }: { actions: TelegramPrivacyActions; openChat?: (chat: Chat) => void }) {
-  const { t: tr } = useTelegramLocale();
+  const { t: tr, plural } = useTelegramLocale();
   const [open, setOpen] = useState(false);
   const [key, setKey] = useState<TelegramPrivacyKey>("phone");
   const [rule, setRule] = useState<TelegramPrivacyView>();
@@ -91,7 +91,7 @@ export function TelegramPrivacy({ actions, openChat }: { actions: TelegramPrivac
           setAudience(event.target.value as TelegramPrivacyAudience)}>
           {privacyAudiences(key).map((value) => <option key={value} value={value}>{tr(audienceLabels[value])}</option>)}
         </select></label>
-        {rule.exceptions > 0 && <p>{rule.exceptions}{tr(" existing exception ")}{rule.exceptions === 1 ? tr("rule") : tr("rules")}{tr(" will be kept.")}</p>}
+        {rule.exceptions > 0 && <p>{plural(rule.exceptions, "{0} existing exception rule will be kept.", "{0} existing exception rules will be kept.", [rule.exceptions])}</p>}
         <button type="submit" className="mtg-action" disabled={busy || rule.requiresPremium || !audience || rule.audience === audience}>{tr("Save privacy")}</button>
       </>}
       {error && <p role="alert">{tr(error)} <button type="button" className="mtg-action" disabled={busy}

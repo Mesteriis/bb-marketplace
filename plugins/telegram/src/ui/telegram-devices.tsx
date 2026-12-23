@@ -17,7 +17,7 @@ export function TelegramDevices({ load, terminate, approve, terminateOthers, ina
   inactivity?: SessionInactivityActions;
   initialOpen?: boolean;
 }) {
-  const { locale: uiLocale, t: tr } = useTelegramLocale();
+  const { locale: uiLocale, t: tr, plural } = useTelegramLocale();
   const [open, setOpen] = useState(initialOpen);
   const summary = useRef<HTMLElement>(null);
   const [devices, setDevices] = useState<TelegramDevice[]>();
@@ -137,7 +137,7 @@ export function TelegramDevices({ load, terminate, approve, terminateOthers, ina
         })}
       </ul>}
       {canTerminateOthers && (review?.kind === "signOutOthers" ? <div role="group" aria-label={tr("Confirm other session sign-out")}>
-        <p>{tr("Sign out ")}{others.length}{tr(" other ")}{others.length === 1 ? tr("session") : tr("sessions")}?</p>
+        <p>{plural(others.length, "Sign out {0} other session?", "Sign out {0} other sessions?", [others.length])}</p>
         <button type="button" className="mtg-action" disabled={busy} onClick={() => void removeOthers()}>{tr("Confirm sign-out of other devices")}</button>
         <button type="button" className="mtg-action" disabled={busy} onClick={() => setReview(undefined)}>{tr("Keep other sessions")}</button>
       </div> : <button type="button" className="mtg-action" disabled={busy || !!review}

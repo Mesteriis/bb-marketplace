@@ -31,7 +31,7 @@ export function isSaveableAttachment(row: Message) {
 export function useMessageSelection(chatId: string, byId: ReadonlyMap<string, Message>,
   actions: MessageSelectionActions | undefined, forwardActions: ForwardActions | undefined, shown: boolean,
   deletedIds?: ReadonlySet<string>, scope?: string, chatName?: string) {
-  const { t: tr } = useTelegramLocale();
+  const { t: tr, plural } = useTelegramLocale();
   const report = chatName && actions?.chatReportActions;
   const deletion = actions?.batchDeletion;
   const forward = actions?.batchForward;
@@ -192,7 +192,7 @@ export function useMessageSelection(chatId: string, byId: ReadonlyMap<string, Me
               {copyText && <CopySelectedText key={`${chatId}:${selectedIds.join(",")}`} load={(format) => format ? copyText(chatId, selectedIds, format) : copyText(chatId, selectedIds)}
                 allowHtml={selectedIds.some((id) => !!byId.get(id)?.richMessage)} />}
               {saveAttachments && attachmentIds.length > 0 && <button type="button" className="mtg-action"
-                disabled={busy} onClick={() => void download()}>{tr("Save ")}{attachmentIds.length} {attachmentIds.length === 1 ? tr("attachment") : tr("attachments")}
+                disabled={busy} onClick={() => void download()}>{tr("Save ")}{attachmentIds.length} {plural(attachmentIds.length, "attachment", "attachments")}
               </button>}
               {formattedArchive && <button type="button" className="mtg-action"
                 disabled={busy} onClick={() => void download("html")}>{tr("Save HTML and attachments")}</button>}

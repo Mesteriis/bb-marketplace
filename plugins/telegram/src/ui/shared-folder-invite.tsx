@@ -10,7 +10,7 @@ export function SharedFolderInvite({ url, folder, importFolder, openChannel }: {
   importFolder?: ImportFolderInvite;
   openChannel?: (id: string, username: string, signal: AbortSignal) => Promise<boolean>;
 }) {
-  const { t: tr } = useTelegramLocale();
+  const { t: tr, plural } = useTelegramLocale();
   const [selected, setSelected] = useState<string[]>([]);
   const allSelected = selected.length === folder.chats.length;
   const [state, setState] = useState<"busy" | "added" | "changed" | "failed">();
@@ -43,7 +43,7 @@ export function SharedFolderInvite({ url, folder, importFolder, openChannel }: {
 
   return <li className="mtg-empty">
     <h3>{folder.title}</h3>
-    {folder.alreadyAdded > 0 && <p>{folder.alreadyAdded} {folder.alreadyAdded === 1 ? tr("chat already in this folder") : tr("chats already in this folder")}.</p>}
+    {folder.alreadyAdded > 0 && <p>{folder.alreadyAdded} {plural(folder.alreadyAdded, "chat already in this folder", "chats already in this folder")}.</p>}
     {folder.chats.length === 0 ? <p>{tr("No chats available to add.")}</p> : <fieldset>
       <legend>{tr("Chats to add")}</legend>
       <p>{tr("Telegram joins the selected chats if you haven’t joined them yet.")}</p>

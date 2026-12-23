@@ -98,7 +98,7 @@ export function ArchiveAttachment({ controller, attach, preparing, setPreparing 
   preparing: boolean;
   setPreparing: (preparing: boolean) => void;
 }) {
-  const { t: tr } = useTelegramLocale();
+  const { t: tr, plural } = useTelegramLocale();
   const [open, setOpen] = useState(false);
   const [source, setSource] = useState<Source>([]);
   const [error, setError] = useState("");
@@ -176,7 +176,7 @@ export function ArchiveAttachment({ controller, attach, preparing, setPreparing 
           choose(Array.from(event.currentTarget.files ?? []));
           event.currentTarget.value = "";
         }} /></label>
-      {!!source.length && <p>{source.length}{tr(" selected ")}{source.length === 1 ? tr("item") : tr("items")}</p>}
+      {!!source.length && <p>{plural(source.length, "{0} selected item", "{0} selected items", [source.length])}</p>}
       <button type="button" className="mtg-action" disabled={preparing || !source.length} onClick={() => void prepare()}>{tr("Prepare ZIP")}</button>
       {preparing && <p role="status">{tr("Preparing ZIP…")}</p>}
       {error && <p role="alert">{tr(error)}</p>}

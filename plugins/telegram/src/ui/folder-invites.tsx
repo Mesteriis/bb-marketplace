@@ -15,7 +15,7 @@ export type FolderInviteActions = {
 };
 
 export function FolderInvites({ id, actions, disabled }: { id: number; actions: FolderInviteActions; disabled: boolean }) {
-  const { t: tr } = useTelegramLocale();
+  const { t: tr, plural } = useTelegramLocale();
   const [rows, setRows] = useState<ManagedFolderInvite[] | null>();
   const [editing, setEditing] = useState<{ url: string; name: string }>();
   const [confirm, setConfirm] = useState<string>();
@@ -67,7 +67,7 @@ export function FolderInvites({ id, actions, disabled }: { id: number; actions: 
     {rows === null && <p>{tr("Folder invite links are unavailable for this connection.")}</p>}
     {rows?.length === 0 && <p>{tr("No invite links for this folder.")}</p>}
     {!!rows?.length && <ul>{rows.map((row) => <li key={row.url}>
-      <strong>{row.name || tr("Folder invitation")}</strong> · {row.chatCount} {row.chatCount === 1 ? tr("chat") : tr("chats")}
+      <strong>{row.name || tr("Folder invitation")}</strong> · {row.chatCount} {plural(row.chatCount, "chat", "chats")}
       {editing?.url === row.url ? <form onSubmit={(event) => { event.preventDefault(); void rename(row); }}>
         <label>{tr("Link name ")}<input maxLength={32} disabled={disabled || busy} value={editing.name}
           onChange={(event) => setEditing({ url: row.url, name: event.currentTarget.value })} /></label>

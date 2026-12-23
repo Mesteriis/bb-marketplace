@@ -251,7 +251,7 @@ export function LinkedStoryPreview({ target, actions }: { target: LinkedStory; a
 }
 
 function StoryListView({ list, actions }: { list: StoryList; actions: StoryActions }) {
-  const { t: tr } = useTelegramLocale();
+  const { t: tr, plural } = useTelegramLocale();
   const [feed, setFeed] = useState<StoryFeed>();
   const loadMore = useRef<() => void>(undefined);
   const [selected, setSelected] = useState<StoryReference>();
@@ -424,7 +424,7 @@ function StoryListView({ list, actions }: { list: StoryList; actions: StoryActio
           if (element) authorButtons.current.set(group.id, element);
           else authorButtons.current.delete(group.id);
         }} disabled={!story} onClick={() => { if (story) navigate(group.id, story.id); }}>
-          <bdi>{group.title}</bdi> · {group.stories.length} {group.stories.length === 1 ? tr("story") : tr("stories")}{story?.unread && tr(" · Unread")}
+          <bdi>{group.title}</bdi> · {group.stories.length} {plural(group.stories.length, "story", "stories")}{story?.unread && tr(" · Unread")}
         </button>
         {actions.move && (list === "archive" || group.canArchive) && <button type="button" className="mtg-action"
           disabled={busy || moving} aria-label={list === "main" ? tr("Archive stories from {0}", [group.title]) : tr("Restore stories from {0}", [group.title])}

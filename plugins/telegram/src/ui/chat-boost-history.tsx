@@ -13,7 +13,7 @@ function BoostDate({ seconds }: { seconds: number }) {
 }
 
 export function ChatBoostHistory({ id, load }: { id: string; load: LoadChatBoostHistory }) {
-  const { locale: uiLocale, t: tr } = useTelegramLocale();
+  const { locale: uiLocale, t: tr, plural } = useTelegramLocale();
   const [open, setOpen] = useState(false);
   const [onlyGiftCodes, setOnlyGiftCodes] = useState(false);
   const [page, setPage] = useState<ChatBoostPage>();
@@ -63,7 +63,7 @@ export function ChatBoostHistory({ id, load }: { id: string; load: LoadChatBoost
       {!!page?.boosts.length && <ul aria-label={tr("Boosts applied to this chat")}>
         {page.boosts.map((boost) => <li key={boost.id}>
           {boost.name && <><bdi>{boost.name}</bdi> · </>}
-          {boostSources[boost.source]} · {boost.count} {boost.count === 1 ? tr("boost") : tr("boosts")}
+          {boostSources[boost.source]} · {boost.count} {plural(boost.count, "boost", "boosts")}
           {boost.stars && <> · {boost.stars.toLocaleString(uiLocale)}{tr(" Stars")}</>}
           {boost.unclaimed && tr(" · Unclaimed")}
           {boost.startedAt > 0 && <>{tr(" · Applied ")}<BoostDate seconds={boost.startedAt} /></>}

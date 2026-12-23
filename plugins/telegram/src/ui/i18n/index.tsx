@@ -1,5 +1,6 @@
 import { createContext, useContext, useMemo, useSyncExternalStore, type ReactNode } from "react";
 import russian from "./ru.json";
+import russianForms from "./ru-plural.json";
 
 export type TelegramLanguage = "en" | "ru";
 type Translated<T> = T extends string ? string : T;
@@ -29,8 +30,26 @@ export function makeTelegramTranslator(language: TelegramLanguage): Translate {
   };
 }
 
-const english = { locale: "en" as const, t: makeTelegramTranslator("en") };
-const Locale = createContext<{ locale: TelegramLanguage; t: Translate }>(english);
+/** A label that follows a number. The keys are the English singular and plural; forms may hold the number as {0}. */
+export type Plural = (count: number, one: string, other: string, values?: readonly unknown[]) => string;
+
+export function makeTelegramPlural(language: TelegramLanguage): Plural {
+  const tr = makeTelegramTranslator(language);
+  const rules = new Intl.PluralRules(language);
+  return (count, one, other, values) => {
+    const forms = language === "ru" ? (russianForms as Record<string, string[]>)[other] : undefined;
+    // Fractions fall under "other" and read like the numbers 2 to 4.
+    const category = rules.select(count);
+    const form = forms?.[category === "one" ? 0 : category === "many" ? 2 : 1];
+    if (!form) return tr(count === 1 ? one : other, values);
+    return values ? form.replace(/\{(\d+)\}/g, (placeholder, index: string) =>
+      Number(index) < values.length ? String(values[Number(index)]) : placeholder) : form;
+  };
+}
+
+type LocaleValue = { locale: TelegramLanguage; t: Translate; plural: Plural };
+const english: LocaleValue = { locale: "en", t: makeTelegramTranslator("en"), plural: makeTelegramPlural("en") };
+const Locale = createContext<LocaleValue>(english);
 export function useTelegramLocale() { return useContext(Locale); }
 
 function subscribe(listener: () => void) {
@@ -50,6 +69,6 @@ function systemLanguage() {
 export function TelegramLocaleProvider({ preference, children }: { preference?: unknown; children: ReactNode }) {
   const system = useSyncExternalStore(subscribe, systemLanguage, () => "en" as const);
   const locale = preference === "ru" || preference === "en" ? preference : system;
-  const value = useMemo(() => ({ locale, t: makeTelegramTranslator(locale) }), [locale]);
+  const value = useMemo(() => ({ locale, t: makeTelegramTranslator(locale), plural: makeTelegramPlural(locale) }), [locale]);
   return <Locale.Provider value={value}>{children}</Locale.Provider>;
 }
