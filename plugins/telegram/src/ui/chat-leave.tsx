@@ -62,8 +62,8 @@ export function ChatLeave({ id, name, kind, actions, onLeft }: {
   }
 
   return <>
-    {options && (prompt === "leave" ? <div role="group" aria-label={tr("Confirm leaving the {0}", [kind])}>
-      <p>{tr("Leave ")}<bdi>{name}</bdi>?</p>
+    {options && (prompt === "leave" ? <div role="group" aria-label={tr("Confirm leaving the {0}", [tr(kind)])}>
+      <p>{tr(kind === "group" ? "Leave the group " : "Leave the channel ")}<bdi>{name}</bdi>?</p>
       {options.owner && <p>{options.basic
         ? tr("Telegram may transfer ownership to another member immediately.")
         : tr("If you do not return within seven days, Telegram may transfer ownership to another member.")}</p>}
@@ -71,7 +71,7 @@ export function ChatLeave({ id, name, kind, actions, onLeft }: {
         {busy ? tr("Leaving…") : tr("Confirm leave")}
       </button>
       <button type="button" className="mtg-action" disabled={busy} onClick={() => setPrompt(undefined)}>{tr("Cancel")}</button>
-    </div> : prompt === "delete" ? <div role="group" aria-label={tr("Confirm deleting the {0}", [kind])}>
+    </div> : prompt === "delete" ? <div role="group" aria-label={tr("Confirm deleting the {0}", [tr(kind)])}>
       <p>{tr("Delete ")}<bdi>{name}</bdi>{tr(" and its messages for all members?")}</p>
       <label>{tr("Type the chat name ")}<input value={confirmation} disabled={busy}
         onChange={(event) => setConfirmation(event.target.value)} /></label>
@@ -80,11 +80,11 @@ export function ChatLeave({ id, name, kind, actions, onLeft }: {
       </button>
       <button type="button" className="mtg-action" disabled={busy} onClick={() => setPrompt(undefined)}>{tr("Cancel")}</button>
     </div> : <>
-      <button type="button" className="mtg-action" onClick={() => setPrompt("leave")}>{tr("Leave ")}{kind}</button>
+      <button type="button" className="mtg-action" onClick={() => setPrompt("leave")}>{tr(kind === "group" ? "Leave group" : "Leave channel")}</button>
       {options.canDelete && actions.deleteOwned && <button type="button" className="mtg-action" onClick={() => {
         setConfirmation("");
         setPrompt("delete");
-      }}>{tr("Delete ")}{kind}</button>}
+      }}>{tr(kind === "group" ? "Delete group" : "Delete channel")}</button>}
     </>)}
     {error && <p role="alert">{tr(error)}</p>}
   </>;

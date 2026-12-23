@@ -100,8 +100,8 @@ export function ContactProfile({ id, name, load, startExpanded, launchMainApp, r
           onClick={() => void revoke("location")}>{tr("Revoke location access")}</button>}
       </>}
     </section>}
-    {revokeStatus?.saved && <p role="status">{revokeStatus.label}{tr(" revoked.")}</p>}
-    {revokeStatus && !revokeStatus.saved && <p role="alert">{tr("Could not revoke ")}{revokeStatus.label.toLowerCase()}.</p>}
+    {revokeStatus?.saved && <p role="status">{tr(revokeStatus.label)}{tr(" revoked.")}</p>}
+    {revokeStatus && !revokeStatus.saved && <p role="alert">{tr("Could not revoke ")}{tr(revokeStatus.label).toLowerCase()}.</p>}
     {hasApp && <button type="button" className="mtg-action" aria-haspopup="dialog"
       onClick={() => miniApp.open({ target: { label: profile?.usernames[0] ? `@${profile.usernames[0]}` : name || "Telegram bot" },
         entryPoint: ["bot-profile", id], launch: () => hasApp(id),
