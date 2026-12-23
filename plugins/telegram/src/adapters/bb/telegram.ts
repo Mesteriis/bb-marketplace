@@ -17,6 +17,7 @@ import { messageEffectId, type MessageEffectChoice, type MessageEffectView } fro
 import type { ForwardDelivery } from "../../core/contract.ts";
 import type { PublicDiscoveryPage } from "../../core/contract.ts";
 import { readPollVoteGraph } from "./poll-vote-graph.ts";
+import { allowsContent } from "./posting-rights.ts";
 import { pollOptionText, type ChannelPollLimits, type PollMediaAttachment, type PollOptionChangeResult, type PollAttachmentReference, type PollPlace, type PollUpload, type PollUploadFile, pollUpload, livePhotoUpload, type LivePhotoUpload } from "../../core/contract.ts";
 import { isMarkdownDocument, isPlainTextDocument, maxMarkdownDocumentBytes } from "../../core/markdown-document.ts";
 import { clearChatDateRange, type ClearChatDateRange, type ClearChatDateResult, type ClearChatDateScope } from "../../core/contract.ts";
@@ -3359,12 +3360,15 @@ export function createTelegram(
       && typeof status.was_online === "number" && status.was_online > 0;
   }
 
+  /** Свежие права чата назначения на каждый вид содержимого; неизвестный вид запрещён. */
+  async function canPost(chat_id: number, contentTypes: unknown[]) {
+    const permissions = await postingPermissions(String(chat_id));
+    return contentTypes.every((type) => allowsContent(permissions, type));
+  }
+
   async function sendContent(id: number, input_message_content: TdObject, reply?: TdObject, authorizeDispatch?: () => boolean, expectedSender?: SendIdentity, protectSharedReply = false, deliveryTimeoutMs = 6500, topic?: number | { thread: number }, deliveryOptions?: TextDelivery, onPendingUpload?: ObserveDocumentUpload, verifyReply?: () => Promise<boolean>): Promise<SendResult> {
-    const permissions = await postingPermissions(String(id));
     const type = input_message_content["@type"];
-    if (!permissions[type === "inputMessagePhoto" ? "photo" : type === "inputMessageDocument" ? "document" : type === "inputMessagePoll" ? "poll" : type === "inputMessageVoiceNote" ? "voice"
-      : type === "inputMessageAudio" ? "audio"
-      : type === "inputMessageVideoNote" ? "videoNote" : type === "inputMessageVideo" ? "video" : type === "inputMessageSticker" || type === "inputMessageAnimation" ? "otherMedia" : "text"]) return { state: "failed" };
+    if (!await canPost(id, [type])) return { state: "failed" };
     const namedPoll = type === "inputMessagePoll" && input_message_content.is_anonymous === false;
     if (expectedSender !== undefined || protectSharedReply || namedPoll) {
       const chat = await request({ "@type": "getChat", chat_id: id });
