@@ -440,3 +440,79 @@ test("pressing a warm chat uses the existing memory preview without starting a l
     expect(local).not.toHaveBeenCalled();
   } finally { page.unmount(); }
 });
+
+const lines = (count: number) => Array.from({ length: count }, (_, index) => history("Line " + (index + 1), String(index + 1)).messages[0]!);
+
+/** Чат «First» показан и отрисован, открыт «Second»; кадры дальше запускает только тест. */
+async function leftChat() {
+  const state = setup();
+  const frames: FrameRequestCallback[] = [];
+  const frame = vi.spyOn(window, "requestAnimationFrame").mockImplementation(callback => frames.push(callback));
+  vi.stubGlobal("innerHeight", 850);
+  // A frame, the task after it, and the two frames the preview waits before it expands.
+  const paint = async () => {
+    for (const time of [10, 30, 50]) {
+      await act(async () => { frames.splice(0).forEach(callback => callback(time)); await new Promise(resolve => setTimeout(resolve)); });
+    }
+  };
+  state.local.mockResolvedValue(null);
+  state.open("First");
+  await act(async () => state.request.resolve({ before: null, messages: lines(50) }));
+  await paint();
+  state.live.loadUnreadHistory.mockResolvedValueOnce(history("Second row", "99"));
+  state.open("Second");
+  await state.page.findByText("Second row");
+  await paint();
+  const fresh = delayed<HistoryPage>();
+  state.live.loadUnreadHistory.mockReturnValueOnce(fresh.promise);
+  const rows = () => Array.from(state.page.container.querySelectorAll<HTMLElement>(".mtg-history [data-message-id]"), row => row.dataset.messageId);
+  const done = () => { frame.mockRestore(); vi.unstubAllGlobals(); state.page.unmount(); };
+  return { ...state, fresh, paint, rows, done };
+}
+
+test("a fresh page that beats the first paint does not add rows to the first frame", async () => {
+  const { open, fresh, paint, rows, done } = await leftChat();
+  try {
+    open("First");
+    expect(rows()).toHaveLength(18);
+    await act(async () => fresh.resolve({ before: null, messages: lines(51) }));
+    expect(rows()).toHaveLength(18);
+    expect(rows().at(-1)).toBe("51");
+    await paint();
+    expect(rows()).toHaveLength(51);
+  } finally { done(); }
+});
+
+test("a fresh page that arrives after the first paint replaces the preview whole", async () => {
+  const { open, fresh, paint, rows, done } = await leftChat();
+  try {
+    open("First");
+    await act(async () => { await paint(); });
+    await act(async () => fresh.resolve({ before: null, messages: lines(51) }));
+    expect(rows()).toHaveLength(51);
+  } finally { done(); }
+});
+
+test("an unread position that beats the first paint keeps every row it needs", async () => {
+  const { open, fresh, rows, done } = await leftChat();
+  try {
+    open("First");
+    await act(async () => fresh.resolve({ before: null, messages: lines(51), unreadCount: 40, readInbox: 11, openAt: "12" }));
+    expect(rows()).toHaveLength(51);
+  } finally { done(); }
+});
+
+test("a fresh page that beats the paint of a disk page stays as short as the disk page", async () => {
+  const { page, open, local, request } = setup();
+  const frames: FrameRequestCallback[] = [];
+  const frame = vi.spyOn(window, "requestAnimationFrame").mockImplementation(callback => frames.push(callback));
+  vi.stubGlobal("innerHeight", 850);
+  try {
+    local.mockResolvedValueOnce({ before: null, messages: lines(50) });
+    open("First");
+    await page.findByText("Line 50");
+    await act(async () => request.resolve({ before: null, messages: lines(51) }));
+    expect(page.container.querySelectorAll(".mtg-history [data-message-id]")).toHaveLength(18);
+    expect(page.getByText("Line 51")).toBeTruthy();
+  } finally { frame.mockRestore(); vi.unstubAllGlobals(); page.unmount(); }
+});

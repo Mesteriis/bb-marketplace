@@ -57,6 +57,11 @@ export function createLatestHistory() {
     if (pressed) window.clearTimeout(pressed.timer);
     pressed = undefined;
   }
+  function tail(messages: HistoryPage["messages"], viewportHeight: number, sizes: RowSizes | undefined, width?: number, paneHeight?: number) {
+    const measured = sizes && sizes.width === width && sizes.windowWidth === window.innerWidth ? sizes : undefined;
+    return historyPreview(messages, viewportHeight, measured?.heights,
+      measured?.windowHeight === viewportHeight ? measured.paneHeight : paneHeight);
+  }
   return {
     cancelPress,
     press(id: string, read: LocalReader, revision?: number) {
@@ -73,10 +78,11 @@ export function createLatestHistory() {
       const entry = entries.get(id);
       if (!entry || now >= entry.expires) return;
       const { messages, sizes } = entry;
-      if (!viewportHeight) return messages;
-      const measured = sizes && sizes.width === width && sizes.windowWidth === window.innerWidth ? sizes : undefined;
-      return historyPreview(messages, viewportHeight, measured?.heights,
-        measured?.windowHeight === viewportHeight ? measured.paneHeight : undefined);
+      return viewportHeight ? tail(messages, viewportHeight, sizes, width) : messages;
+    },
+    /** The end of a newer page that fills the pane, sized by the rows measured when the chat was last shown. */
+    tail(id: string, messages: HistoryPage["messages"], viewportHeight: number, width?: number, paneHeight?: number) {
+      return tail(messages, viewportHeight, entries.get(id)?.sizes, width, paneHeight);
     },
     measure(id: string, list: HTMLElement, width: number, changes: ResizeObserverEntry[]) {
       const entry = entries.get(id);

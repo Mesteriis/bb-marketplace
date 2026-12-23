@@ -56,7 +56,7 @@ import { droppedAttachment } from "./attachment-drop.ts";
 import { ArchiveAttachment, droppedFolderArchive, type ArchiveAttachmentController } from "./archive-attachment.tsx";
 import { photoTimeline, type DrawPhotoReplyFromMessage } from "./photo-preview.tsx";
 import { SharedFolderInvite, type ImportFolderInvite } from "./shared-folder-invite.tsx";
-import { createLatestHistory, historyPreview, isTextPreview } from "./latest-history.ts";
+import { createLatestHistory, isTextPreview } from "./latest-history.ts";
 import { PinnedBanner } from "./pinned-banner.tsx";
 import { ChatListRow, type ChatRowActions } from "./chat-list-row.tsx";
 import { LinkPreviewControls, linkPreviewDelivery, restoreDraftPreview, savedDraftPreview } from "./link-preview-controls.tsx";
@@ -520,6 +520,7 @@ export function TelegramPage({ live, boundChat, draftStorage, navigation, connec
     id: string; page?: HistoryPage; local?: boolean; preview?: Message[]; expandedPreview?: boolean; error?: string;
   }>();
   const renderedHistory = useRef<typeof remote>(undefined);
+  const paintedHistory = useRef<string | undefined>(undefined);
   const [olderError, setOlderError] = useState(false);
   const [olderLoading, setOlderLoading] = useState(false);
   const newerPending = useRef(false);
@@ -913,6 +914,17 @@ export function TelegramPage({ live, boundChat, draftStorage, navigation, connec
   const messages = [...byId.values()].filter(({ id }) => !deletedIds?.has(id));
   const rendered = messages.length > 0;
   useLayoutEffect(() => { if (activeId && rendered) switchTimer?.committed(activeId); }, [activeId, rendered, switchTimer]);
+  // A frame callback runs before the paint and a task queued from it after.
+  useLayoutEffect(() => {
+    paintedHistory.current = undefined;
+    if (!activeId || !rendered) return;
+    let task: ReturnType<typeof setTimeout> | undefined;
+    const frame = requestAnimationFrame(() => { task = setTimeout(() => { paintedHistory.current = activeId; }); });
+    return () => {
+      cancelAnimationFrame(frame);
+      clearTimeout(task);
+    };
+  }, [activeId, rendered]);
   useEffect(() => () => switchTimer?.flush(), [switchTimer]);
   const textPreview = !!(selectedHistory?.preview || previewRows && !selectedHistory?.expandedPreview)
     && messages.length === loadedMessages.length && isTextPreview(messages);
@@ -1439,7 +1451,7 @@ export function TelegramPage({ live, boundChat, draftStorage, navigation, connec
     let fresh = false;
     const openingPreview = (page: HistoryPage, pane?: HTMLElement | null) => {
       if (!loadLocalHistory || active?.unread || active?.markedUnread || page.openAt || page.after || page.unreadCount || page.migration) return;
-      const tail = historyPreview(page.messages, window.innerHeight, undefined, pane?.clientHeight);
+      const tail = latestHistory.tail(activeId, page.messages, window.innerHeight, lastHistoryWidth.current, pane?.clientHeight);
       return tail.length < page.messages.length ? tail : undefined;
     };
     const showLocal = (page: HistoryPage | null) => {
@@ -1465,11 +1477,15 @@ export function TelegramPage({ live, boundChat, draftStorage, navigation, connec
           seenRevision.current = requestedRevision;
           // Until this chat has rows, followLatest can still describe the previous chat.
           const shown = renderedHistory.current;
-          const preview = previewRows || (shown?.id === activeId && shown.page) ? undefined : openingPreview(page, list);
+          // Whatever this page replaces, rows on screen are what the reader has seen: until then the first
+          // frame still belongs to the screenful alone.
+          const painted = paintedHistory.current === activeId;
+          const preview = painted && (previewRows || (shown?.id === activeId && shown.page)) ? undefined : openingPreview(page, list);
           setRemote(previous => {
             if (previous?.id !== activeId || !previous.page) return { id: activeId, page, preview };
             if (!previous.local) return previous;
-            return { id: activeId, page: followLatest.current ? page : refreshLocalHistory(previous.page, page) };
+            return followLatest.current ? { id: activeId, page, preview: painted ? undefined : preview }
+              : { id: activeId, page: refreshLocalHistory(previous.page, page) };
           });
         }
       },
