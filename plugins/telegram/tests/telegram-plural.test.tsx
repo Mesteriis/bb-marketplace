@@ -6,6 +6,8 @@ import { expect, test } from "vitest";
 import forms from "../src/ui/i18n/ru-plural.json";
 import { makeTelegramPlural, makeTelegramTranslator } from "../src/ui/i18n/index.tsx";
 import { displayMessageText } from "../src/ui/i18n/message-labels.ts";
+import { formatStarBillingPeriod } from "../src/ui/star-subscriptions.tsx";
+import { storyStealthPeriod } from "../src/ui/stories.tsx";
 
 const counts = [0, 1, 2, 5, 11, 21, 22, 25, 101, 111];
 
@@ -127,4 +129,12 @@ test("translates the words a paid send button is built from and drops the Englis
   expect([ru("Could not find {0}s.", [ru("sticker pack")]), ru("Could not load {0}s.", [ru("emoji pack")])])
     .toEqual(["Не удалось найти: набор стикеров.", "Не удалось загрузить: набор эмодзи."]);
   expect(ru("{0} unfinished, {1} paused, {2} completed", [1, 2, 5])).toBe("Незавершено: 1, на паузе: 2, завершено: 5");
+});
+
+// Срок подписки и режима невидимки пишется на языке интерфейса; английский прежний.
+test("writes billing and stealth periods in the interface language", () => {
+  expect([2592000, 86400, 7200, 300].map((seconds) => formatStarBillingPeriod(seconds, "ru"))).toEqual(["30 дней", "1 день", "2 часа", "5 минут"]);
+  expect([2592000, 86400].map((seconds) => formatStarBillingPeriod(seconds, "en"))).toEqual(["30 days", "1 day"]);
+  expect([storyStealthPeriod(300, "ru"), storyStealthPeriod(1500, "ru"), storyStealthPeriod(45, "ru")]).toEqual(["5 минут", "25 минут", "45 секунд"]);
+  expect(makeTelegramTranslator("ru")("Could not load more archived {0}s.", ["набор стикеров"])).toBe("Не удалось загрузить остальное из архива: набор стикеров.");
 });

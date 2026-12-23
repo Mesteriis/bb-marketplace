@@ -74,9 +74,9 @@ function storyStealthCountdown(seconds: number) {
   return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
 }
 
-function storyStealthPeriod(seconds: number) {
+export function storyStealthPeriod(seconds: number, locale: string) {
   const minutes = seconds % 60 === 0;
-  return new Intl.NumberFormat(undefined, { style: "unit", unit: minutes ? "minute" : "second", unitDisplay: "long" })
+  return new Intl.NumberFormat(locale, { style: "unit", unit: minutes ? "minute" : "second", unitDisplay: "long" })
     .format(minutes ? seconds / 60 : seconds);
 }
 
@@ -85,7 +85,7 @@ function StoryStealthPanel({ status, enable, subscribe }: {
   enable: NonNullable<StoryActions["activateStealth"]>;
   subscribe: StoryActions["subscribeToStealthChanges"];
 }) {
-  const { t: tr } = useTelegramLocale();
+  const { locale: uiLocale, t: tr } = useTelegramLocale();
   const [info, setInfo] = useState<StoryStealthStatus>();
   const [now, setNow] = useState(() => Math.floor(Date.now() / 1000));
   const [attempt, setAttempt] = useState(0);
@@ -167,7 +167,7 @@ function StoryStealthPanel({ status, enable, subscribe }: {
       }}>{tr("Enable stealth mode")}</button>}
       {confirming && !hasDeadline && <div className="mtg-story-actions">
         <p>{info.pastSeconds && info.futureSeconds
-          ? tr("Telegram will hide views from the last {0} and views for the next {1}.", [storyStealthPeriod(info.pastSeconds), storyStealthPeriod(info.futureSeconds)])
+          ? tr("Telegram will hide views from the last {0} and views for the next {1}.", [storyStealthPeriod(info.pastSeconds, uiLocale), storyStealthPeriod(info.futureSeconds, uiLocale)])
           : tr("Telegram will hide recent story views and upcoming views during stealth mode.")}</p>
         <button type="button" className="mtg-action" disabled={busy}
           onClick={() => void activate()}>{busy ? tr("Enabling…") : tr("Confirm stealth mode")}</button>

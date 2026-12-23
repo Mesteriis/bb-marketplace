@@ -2,10 +2,11 @@ import { useTelegramLocale } from "./i18n/index.tsx";
 import { useRef, useState } from "react";
 import type { StarAmount, StarRevenueSummary, StarSubscription, StarTransaction, StarTransactionDirection } from "../core/contract.ts";
 
-export function formatStarBillingPeriod(seconds: number) {
+export function formatStarBillingPeriod(seconds: number, locale: "en" | "ru") {
   const units = [[86400, "day"], [3600, "hour"], [60, "minute"], [1, "second"]] as const;
   const [size, unit] = units.find(([size]) => seconds % size === 0)!;
-  return new Intl.NumberFormat("en", { style: "unit", unit }).format(seconds / size);
+  // English keeps its short form; Russian short units ("дн.") do not read after "каждые".
+  return new Intl.NumberFormat(locale, { style: "unit", unit, ...(locale === "ru" && { unitDisplay: "long" }) }).format(seconds / size);
 }
 
 type SubscriptionPage = { subscriptions: StarSubscription[]; next: string;
@@ -119,7 +120,7 @@ export function StarTransactions({ load, subscription, openSource, revenue, load
       <dt>{tr("Current balance")}</dt><dd>{formatStarBalance(summary.current)}{tr(" Stars")}</dd>
       <dt>{tr("Available to withdraw")}</dt><dd>{formatStarBalance(summary.available)}{tr(" Stars")}</dd>
       <dt>{tr("Withdrawal status")}</dt><dd>{!summary.withdrawalEnabled ? tr("Unavailable")
-        : summary.nextWithdrawalIn > 0 ? tr("Cooldown: {0}", [formatStarBillingPeriod(summary.nextWithdrawalIn)]) : tr("Enabled")}</dd>
+        : summary.nextWithdrawalIn > 0 ? tr("Cooldown: {0}", [formatStarBillingPeriod(summary.nextWithdrawalIn, uiLocale)]) : tr("Enabled")}</dd>
     </dl>}
     {summary?.daily && <details>
       <summary>{tr("Daily Stars revenue")}</summary>
@@ -202,7 +203,7 @@ export function StarSubscriptions({ load, edit, loadTransactions, openSource }: 
     {page && !page.subscriptions.length && <p>{tr("No subscriptions on this page.")}</p>}
     {page && !!page.subscriptions.length && <ul aria-label={tr("Stars subscriptions")}>
       {page.subscriptions.map((row) => <li key={row.id}>
-        <bdi>{row.title}</bdi> · {row.stars.toLocaleString(uiLocale)}{tr(" Stars every ")}{formatStarBillingPeriod(row.period)}
+        <bdi>{row.title}</bdi> · {row.stars.toLocaleString(uiLocale)}{tr(" Stars every ")}{formatStarBillingPeriod(row.period, uiLocale)}
         {row.expires > 0 && <p>{tr("Paid through ")}{new Date(row.expires * 1000).toLocaleDateString(uiLocale)}</p>}
         <p>{row.canceledByBot ? tr("Canceled by bot") : row.canceled ? tr("Renewal canceled") : row.expiring ? tr("Expiring") : tr("Renewal enabled")}</p>
         {loadTransactions && <>

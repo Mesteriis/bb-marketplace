@@ -4418,7 +4418,7 @@ function InviteResult({ url, invite, join, refresh }: {
     <strong><bdi>{invite.title}</bdi></strong>
     <p>{invite.kind}{invite.memberCount === undefined ? "" : plural(invite.memberCount, " · {0} members", " · {0} members", [invite.memberCount.toLocaleString(uiLocale)])}</p>
     {subscription && <p>{subscription.reusable ? tr("Already paid for the current subscription period.")
-      : plural(subscription.stars, "{0} Stars every {1}. Renews until canceled.", "{0} Stars every {1}. Renews until canceled.", [subscription.stars.toLocaleString(uiLocale), formatStarBillingPeriod(subscription.period)])}</p>}
+      : plural(subscription.stars, "{0} Stars every {1}. Renews until canceled.", "{0} Stars every {1}. Renews until canceled.", [subscription.stars.toLocaleString(uiLocale), formatStarBillingPeriod(subscription.period, uiLocale)])}</p>}
     {invite.mode === "subscription" && !subscription?.reusable && !payable && <p>
       <a href={canonicalTelegramInviteLink(url)} target="_blank" rel="noopener noreferrer">{tr("Open in Telegram to review the subscription")}</a>
     </p>}

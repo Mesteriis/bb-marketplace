@@ -1448,7 +1448,7 @@
   "Could not load message viewers.": "Не удалось загрузить список прочитавших.",
   "Could not load messages around this result.": "Не удалось загрузить сообщения вокруг этого результата.",
   "Could not load Mini Apps.": "Не удалось загрузить мини-приложения.",
-  "Could not load more archived {0}s.": "Не удалось загрузить ещё из архива: {0}.",
+  "Could not load more archived {0}s.": "Не удалось загрузить остальное из архива: {0}.",
   "Could not load more chats. Try again.": "Не могу загрузить больше чатов.",
   "Could not load more invites.": "Больше приглашений загрузить не удалось.",
   "Could not load more join requests.": "Не удалось загрузить больше запросов на присоединение.",
