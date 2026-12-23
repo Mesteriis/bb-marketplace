@@ -669,3 +669,14 @@ test.each([
     expect(chat.openedAt()).toBe(top);
   } finally { chat.done(); }
 }, 20000);
+
+// Чат есть в памяти, но показать его из неё нельзя: диск читается заранее, как для незнакомого чата.
+test("a chat that memory cannot show has its disk page read before the live one", async () => {
+  const chat = await leftReadChat("49", { "50": 200 });
+  try {
+    chat.load.mockClear();
+    await chat.open("First");
+    expect(chat.local).toHaveBeenCalledExactlyOnceWith("1");
+    expect(chat.local.mock.invocationCallOrder[0]!).toBeLessThan(chat.load.mock.invocationCallOrder[0]!);
+  } finally { chat.done(); }
+}, 20000);

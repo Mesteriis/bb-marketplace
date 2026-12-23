@@ -496,12 +496,15 @@ export function TelegramPage({ live, boundChat, draftStorage, navigation, connec
   const [activeId, setActiveId] = useState(boundChat?.id ?? (live ? "" : demoChats[0]!.id));
   const liveRevision = live?.chatRevisions?.get(activeId) ?? live?.liveRevision;
   const opening = useRef<{ id: string; load: typeof loadUnreadHistory; local?: Promise<HistoryPage | null>; revision?: number; page: Promise<HistoryPage | null> }>(undefined);
+  // A chat remembered but not showable from memory reads its local page as a chat not remembered does.
+  const shownFromMemory = (id: string) => !!latestHistory.get(id, Date.now(), window.innerHeight, lastHistoryWidth.current);
+
   function beginOpening(chat: Chat) {
     const { id } = chat;
     if (!loadHistory || !loadUnreadHistory || historyView.get(id)) return;
     const revision = live?.chatRevisions?.get(id) ?? live?.liveRevision;
     // Queue the local RPC first even when activation has no pointerdown.
-    const local = loadLocalHistory && !chat.historyRestricted && !latestHistory.get(id, Date.now())
+    const local = loadLocalHistory && !chat.historyRestricted && !shownFromMemory(id)
       ? latestHistory.readLocal(id, loadLocalHistory, revision) : undefined;
     const page = loadUnreadHistory(id);
     // A second selection can supersede this request before the effect consumes it.
@@ -2474,7 +2477,7 @@ export function TelegramPage({ live, boundChat, draftStorage, navigation, connec
     rowActions.current = {
       press(chat) {
         if (!loadLocalHistory || !loadUnreadHistory || publicLink || chat.historyRestricted
-          || historyView.get(chat.id) || latestHistory.get(chat.id, Date.now())) return;
+          || historyView.get(chat.id) || shownFromMemory(chat.id)) return;
         latestHistory.press(chat.id, loadLocalHistory, live?.chatRevisions?.get(chat.id) ?? live?.liveRevision);
       },
       cancelPress: latestHistory.cancelPress,
