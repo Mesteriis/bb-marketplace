@@ -520,47 +520,11 @@ test("a fresh page that beats the paint of a disk page stays as short as the dis
 // Прочитанный чат открывается по позиции чтения: `openAt` есть, непрочитанных нет.
 const readAt = (openAt: string): HistoryPage => ({ before: null, messages: lines(50), openAt, unreadCount: 0 });
 
-test.each([
-  { openAt: "49", rows: 18 },
-  { openAt: "12", rows: 50 },
-])("a read chat opened at message $openAt of 50 paints $rows rows first", async ({ openAt, rows: first }) => {
-  const { page, open, local, request } = setup();
-  const frames: FrameRequestCallback[] = [];
-  const frame = vi.spyOn(window, "requestAnimationFrame").mockImplementation(callback => frames.push(callback));
-  vi.stubGlobal("innerHeight", 850);
-  try {
-    local.mockResolvedValue(null);
-    open("First");
-    await act(async () => request.resolve(readAt(openAt)));
-    expect(page.container.querySelectorAll(".mtg-history [data-message-id]")).toHaveLength(first);
-    expect(page.container.querySelector(`[data-message-id="${openAt}"]`)).toBeTruthy();
-  } finally { frame.mockRestore(); vi.unstubAllGlobals(); page.unmount(); }
-});
-
-test.each([
-  { openAt: "49", rows: 18 },
-  { openAt: "12", rows: 0 },
-])("returning to a read chat opened at message $openAt of 50 shows $rows remembered rows", async ({ openAt, rows: remembered }) => {
-  const { page, open, local, live, request } = setup();
-  vi.stubGlobal("innerHeight", 850);
-  try {
-    local.mockResolvedValue(null);
-    open("First");
-    await act(async () => request.resolve(readAt(openAt)));
-    live.loadUnreadHistory.mockResolvedValueOnce(history("Second row", "99"));
-    open("Second");
-    await page.findByText("Second row");
-    live.loadUnreadHistory.mockReturnValueOnce(delayed<HistoryPage>().promise);
-    open("First");
-    expect(page.container.querySelectorAll(".mtg-history [data-message-id]")).toHaveLength(remembered);
-  } finally { vi.unstubAllGlobals(); page.unmount(); }
-});
-
-/** Разметка, которой в jsdom нет: панель 120 px, строки по 40 px, последние две по `last` px, прокрутка зажимается. */
-function layout(last: number) {
+/** Разметка, которой в jsdom нет: панель 120 px, строки по 40 px, кроме названных в `tall`, прокрутка зажимается. */
+function layout(tall: Partial<Record<string, number>> = {}) {
   const tops = new WeakMap<Element, number>();
   const rows = (list: Element) => Array.from(list.querySelectorAll<HTMLElement>("[data-message-id]"));
-  const height = (row: HTMLElement) => Number(row.dataset.messageId) >= 49 ? last : 40;
+  const height = (row: HTMLElement) => tall[row.dataset.messageId ?? ""] ?? 40;
   const total = (list: Element) => rows(list).reduce((sum, row) => sum + height(row), 0);
   const isList = (element: Element) => element.classList.contains("mtg-history");
   const rect = (top: number, size: number) => ({ top, bottom: top + size, height: size, left: 0, right: 100, width: 100, x: 0, y: top }) as DOMRect;
@@ -568,6 +532,7 @@ function layout(last: number) {
     Object.defineProperty(HTMLElement.prototype, name, { configurable: true,
       get() { return get(this as HTMLElement); }, ...(set && { set(value: number) { set(this as HTMLElement, value); } }) });
   define("clientHeight", element => isList(element) ? 120 : 0);
+  define("clientWidth", element => isList(element) ? 100 : 0);
   define("scrollHeight", element => isList(element) ? total(element) : 0);
   define("scrollTop", element => Math.min(tops.get(element) ?? 0, isList(element) ? Math.max(0, total(element) - 120) : 0),
     (element, value) => { tops.set(element, Math.max(0, Math.min(value, total(element) - 120))); });
@@ -606,52 +571,81 @@ function layout(last: number) {
   });
   const original = HTMLElement.prototype as unknown as Record<string, unknown>;
   return () => {
-    for (const name of ["clientHeight", "scrollHeight", "scrollTop", "getBoundingClientRect"]) delete original[name];
+    for (const name of ["clientHeight", "clientWidth", "scrollHeight", "scrollTop", "getBoundingClientRect"]) delete original[name];
     vi.unstubAllGlobals();
   };
 }
 
-// Ожидаемые положения сняты и с установленной сборки f44c026e8: у неё страница рисуется целиком сразу.
-test.each([
-  // До низа 40 px — это «у низа»: наблюдатель размеров докручивает, как и на полной странице.
-  { last: 80, preview: 80, expanded: 1960, openAtTop: -40, read: "50" },
-  // До низа 280 px: читатель стоит на позиции чтения и остаётся на ней.
-  { last: 200, preview: 40, expanded: 1920, openAtTop: 0, read: "49" },
-])("a read position opens the same before and after expansion (last rows $last px)", async ({ last, preview, expanded, openAtTop, read }) => {
-  const restore = layout(last);
+/** Прочитанный чат: открыт по `openAt`, прочитан до низа (высоты измерены), оставлен ради «Second». */
+async function leftReadChat(openAt: string, tall: Partial<Record<string, number>>) {
+  const restore = layout(tall);
   const markHistoryRead = vi.fn(async () => true);
-  const request = delayed<HistoryPage>();
+  const load = vi.fn(async (id: string): Promise<HistoryPage> => id === "1" ? readAt(openAt) : history("Second row", "99"));
   const live = {
-    chats: [chat("1", "First")], list: "main" as const, folders: [], loading: false, error: "", selectList: vi.fn(), refresh: vi.fn(),
-    liveRevision: 0, findChats: async () => [], sendText: async () => ({ state: "failed" as const }), markHistoryRead,
-    loadHistory: vi.fn(async () => history("Network")), loadLocalHistory: async () => null, loadUnreadHistory: () => request.promise,
+    chats: [chat("1", "First"), chat("2", "Second")], list: "main" as const, folders: [], loading: false, error: "", selectList: vi.fn(),
+    refresh: vi.fn(), liveRevision: 0, findChats: async () => [], sendText: async () => ({ state: "failed" as const }), markHistoryRead,
+    loadHistory: load, loadLocalHistory: async () => null, loadUnreadHistory: load,
   };
   const frames: FrameRequestCallback[] = [];
   const frame = vi.spyOn(window, "requestAnimationFrame").mockImplementation(callback => frames.push(callback));
   vi.stubGlobal("innerHeight", 850);
   const page = render(<TelegramPage live={live} connectionScope="one" />);
-  const paint = () => act(async () => { frames.splice(0).forEach(callback => callback(10)); await new Promise(resolve => setTimeout(resolve)); });
+  const paint = async () => {
+    for (const time of [10, 30, 50, 70]) {
+      await act(async () => { frames.splice(0).forEach(callback => callback(time)); await new Promise(resolve => setTimeout(resolve)); });
+    }
+  };
+  const open = (name: string) => act(async () => { fireEvent.click(page.getByText(name, { selector: ".mtg-row strong" })); });
+  const list = () => page.container.querySelector<HTMLOListElement>(".mtg-history")!;
+  const rows = () => list().querySelectorAll("[data-message-id]").length;
+  const openedAt = () => page.container.querySelector<HTMLElement>(`[data-message-id="${openAt}"]`)?.getBoundingClientRect().top;
+  const done = () => { page.unmount(); frame.mockRestore(); restore(); };
+  await open("First");
+  const first = rows();
+  await paint();
+  await act(async () => { list().scrollTop = 100000; fireEvent.wheel(list(), { deltaY: 100 }); fireEvent.scroll(list()); });
+  await paint();
+  await open("Second");
+  await paint();
+  const fresh = delayed<HistoryPage>();
+  load.mockImplementationOnce(() => fresh.promise);
+  markHistoryRead.mockClear();
+  return { first, open, paint, rows, openedAt, list, done, markHistoryRead, answer: () => act(async () => { fresh.resolve(readAt(openAt)); }) };
+}
+
+// Строки от позиции чтения до конца выше панели (120 px): из памяти такой чат не показывается, иначе он прыгнул бы к `openAt`.
+test.each([
+  { name: "two tall rows after it", openAt: "48", tall: { "49": 80, "50": 80 } },
+  { name: "one very tall last row", openAt: "49", tall: { "50": 200 } },
+  { name: "the bottom within 64 px", openAt: "49", tall: { "49": 80, "50": 80 } },
+])("a read position does not move after it is shown again: $name", async ({ openAt, tall }) => {
+  const chat = await leftReadChat(openAt, tall);
   try {
-    fireEvent.click(page.getByText("First", { selector: ".mtg-row strong" }));
-    await act(async () => request.resolve(readAt("49")));
-    const list = page.container.querySelector<HTMLOListElement>(".mtg-history")!;
-    const openedAt = () => page.container.querySelector<HTMLElement>('[data-message-id="49"]')!.getBoundingClientRect().top;
+    expect(chat.first).toBe(50);
+    await chat.open("First");
+    expect(chat.rows()).toBe(0);
+    await chat.answer();
+    expect(chat.rows()).toBe(50);
+    const shown = chat.list().scrollTop;
+    await chat.paint();
+    expect(chat.list().scrollTop).toBe(shown);
+    expect(chat.rows()).toBe(50);
+  } finally { chat.done(); }
+});
 
-    expect(list.querySelectorAll("[data-message-id]")).toHaveLength(3);
-    expect(list.scrollTop).toBe(preview);
-    expect(markHistoryRead).not.toHaveBeenCalled();
-
-    await paint();
-    await paint();
-
-    expect(list.querySelectorAll("[data-message-id]")).toHaveLength(50);
-    expect(list.scrollTop).toBe(expanded);
-    expect(openedAt()).toBe(openAtTop);
-    expect(markHistoryRead).not.toHaveBeenCalled();
-
-    await paint();
-    await paint();
-
-    expect(markHistoryRead).toHaveBeenCalledExactlyOnceWith("1", read, undefined, undefined);
-  } finally { page.unmount(); frame.mockRestore(); restore(); }
+test("a read position that fits the pane is shown from memory and stays there", async () => {
+  const chat = await leftReadChat("49", {});
+  try {
+    expect(chat.first).toBe(50);
+    await chat.open("First");
+    // Пять строк по 40 px покрывают панель с порогом; строка 49 стоит вторая снизу.
+    expect(chat.rows()).toBe(5);
+    expect(chat.openedAt()).toBe(40);
+    expect(chat.markHistoryRead).not.toHaveBeenCalled();
+    await chat.answer();
+    expect(chat.openedAt()).toBe(40);
+    await chat.paint();
+    expect(chat.rows()).toBe(50);
+    expect(chat.openedAt()).toBe(40);
+  } finally { chat.done(); }
 });
