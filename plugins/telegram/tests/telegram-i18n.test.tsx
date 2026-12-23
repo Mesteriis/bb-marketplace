@@ -116,7 +116,7 @@ test("covers literal UI translation keys in the client source", () => {
 
 // Подписи, видимые в обычной работе: термины как в русском Telegram, на кнопках — действие без точки.
 test("names everyday actions the way the Russian Telegram does", () => {
-  expect(Object.keys(russian)).toHaveLength(5719);
+  expect(Object.keys(russian)).toHaveLength(5722);
   const tr = makeTelegramTranslator("ru");
   expect([tr("Retry send"), tr("Pin in chat"), tr("Unpin all messages"), tr("Jump to unread"), tr("Scheduled messages"),
     tr("Send silently"), tr("Choose photo"), tr("Dismiss"), tr("Sent"), tr("Read"), tr("Quiz"), tr("chat"), tr("Close media")])
@@ -124,4 +124,13 @@ test("names everyday actions the way the Russian Telegram does", () => {
       "Отправить без звука", "Выбрать фото", "Скрыть", "Отправлено", "Прочитано", "Викторина", "чат", "Закрыть медиа"]);
   expect([tr("Forward {0} messages", [4]), tr("{0} Stars per message", [5]), tr("Replying to {0}{1}", ["Anna", ""])])
     .toEqual(["Переслать сообщения (4)", "Звёзд за сообщение: 5", "Ответ для Anna"]);
+});
+
+// Фраза с именем или вариантом переводится целиком, а одинаковые на вид кнопки называются по-разному.
+test("translates whole sentences and keeps two save buttons apart", () => {
+  const tr = makeTelegramTranslator("ru");
+  expect(tr("Unpin all messages in “{0}”?", ["Fixture"])).toBe("Открепить все сообщения в «Fixture»?");
+  expect([tr("Send document album"), tr("Schedule document album"), tr("Send audio album"), tr("Schedule audio album")])
+    .toEqual(["Отправить альбом документов", "Отправить альбом документов позже", "Отправить аудиоальбом", "Отправить аудиоальбом позже"]);
+  expect([tr("Save notification preview"), tr("Save notification sound")]).toEqual(["Сохранить показ текста", "Сохранить звук"]);
 });

@@ -140,7 +140,7 @@ export function BulkUnpin({ chatId, topic, conversationName = topic?.name, actio
   return <>
     {hasPins && !anchor && <button type="button" className="mtg-action" disabled={busy} onClick={() => void review()}>{tr("Unpin all messages")}</button>}
     {anchor && <div className="mtg-edit" role="group" aria-label={tr("Confirm removing pinned messages")}>
-      <p>{conversationName ? <>{tr("Unpin all messages in “")}<bdi>{conversationName}</bdi>”?</> : tr("Unpin all messages in this chat?")}</p>
+      <p>{conversationName ? <>{tr("Unpin all messages in “{0}”?").split("{0}")[0]}<bdi>{conversationName}</bdi>{tr("Unpin all messages in “{0}”?").split("{0}")[1]}</> : tr("Unpin all messages in this chat?")}</p>
       <button type="button" className="mtg-action" onClick={() => setAnchor(undefined)}>{tr("Cancel")}</button>
       <button type="button" className="mtg-action" onClick={() => void confirm()}>{tr("Confirm unpin all")}</button>
     </div>}
