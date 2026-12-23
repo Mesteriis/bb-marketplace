@@ -1,3 +1,4 @@
+import { CurrentPostingRights } from "./message-delivery.tsx";
 import { useTelegramLocale } from "./i18n/index.tsx";
 import { HeldUntilPainted } from "./held-until-painted.tsx";
 import { canWrite, createPostingMemory } from "./posting-memory.ts";
@@ -2544,6 +2545,7 @@ export function TelegramPage({ live, boundChat, draftStorage, navigation, connec
   </div>;
 
   return (
+    <CurrentPostingRights.Provider value={postingChat && permissions ? { chatId: postingChat, permissions } : undefined}>
     <InstalledEmojiPacks.Provider value={live?.installedEmoji}>
     <OpenTelegramMessageLink.Provider value={resolveMessageLink || loadLinkedStickerPack || previewInvite || previewFolderInvite || resolveStoryLink || resolveStoryAlbumLink || resolveBotStartLink || resolveTemporaryContact || resolveBusinessChat || findChats || live?.launchMiniApp || live?.attachmentMiniAppLinks || resolveBoostLink || live?.resolveCollectibleGift || managedBotLinks || gameLinks || loadInstantView || canOpenWallpaper ? async (url, signal, options) => {
       const request = ++openingTelegramLink.current;
@@ -4288,6 +4290,7 @@ export function TelegramPage({ live, boundChat, draftStorage, navigation, connec
       </div>
     </OpenInstantView.Provider></OpenMiniApp.Provider>{objectMenu.content}</div></MusicPlaybackProvider></PlaybackHistoryProvider></LocationMapLoader.Provider></TranslateMessageService.Provider></TranslationDefault.Provider></InstantViewPlaybackLoader.Provider></InstantViewIconLoader.Provider></InstantViewPhotoLoader.Provider></InstantViewMapLoader.Provider></InstantViewDocumentSaver.Provider></InstantViewLoader.Provider></OpenSharedContact.Provider></OpenExternalReply.Provider></OpenForwardedPost.Provider></OpenMessageStory.Provider></OpenReactionPerson.Provider></OpenInlineBotProfile.Provider></InstantViewMentionOpen.Provider></InstantViewTagSearch.Provider></InstantViewShare.Provider></UseInlineBotInOtherChat.Provider></UseInlineBotDraft.Provider></OpenTelegramMessageLink.Provider>
     </InstalledEmojiPacks.Provider>
+    </CurrentPostingRights.Provider>
   );
 }
 

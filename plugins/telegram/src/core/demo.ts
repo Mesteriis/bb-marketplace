@@ -46,7 +46,7 @@ export type Message = {
   commentCount?: number;
   viewCount?: number;
   pendingDelivery?: boolean;
-  failedDelivery?: { retryAt?: number };
+  failedDelivery?: { retryAt?: number; contentType?: string };
   replyTo?: string;
   replyFromChat?: { chatId: string; messageId: string };
   replyTimestamps?: MediaTimestampRange[];

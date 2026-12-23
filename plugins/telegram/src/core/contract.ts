@@ -1078,7 +1078,7 @@ const messageSchema = z.object({
   commentCount: z.number().int().nonnegative().optional(),
   viewCount: z.number().int().min(0).max(2147483647).optional(),
   pendingDelivery: z.boolean().optional(),
-  failedDelivery: z.object({ retryAt: z.number().int().nonnegative().optional() }).optional(),
+  failedDelivery: z.object({ retryAt: z.number().int().nonnegative().optional(), contentType: z.string().max(64).optional() }).optional(),
   replyTo: z.string().optional(),
   replyFromChat: z.object({ chatId: z.string().regex(/^-?[1-9]\d{0,15}$/), messageId: z.string().regex(/^[1-9]\d{0,15}$/) }).optional(),
   replyTimestamps: mediaTimestampRanges.optional(),

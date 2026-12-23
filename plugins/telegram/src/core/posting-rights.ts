@@ -1,4 +1,4 @@
-import type { PostingPermissions } from "../../core/contract.ts";
+import type { PostingPermissions } from "./contract.ts";
 
 /**
  * Единственное правило «вид содержимого → право». `contentType` — `inputMessage…` нового или `message…` готового сообщения.

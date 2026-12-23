@@ -4,8 +4,8 @@ import type { connectTdJson, TdObject } from "../src/adapters/bb/tdjson.ts";
 
 // Подмена общего правила «вид содержимого → право»: пока `broken`, любое действие, которое спрашивает его, получает отказ.
 const rule = vi.hoisted(() => ({ broken: false }));
-vi.mock("../src/adapters/bb/posting-rights.ts", async (original) => {
-  const real = await original<typeof import("../src/adapters/bb/posting-rights.ts")>();
+vi.mock("../src/core/posting-rights.ts", async (original) => {
+  const real = await original<typeof import("../src/core/posting-rights.ts")>();
   return { allowsContent: (...args: Parameters<typeof real.allowsContent>) => !rule.broken && real.allowsContent(...args) };
 });
 beforeEach(() => { rule.broken = false; });
@@ -216,7 +216,10 @@ function failed(kind: string) {
   return world((query) => {
     switch (query["@type"]) {
       case "getMessage": return { "@type": "message", id: 5, chat_id: group, is_outgoing: true,
-        sending_state: { "@type": "messageSendingStateFailed", can_retry: true }, content: { "@type": kind } };
+        sending_state: { "@type": "messageSendingStateFailed", can_retry: true }, content: { "@type": kind, text: { "@type": "formattedText", text: "Synthetic", entities: [] } } };
+      case "getChatHistory": return { "@type": "messages", messages: [{ "@type": "message", id: 5, chat_id: group, is_outgoing: true,
+        sending_state: { "@type": "messageSendingStateFailed", can_retry: true },
+        content: { "@type": kind, text: { "@type": "formattedText", text: "Synthetic", entities: [] } } }] };
       case "resendMessages": return { "@type": "messages", messages: [{ "@type": "message", id: 5, chat_id: group }] };
       default: return undefined;
     }
@@ -332,5 +335,15 @@ test("a quick reply is refused by the shared rule without a send request", async
     expect(sent("sendQuickReplyShortcutMessages")).toHaveLength(0);
     rule.broken = false;
     await expect(session.sendQuickReply(String(friend), 2, "hours", 1)).resolves.toBe("submitted");
+  } finally { await session.close(); }
+});
+
+test("a failed message tells the page which kind a retry would send", async () => {
+  const { session, ready } = failed("messageText");
+  try {
+    await ready();
+    expect((await session.history(String(group))).messages).toMatchObject([
+      { id: "5", failedDelivery: { retryAt: 0, contentType: "messageText" } },
+    ]);
   } finally { await session.close(); }
 });

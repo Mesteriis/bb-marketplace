@@ -17,7 +17,7 @@ import { messageEffectId, type MessageEffectChoice, type MessageEffectView } fro
 import type { ForwardDelivery } from "../../core/contract.ts";
 import type { PublicDiscoveryPage } from "../../core/contract.ts";
 import { readPollVoteGraph } from "./poll-vote-graph.ts";
-import { allowsContent } from "./posting-rights.ts";
+import { allowsContent } from "../../core/posting-rights.ts";
 import { pollOptionText, type ChannelPollLimits, type PollMediaAttachment, type PollOptionChangeResult, type PollAttachmentReference, type PollPlace, type PollUpload, type PollUploadFile, pollUpload, livePhotoUpload, type LivePhotoUpload } from "../../core/contract.ts";
 import { isMarkdownDocument, isPlainTextDocument, maxMarkdownDocumentBytes } from "../../core/markdown-document.ts";
 import { clearChatDateRange, type ClearChatDateRange, type ClearChatDateResult, type ClearChatDateScope } from "../../core/contract.ts";
@@ -2012,7 +2012,8 @@ function failedDelivery(raw: TdObject): Message["failedDelivery"] {
     || sending.need_another_reply_quote || sending.need_drop_reply || Number(sending.required_paid_message_star_count || 0) !== 0) return {};
   const seconds = Number(sending.retry_after ?? 0);
   if (!Number.isFinite(seconds) || seconds < 0 || seconds > 30 * 86400) return {};
-  return { retryAt: seconds > 0 ? Date.now() + Math.ceil(seconds * 1000) : 0 };
+  const content = object(raw.content)?.["@type"];
+  return { retryAt: seconds > 0 ? Date.now() + Math.ceil(seconds * 1000) : 0, ...(typeof content === "string" && { contentType: content }) };
 }
 
 function notePlaybackState(content: TdObject | undefined) {
