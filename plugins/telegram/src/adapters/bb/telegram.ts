@@ -18881,7 +18881,7 @@ export function createTelegram(
       if (properties["@type"] !== "messageProperties" || properties.can_edit_scheduling_state !== true) return "unavailable";
       if (at !== null && schedule["@type"] !== "messageSchedulingStateSendAtDate" && expected.whenOnline !== true) return "unavailable";
       if (at !== null && at === expected.at) return "updated";
-      if (!await canPost(chat_id, [object(current.content)?.["@type"]], true)) return "unavailable";
+      if (!await canPost(chat_id, [object(current.content)?.["@type"]], true) || state.state !== "ready") return "unavailable";
       const result = await request({ "@type": "editMessageSchedulingState", chat_id, message_id,
         scheduling_state: at === null ? null : { "@type": "messageSchedulingStateSendAtDate", send_date: at,
           ...(expected.repeatEvery ? { repeat_period: expected.repeatEvery } : {}) } });

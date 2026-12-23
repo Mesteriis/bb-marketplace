@@ -371,3 +371,19 @@ test.each([["messagePhoto", "refused", 0], ["messagePoll", "sent", 1]] as const)
       expect(sent("forwardMessages")).toHaveLength(requests);
     } finally { await session.close(); }
   });
+
+test("a scheduled message is not changed when the session ends while its rights are read", async () => {
+  const { session, sent, ready, logOut, request, at } = scheduled();
+  try {
+    await ready();
+    const [reviewed] = await session.scheduledMessages(String(group));
+    const respond = request.getMockImplementation()!;
+    request.mockImplementation(async (query) => {
+      const result = await respond(query);
+      if (query["@type"] === "getSupergroup") logOut();
+      return result;
+    });
+    await expect(session.changeScheduledMessage(String(group), reviewed!, at + 7200)).resolves.toBe("unavailable");
+    expect(sent("editMessageSchedulingState")).toHaveLength(0);
+  } finally { await session.close(); }
+});
