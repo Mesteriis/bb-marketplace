@@ -171,3 +171,11 @@ test("names list, search and saved actions in Russian", () => {
     .toEqual(["Загрузить предыдущие сообщения", "Загружаются следующие сообщения…", "Это все предыдущие сообщения"]);
   expect(Object.values(russian).filter((value) => /матч|раскрутить|пин-код|заколоч|засекли/i.test(value))).toEqual([]);
 });
+
+// Поле ввода: быстрые ответы — не «ярлыки», записи — голосовое и видеосообщение.
+test("names composer tools in Russian", () => {
+  const tr = makeTelegramTranslator("ru");
+  expect([tr("Delete shortcut"), tr("Retry shortcut"), tr("Record voice"), tr("Record video note"), tr("Rotate left"), tr("Trim GIF"), tr("Serif"), tr("Merge right")])
+    .toEqual(["Удалить быстрый ответ", "Повторить отправку", "Записать голосовое", "Записать видеосообщение", "Повернуть влево", "Обрезать GIF", "С засечками", "Объединить вправо"]);
+  expect(Object.values(russian).filter((value) => /инсульт|растение|урожай|видеозапис|Моционн|Zoom (в|Out)/i.test(value))).toEqual([]);
+});
