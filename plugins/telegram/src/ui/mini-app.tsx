@@ -1907,7 +1907,7 @@ export function MiniAppDialog({ target, launch, close, closeSession, sendData, h
     {invoice && !confirmClose && <section aria-label={tr("Mini App invoice")}>
       <h3><bdi>{invoice.details.title}</bdi></h3>
       {invoice.details.description && <p dir="auto">{invoice.details.description}</p>}
-      <p>{invoice.details.stars.toLocaleString(uiLocale)}{tr(" Stars")}{invoice.details.billingPeriodSeconds
+      <p>{plural(invoice.details.stars, "{0} Stars", "{0} Stars", [invoice.details.stars.toLocaleString(uiLocale)])}{invoice.details.billingPeriodSeconds
         ? tr(" every {0}", [formatStarBillingPeriod(invoice.details.billingPeriodSeconds, uiLocale)]) : ""}</p>
       {invoice.details.billingPeriodSeconds && <p>{tr("Telegram will charge this amount again each billing period until you cancel.")}</p>}
       {sessionActions?.payInvoice

@@ -65,3 +65,14 @@ test.each([
 ])("%s", (_name, shown, expected) => {
   expect(shown).toBe(expected);
 });
+
+// В разметке пробелы вокруг названия дают " " отдельными узлами.
+test.each([
+  ["удаление мини-приложения", say("Remove ", ["Погода"], [" "], "from", [" "], "the Telegram attachment menu and sidebar", ["?"]), "Удалить Погода из меню вложений и боковой панели Telegram?"],
+  ["удаление из боковой панели", say("Remove ", ["Погода"], [" "], "from", [" "], "the Telegram sidebar", ["?"]), "Удалить Погода из боковой панели Telegram?"],
+  ["закрытие мини-приложения", say("Close this Mini App? Unsaved changes may be lost."), "Закрыть мини-приложение? Несохранённые изменения могут пропасть."],
+  ["отправка данных боту", say("Send this data to the bot?"), "Отправить эти данные боту?"],
+  ["передача номера", say("Send your Telegram phone number to ", ["@weather"], ["?"]), "Отправить ваш номер телефона Telegram боту @weather?"],
+])("%s", (_name, shown, expected) => {
+  expect(shown).toBe(expected);
+});
