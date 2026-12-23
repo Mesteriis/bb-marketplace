@@ -171,7 +171,7 @@ export function MessageEdit({ draft, change, cancel, save, replacePhoto, replace
       insert={(choice) => formatting.insertCustomEmoji(choice, change)} />
     <DraftFormatControls formatting={formatting} busy={draft.busy} previewLabel="Formatted edit preview" />
     {replace && <>
-      <label>{tr("Choose replacement ")}{kind} <input type="file" accept={accept} disabled={draft.busy}
+      <label>{tr("Choose replacement ")}{tr(kind)} <input type="file" accept={accept} disabled={draft.busy}
         onChange={(event) => {
           const file = event.currentTarget.files?.[0];
           const invalid = !!file && (!file.size || (kind === "photo"
@@ -183,7 +183,7 @@ export function MessageEdit({ draft, change, cancel, save, replacePhoto, replace
       {invalidReplacement && <p role="alert">{kind === "photo" ? tr("Choose a JPEG, PNG, or WebP up to 64 MiB.")
         : kind === "video" ? tr("Choose a nonempty MP4 or MOV within Telegram’s upload limit.") : tr("Choose a nonempty file within Telegram’s upload limit.")}</p>}
       {replacement && <button type="button" className="mtg-action" disabled={draft.busy || changed || !!uploadStatus}
-        onClick={() => void startReplacement(replacement)}>{tr("Replace ")}{kind}{tr(" and keep caption")}</button>}
+        onClick={() => void startReplacement(replacement)}>{tr("Replace ")}{tr(kind)}{tr(" and keep caption")}</button>}
     </>}
     {uploadStatus && <div>
       <progress aria-label={tr("Uploading replacement to BB")} max={uploadStatus.total} value={uploadStatus.bytes} />

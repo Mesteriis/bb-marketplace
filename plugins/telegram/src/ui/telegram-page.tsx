@@ -445,9 +445,9 @@ function MigrationHistoryLink({ group, destination, open }: {
   return <li className={earlier ? "mtg-history-more mtg-history-start" : "mtg-history-more"}>
     <p>{earlier ? tr("Earlier messages are in") : tr("This read-only group moved to")} <bdi>{group.title}</bdi>.</p>
     <button type="button" className="mtg-action" disabled={status === "loading"} onClick={() => void navigate()}>
-      {status === "loading" ? tr("Opening {0}…", [destination]) : tr("Open {0}", [destination])}
+      {status === "loading" ? tr("Opening {0}…", [tr(destination)]) : tr("Open {0}", [tr(destination)])}
     </button>
-    {status === "unavailable" && <p role="status">{tr("Could not open the ")}{destination}.</p>}
+    {status === "unavailable" && <p role="status">{tr("Could not open the ")}{tr(destination)}.</p>}
   </li>;
 }
 
