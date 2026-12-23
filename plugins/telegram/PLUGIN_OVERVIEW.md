@@ -29,7 +29,7 @@ In **Chat details**, select **Allow AI to search and read this chat** to enable
 agent search and reading of messages from all senders in that conversation.
 Those reads use the granted access without an approval dialog. For other eligible chats, agents can find the title and ID.
 The first history, message search or topic request opens a BB form.
-Approval enables the same switch until revoked or until you log out of the account in BB. Ending the session from another device does not clear it: after signing in to the same account again it works again. Denial shares no messages. Telegram content protection applies.
+Approval enables the same switch until revoked or until you sign out of the account in BB. Ending the session from another device does not clear it: after signing in to the same account again it works again. Denial shares no messages. Telegram content protection applies.
 
 In **Agents**, the optional send tool opens a BB dialog with the draft and
 recipient for confirmation. The plugin rechecks the destination before
