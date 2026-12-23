@@ -751,6 +751,7 @@
   cursor: pointer;
 }
 .mtg .mtg-action[hidden] { display: none; }
+.mtg-send-status .mtg-action:disabled { opacity: .45; }
 .mtg-action > svg { flex: none; }
 @media (prefers-reduced-motion: no-preference) {
   .mtg-action { transition: background-color 140ms ease, border-color 140ms ease; }
