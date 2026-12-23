@@ -1190,10 +1190,14 @@ export function TelegramPage({ live, boundChat, draftStorage, navigation, connec
         const style = getComputedStyle(part);
         return part.offsetHeight + (parseFloat(style.marginTop) || 0) + (parseFloat(style.marginBottom) || 0) + gap;
       };
+      // What a draft of several lines adds is not part of the composer's own height.
+      const text = composerRegion.current?.querySelector<HTMLTextAreaElement>(".mtg-composer-card textarea");
+      const draftExtra = text ? Math.max(0, text.offsetHeight - (parseFloat(getComputedStyle(text).minHeight) || text.offsetHeight)) : 0;
+      const card = parts.filter((part) => part.matches(".mtg-composer-card")).reduce((sum, part) => sum + outer(part), 0);
       postingMemory.measure(postingChat, {
         gap,
-        block: parts.reduce((sum, part) => sum + outer(part), 0),
-        field: parts.filter((part) => part.matches(".mtg-composer-card")).reduce((sum, part) => sum + outer(part), 0),
+        block: parts.reduce((sum, part) => sum + outer(part), 0) - draftExtra,
+        field: card && card - draftExtra,
       });
     }); });
     return () => {

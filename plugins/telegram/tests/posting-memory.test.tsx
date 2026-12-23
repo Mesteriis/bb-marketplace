@@ -9,7 +9,10 @@ const denied = { text: false, photo: false, document: false };
 const cannotSend = "Your account cannot send messages in this chat.";
 
 // jsdom has no layout: the composer parts report the heights a browser gives them.
-const heights = (element: Element) => element.classList.contains("mtg-composer-card") ? 62
+// Extra height of a draft that runs over several lines: it makes the field and the card around it taller.
+let draftLines = 0;
+const heights = (element: Element) => element.classList.contains("mtg-compose-field") ? 38 + draftLines
+  : element.classList.contains("mtg-composer-card") ? 62 + draftLines
   : element.classList.contains("mtg-composer-media") ? 12 : element.hasAttribute("data-posting") ? 17
   // the archive picker has no height of its own, only the 6px margin the stylesheet gives it
   : element.classList.contains("mtg-archive-attachment") ? 6 : 0;
@@ -20,6 +23,7 @@ beforeEach(() => {
 afterEach(() => {
   delete (HTMLElement.prototype as { offsetHeight?: number }).offsetHeight;
   localStorage.clear();
+  draftLines = 0;
 });
 
 // A frame and the task after it: what the page does once the chat has been painted.
@@ -269,4 +273,15 @@ test("a channel that can be written to gets its field with the answer, and at on
   await stand.open(/Fixture channel/);
   expect(field()).not.toBeNull();
   expect(send()?.disabled).toBe(true);
+});
+
+test("a multi-line draft does not set the height held in another chat", async () => {
+  const stand = page();
+  await stand.open(/Fixture friend/);
+  draftLines = 80;
+  field()!.style.minHeight = "38px";
+  await stand.answer(allowed);
+  await stand.open(/Fixture group/);
+
+  expect(room()?.style.blockSize).toBe("62px");
 });
