@@ -96,7 +96,7 @@ export function StickerPackLibrary({ actions, onChanged, emoji = false }: {
   const cursor = page?.next;
   return <div className="mtg-media-choices">
     <button type="button" className="mtg-action" disabled={pending || ordering} aria-expanded={!!view}
-      onClick={() => select(view ? undefined : "installed")}>{tr("Manage ")}{packLabel}s</button>
+      onClick={() => select(view ? undefined : "installed")}>{tr(emoji ? "Manage emoji packs" : "Manage sticker packs")}</button>
     {view && <div role="region" aria-label={tr("{0} management", [title])}>
       <button type="button" className="mtg-action" disabled={pending || ordering} aria-pressed={view === "installed"}
         onClick={() => { if (view !== "installed") select("installed"); }}>{tr("Installed")}</button>
@@ -106,8 +106,10 @@ export function StickerPackLibrary({ actions, onChanged, emoji = false }: {
         onClick={() => { if (view !== "owned") select("owned"); }}>{tr("My packs")}</button>}
       {view === "owned" && actions.owned ? <OwnedStickerPacks actions={actions.owned}
         onChanged={() => { if (mounted.current) onChanged(); }} /> : <>
-      {!page && !notice && <p role="status">{tr("Loading ")}{packLabel}s…</p>}
-      {page && !page.packs.length && !page.next && <p>{tr("No ")}{view === "archived" ? tr("archived") : tr("installed")} {packLabel}s.</p>}
+      {!page && !notice && <p role="status">{tr(emoji ? "Loading emoji packs…" : "Loading sticker packs…")}</p>}
+      {page && !page.packs.length && !page.next && <p>{view === "archived"
+        ? tr(emoji ? "No archived emoji packs." : "No archived sticker packs.")
+        : tr(emoji ? "No installed emoji packs." : "No installed sticker packs.")}</p>}
       {view === "installed" && page && page.packs.length > 1 && actions.reorder && (ordering
         ? <StickerPackOrder packs={page.packs} save={actions.reorder} emoji={emoji}
           onSaved={(_, packs) => {
@@ -118,7 +120,7 @@ export function StickerPackLibrary({ actions, onChanged, emoji = false }: {
           }} reload={() => { setOrdering(false); setPage(undefined); setRevision((value) => value + 1); }}
           close={() => setOrdering(false)} />
         : <button type="button" className="mtg-action" disabled={pending || !!remove}
-          onClick={() => { setNotice(""); setOrdering(true); }}>{tr("Reorder ")}{packLabel}s</button>)}
+          onClick={() => { setNotice(""); setOrdering(true); }}>{tr(emoji ? "Reorder emoji packs" : "Reorder sticker packs")}</button>)}
       {!ordering && !!page?.packs.length && <ul>{page.packs.map((pack) => <li key={pack.id}>
         <span>{pack.title}</span>
         {view === "archived" ?
@@ -131,7 +133,7 @@ export function StickerPackLibrary({ actions, onChanged, emoji = false }: {
         </>}
       </li>)}</ul>}
       {remove && <div role="group" aria-label={tr("Remove {0}", [packLabel])}>
-        <p>{tr("Remove ")}{remove.title}{tr(" from your ")}{packLabel}s?</p>
+        <p>{tr("Remove ")}{remove.title}{tr(emoji ? " from your emoji packs?" : " from your sticker packs?")}</p>
         <button type="button" className="mtg-action" onClick={() => setRemove(undefined)}>{tr("Cancel")}</button>
         <button type="button" className="mtg-action" onClick={() => void apply(remove, "remove")}>{tr("Confirm removal")}</button>
       </div>}
