@@ -1,5 +1,6 @@
 import { useTelegramLocale } from "./i18n/index.tsx";
 import { HeldUntilPainted } from "./held-until-painted.tsx";
+import { canWrite, createPostingMemory } from "./posting-memory.ts";
 import { ComposerActionEntry, ComposerActionMenu, ComposerActions } from "./composer-actions.tsx";
 import { ChatListDisclosure } from "./chat-list-disclosure.tsx";
 import { Button } from "../../components/ui/button.tsx";
@@ -838,6 +839,8 @@ export function TelegramPage({ live, boundChat, draftStorage, navigation, connec
   const restrictedChat = active && checkPosting
     && (active.subtitle === "Channel" || active.subtitle === "Group" || active.subtitle === "Channel messages") ? active.id : undefined;
   const postingChat = restrictedChat ?? (active?.subtitle === "Direct message" && chatList !== "saved" ? active.id : undefined);
+  // Rights answered before another chat was open are not current ones.
+  if (posting && posting.id !== postingChat) setPosting(undefined);
   const permissions = posting?.id === postingChat ? posting?.permissions : undefined;
   const paidStars = permissions?.paidStars;
   const canSendText = !migration && (!restrictedChat || permissions?.text === true);
@@ -847,6 +850,12 @@ export function TelegramPage({ live, boundChat, draftStorage, navigation, connec
   const canAttachAudio = !migration && (!restrictedChat || permissions?.audio === true);
   const canAttachVideo = !migration && !!live?.sendDocument && (!restrictedChat || permissions?.video === true);
   const canCompose = canSendText || canAttachPhoto || canAttachDocument || canAttachVideo;
+  // While a group's current rights are on their way the composer keeps the look last seen. Every send path reads `permissions` alone, which is still unknown.
+  const postingMemory = useMemo(createPostingMemory, [connectionScope, checkPosting]);
+  const composerWaiting = !!restrictedChat && !migration && permissions === undefined;
+  const remembered = composerWaiting ? postingMemory.recall(restrictedChat!) : undefined;
+  const rememberedField = !!remembered && canWrite(remembered.permissions);
+  const writingShown = canSendText || (rememberedField && remembered.permissions.text);
   const deletedIds = deletions?.id === activeId ? deletions.ids : undefined;
   const readOutbox = live?.list === "saved" ? undefined : selectedHistory?.page?.readOutbox;
   // Keep the normal opening request authoritative, including its unread position.
@@ -1143,11 +1152,20 @@ export function TelegramPage({ live, boundChat, draftStorage, navigation, connec
     if (!postingChat || !checkPosting) return;
     let current = true;
     void checkPosting(postingChat).then(
-      (permissions) => { if (current) setPosting({ id: postingChat, permissions }); },
-      () => { if (current) setPosting({ id: postingChat, permissions: null }); },
+      (permissions) => {
+        if (!current) return;
+        postingMemory.remember(postingChat, permissions);
+        setPosting({ id: postingChat, permissions });
+      },
+      () => {
+        if (!current) return;
+        postingMemory.forget(postingChat);
+        setPosting({ id: postingChat, permissions: null });
+      },
     );
     return () => { current = false; };
   }, [postingChat, checkPosting, liveRevision]);
+
 
   useEffect(() => {
     setDeletions(undefined);
@@ -3856,7 +3874,7 @@ export function TelegramPage({ live, boundChat, draftStorage, navigation, connec
           </div>}
           {active && !overlayOpen && !edit && currentAttachmentStatus?.preparing && <p className="mtg-send-status" role="status">{tr("Preparing photo…")}</p>}
           {active && !overlayOpen && !edit && currentAttachmentStatus?.error && <p className="mtg-send-status" role="alert">{currentAttachmentStatus.error}</p>}
-          {active && !overlayOpen && !edit && !canCompose && (!migration?.group || !live?.loadNotificationChat) && <p className="mtg-send-status" role="status">
+          {active && !overlayOpen && !edit && !canCompose && !rememberedField && (!migration?.group || !live?.loadNotificationChat) && <p className="mtg-send-status" role="status">
             {migration ? tr("This group moved to a supergroup and is read-only.")
               : permissions === undefined ? tr("Checking posting permission…") : permissions === null ? tr("Could not check posting permission.") : tr("Your account cannot send messages in this chat.")}
           </p>}
@@ -4030,7 +4048,7 @@ export function TelegramPage({ live, boundChat, draftStorage, navigation, connec
           {active && !overlayOpen && !edit && !attachment && canCompose && chatList !== "saved"
             && active.subtitle === "Direct message" && live?.profileGifts?.showShortcut &&
             <ComposerGiftShortcut key={`composer-gift-shortcut:${activeId}`} id={activeId} recipient={active.name} actions={live.profileGifts} />}
-          {active && !overlayOpen && !edit && canCompose && <Card className="mtg-composer-card"><form className="mtg-chat-composer" onSubmit={submit} onPaste={(event) => {
+          {active && !overlayOpen && !edit && (canCompose || rememberedField) && <Card className="mtg-composer-card"><form className="mtg-chat-composer" onSubmit={submit} onPaste={(event) => {
             if (!canAttachPhoto || sending.current.has(activeId)) return;
             const photo = Array.from(event.clipboardData.files).find((file) => isPhotoMimeType(file.type));
             if (!photo) return;
@@ -4039,7 +4057,7 @@ export function TelegramPage({ live, boundChat, draftStorage, navigation, connec
           }}>
             <ComposerActionMenu key={activeId} allowed={{ photo: canAttachPhoto, video: canAttachVideo, document: canAttachDocument }}
               disabled={sendingDraft} pickFiles={chooseChatFiles} pickFile={(file, kind) => void chooseAttachment(file, activeId, kind)} />
-            {(canSendText || canAttachPhoto || attachment || canStashDraft) && <Textarea className="mtg-compose-field" ref={draftInput} rows={1} disabled={longDraftDelivery[activeId] === "sending"}
+            {(writingShown || canAttachPhoto || (rememberedField && remembered!.permissions.photo) || attachment || canStashDraft) && <Textarea className="mtg-compose-field" ref={draftInput} rows={1} disabled={longDraftDelivery[activeId] === "sending"}
               aria-keyshortcuts={live && (canSendText || attachment) ? `${replyTarget ? "Escape " : attachment ? "" : "ArrowUp "}${draftFormattingShortcuts} ${draftLinkShortcuts}${canNavigateReply ? ` ${replyNavigationShortcuts}` : ""}${canStashDraft ? " Control+S" : ""}`
                 : canStashDraft ? "Control+S" : replyTarget ? "Escape" : undefined}
               onKeyDown={(event) => {
@@ -4115,8 +4133,8 @@ export function TelegramPage({ live, boundChat, draftStorage, navigation, connec
                   setEditing({ chat: active.id, message, text: editableMessageText(message), busy: false });
                   return true;
                 });
-              }} aria-label={attachment ? tr("Write an attachment caption") : !canSendText ? tr("Paste a photo or write a caption") : live ? tr("Write a message") : tr("Write a demo message")}
-              placeholder={attachment ? tr("Write an attachment caption") : !canSendText ? tr("Paste a photo or write a caption") : live ? tr("Write a message") : tr("Write a demo message")}
+              }} aria-label={attachment ? tr("Write an attachment caption") : !writingShown ? tr("Paste a photo or write a caption") : live ? tr("Write a message") : tr("Write a demo message")}
+              placeholder={attachment ? tr("Write an attachment caption") : !writingShown ? tr("Paste a photo or write a caption") : live ? tr("Write a message") : tr("Write a demo message")}
               value={draft} maxLength={draftLimit} onBlur={typingActivity.stop} onChange={(event) => {
                 const text = event.currentTarget.value;
                 if (draftStashNotice?.chatId === activeId) setDraftStashNotice(undefined);
@@ -4130,7 +4148,7 @@ export function TelegramPage({ live, boundChat, draftStorage, navigation, connec
               }}
               onSelect={(event) => formatting.select(event.currentTarget, !!live && (canSendText || !!attachment))} />}
             <div className="mtg-composer-toolbar" role="group" aria-label={tr("Composer tools")}>
-            {!canSendText && !attachment && <span>{canAttachVideo ? tr("Choose an attachment to send in this chat.")
+            {!writingShown && !rememberedField && !attachment && <span>{canAttachVideo ? tr("Choose an attachment to send in this chat.")
               : canAttachPhoto && canAttachDocument ? tr("Only photos and documents can be sent in this chat.")
               : canAttachPhoto ? tr("Only photos can be sent in this chat.") : tr("Only documents can be sent in this chat.")}</span>}
             {live?.attachmentMiniApps && canSendText && !attachment && !replyTarget &&
