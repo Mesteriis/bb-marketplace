@@ -185,13 +185,15 @@ export function ChatMediaRuleEditor<K extends string>({ value, defaults, save, k
       </select></label>
       {mode === "custom" && <fieldset disabled={busy}>
         <legend>{download ? tr("Download limits for this chat") : tr("Playback limits for this chat")}</legend>
-        {(Object.keys(labels) as K[]).map((type) => <label key={type}>{tr(labels[type])}{tr(" limit (MiB)")}<input type="number" min={0} max={maxAutoMediaMiB} step={1} required
-            value={Number.isNaN(limits[type]) ? "" : limits[type]}
-            onChange={(event) => {
-              const limit = event.currentTarget.valueAsNumber;
-              setLimits((before) => ({ ...before, [type]: limit }));
-            }} />
-        </label>)}
+        <div className="mtg-auto-media-limits">
+          {(Object.keys(labels) as K[]).map((type) => <label key={type}>{tr(labels[type])}{tr(" limit (MiB)")}<input type="number" min={0} max={maxAutoMediaMiB} step={1} required
+              value={Number.isNaN(limits[type]) ? "" : limits[type]}
+              onChange={(event) => {
+                const limit = event.currentTarget.valueAsNumber;
+                setLimits((before) => ({ ...before, [type]: limit }));
+              }} />
+          </label>)}
+        </div>
       </fieldset>}
       <button type="submit" className="mtg-action" disabled={!changed || busy}>{download ? tr("Save chat download settings") : tr("Save chat playback settings")}</button>
       {status && <p role="status">{tr(status)}</p>}

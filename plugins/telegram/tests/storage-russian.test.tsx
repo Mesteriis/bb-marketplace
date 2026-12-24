@@ -131,3 +131,10 @@ test("draws the unmuted folder with a bell that is not crossed out", () => {
   const classes = container.querySelector("svg")!.getAttribute("class")!.split(" ");
   expect([classes.includes("lucide-bell"), classes.includes("lucide-bell-off")]).toEqual([true, false]);
 });
+
+// На снимке подпись следующего лимита стояла вплотную за предыдущим полем: у лимитов чата не было раскладки общих настроек.
+test("lays the limits of one chat out like the common ones", () => {
+  const limits = { photo: 1, video: 2, file: 3 };
+  const { container } = russian(<ChatAutomaticMedia value={limits} defaults={{ photo: 4, video: 5, file: 6 }} save={async (value) => value} />);
+  expect(container.querySelectorAll("fieldset > .mtg-auto-media-limits > label")).toHaveLength(3);
+});
