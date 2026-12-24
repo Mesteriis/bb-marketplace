@@ -14,7 +14,7 @@ export type ChatNotificationActions = {
 const labels: Record<ChatNotificationMode, string> = {
   default: "Use Telegram defaults",
   muted: "Mute indefinitely",
-  unmuted: "Unmute",
+  unmuted: "Unmute notifications",
 };
 const durationUnits = { Minutes: 60, Hours: 3600, Days: 86400 } as const;
 const periodLabels: Record<(typeof chatMutePeriods)[number], string> = { 3600: "1 hour", 28800: "8 hours", 86400: "1 day", 604800: "7 days" };

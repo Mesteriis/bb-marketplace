@@ -27,7 +27,7 @@ test("shows every chat notification control in Russian", async () => {
   fireEvent.click(bell);
   expect(await screen.findByRole("group", { name: "Уведомления: Чат" })).toBeTruthy();
   expect(screen.getByRole("status").textContent).toBe("Используются настройки Telegram по умолчанию.");
-  for (const name of ["Настройки Telegram по умолчанию", "Отключить уведомления навсегда", "Включить звук", "Сохранить показ текста"])
+  for (const name of ["Настройки Telegram по умолчанию", "Отключить уведомления навсегда", "Включить уведомления", "Сохранить показ текста"])
     expect(screen.getByRole("button", { name })).toBeTruthy();
   fireEvent.change(screen.getByLabelText("Отключить уведомления на"), { target: { value: "custom" } });
   expect(texts('select option[value="Minutes"], select option[value="Hours"], select option[value="Days"]')).toEqual(["минуты", "часы", "дни"]);
@@ -103,4 +103,23 @@ test("says that the save buttons keep a notification setting", () => {
   const ru = makeTelegramTranslator("ru");
   expect(["Save pin notifications", "Save mention notifications", "Save story notifications", "Save story author setting"].map((key) => ru(key)))
     .toEqual(["Сохранить уведомления о закреплении", "Сохранить уведомления об упоминаниях", "Сохранить уведомления об историях", "Сохранить показ автора"]);
+});
+
+test.each([
+  ["public profile photo", "Не удалось загрузить публичное фото профиля."],
+  ["personal contact photo", "Не удалось загрузить личное фото контакта."],
+] as const)("says that loading the %s failed", async (label, message) => {
+  const { container } = russian(<SecondaryAvatarEditor label={label} description="" disabled={false}
+    actions={{ load: async () => { throw new Error("offline"); }, save: async () => "saved", remove: async () => "saved" }} />);
+  open(container);
+  expect((await screen.findByRole("alert")).textContent).toBe(`${message} Повторить`);
+});
+
+// Замечания ревью: подпись не требует падежа от вариантов, одно действие — одно выражение.
+test("keeps one expression for one thing across the settings", () => {
+  const ru = makeTelegramTranslator("ru");
+  expect([ru("Notify about stories from "), ru("Private chats"), ru("Discard photo"), ru("Discard video"), ru("Confirm remove"), ru("Remove track")])
+    .toEqual(["Чьи истории присылать в уведомлениях ", "Личные чаты", "Не сохранять фото", "Не сохранять видео", "Удалить", "Удалить трек"]);
+  expect([ru("Privacy exceptions"), ru("Review privacy exception"), ru("Could not load Telegram privacy exceptions.")])
+    .toEqual(["Исключения конфиденциальности", "Проверка исключения конфиденциальности", "Не удалось загрузить исключения конфиденциальности Telegram."]);
 });
