@@ -4010,7 +4010,7 @@ export function TelegramPage({ live, boundChat, draftStorage, navigation, connec
                 <button type="button" className="mtg-action" disabled={sendingDraft || currentAttachmentStatus?.preparing}
                   onClick={() => void chooseAttachment(originalAttachment(attachment), activeId, "document", attachment.delivery)}>{tr("Send original as file")}</button>}
             </div>
-            <button type="button" aria-label={tr("Remove {0}", [attachment.kind])} disabled={sendingDraft}
+            <button type="button" aria-label={attachment.kind === "photo" ? tr("Remove photo") : attachment.kind === "video" ? tr("Remove video") : tr("Remove document")} disabled={sendingDraft}
               onClick={() => setAttachments((previous) => ({ ...previous, [activeId]: undefined }))}><X size={17} aria-hidden="true" /></button>
           </div>}
           {active && !overlayOpen && !edit && currentAttachmentStatus?.preparing && <p className="mtg-send-status" role="status">{tr("Preparing photo…")}</p>}

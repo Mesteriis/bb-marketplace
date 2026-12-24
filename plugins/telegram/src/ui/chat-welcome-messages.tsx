@@ -490,13 +490,14 @@ function WelcomeTextEditor({ chatId, message, allowPhoto, gifMode, listGifs, bus
   </form>;
 }
 
-const welcomeAttachmentTypes: Record<AttachmentKind, { label: string; accept?: string }> = {
-  document: { label: "Document" },
-  video: { label: "Video", accept: ".mp4,.mov" },
-  audio: { label: "Audio", accept: ".mp3,.m4a" },
-  animation: { label: "GIF", accept: ".gif" },
-  voice: { label: "Voice note", accept: ".ogg,.opus" },
-  videoNote: { label: "Video note", accept: ".mp4,.webm" },
+// The kind is never put into a sentence as a word: Russian needs a phrase of its own for each.
+const welcomeAttachmentTypes: Record<AttachmentKind, { label: string; file: string; invalid: string; accept?: string }> = {
+  document: { label: "Document", file: "Document file", invalid: "This file or caption is invalid for document." },
+  video: { label: "Video", file: "Video file", invalid: "This file or caption is invalid for video.", accept: ".mp4,.mov" },
+  audio: { label: "Audio", file: "Audio file", invalid: "This file or caption is invalid for audio.", accept: ".mp3,.m4a" },
+  animation: { label: "GIF", file: "GIF file", invalid: "This file or caption is invalid for gif.", accept: ".gif" },
+  voice: { label: "Voice note", file: "Voice note file", invalid: "This file or caption is invalid for voice note.", accept: ".ogg,.opus" },
+  videoNote: { label: "Video note", file: "Video note file", invalid: "This file or caption is invalid for video note.", accept: ".mp4,.webm" },
 };
 
 function WelcomeAttachmentEditor({ chatId, message, unavailable, busy, upload, close }: {
@@ -509,7 +510,7 @@ function WelcomeAttachmentEditor({ chatId, message, unavailable, busy, upload, c
   const [text, setText] = useState(message?.text ?? "");
   const caption = useRef<HTMLTextAreaElement>(null);
   const formatting = useDraftFormatting(chatId, text, caption, message?.styles, true, message?.links?.filter((link) => link.hidden));
-  const { label, accept } = welcomeAttachmentTypes[kind];
+  const { file: fileLabel, invalid, accept } = welcomeAttachmentTypes[kind];
   const formatted = kind === "videoNote" ? { caption: "" } : { caption: text.trim(),
     styles: formatting.deliveryStyles, links: formatting.deliveryLinks };
   const input = file && welcomeMediaUpload.safeParse({ id: chatId, filename: file.name, size: file.size,
@@ -525,10 +526,10 @@ function WelcomeAttachmentEditor({ chatId, message, unavailable, busy, upload, c
       setKind(event.currentTarget.value as AttachmentKind);
       setFile(undefined);
     }}>{(Object.entries(welcomeAttachmentTypes) as [AttachmentKind, { label: string }][]).map(([kind, { label }]) =>
-      <option key={kind} value={kind}>{label}</option>)}</select></label>}
-    <label>{label}{tr(" file ")}<input key={kind} type="file" accept={accept} disabled={unavailable}
+      <option key={kind} value={kind}>{tr(label)}</option>)}</select></label>}
+    <label>{tr(fileLabel)} <input key={kind} type="file" accept={accept} disabled={unavailable}
       onChange={(event) => setFile(event.currentTarget.files?.[0])} /></label>
-    {file && !input && <p role="alert">{tr("This file or caption is invalid for ")}{label.toLowerCase()}.</p>}
+    {file && !input && <p role="alert">{tr(invalid)}</p>}
     {kind !== "videoNote" && <>
       <label>{tr("Attachment caption ")}<textarea ref={caption} value={text} maxLength={1024} disabled={unavailable}
         onChange={(event) => { formatting.change(event.currentTarget.value); setText(event.currentTarget.value); }}

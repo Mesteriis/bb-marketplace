@@ -1181,7 +1181,7 @@ export function MediaComposer({ actions, voice, audio, videoNote, otherMedia, ph
             {editedPhoto && <button type="button" className="mtg-action" aria-label={tr("Reset edits to photo {0}", [index + 1])} disabled={busy}
               onClick={() => setAlbum((previous) => previous.map((item) => item.id === id ? { ...item, editedPhoto: undefined } : item))}>{tr("Reset edits")}</button>}
             {kind === "video" && (!paidAlbum || videoEdit) && <EditDraftVideo file={file} value={videoEdit}
-              itemLabel={`album video ${index + 1}`} disabled={busy} apply={(edit) =>
+              itemLabel={tr("album video {0}", [index + 1])} disabled={busy} apply={(edit) =>
                 setAlbum((previous) => previous.map((item) =>
                   item.id === id && item.file === file && item.videoEdit === videoEdit ? { ...item, videoEdit: edit } : item))} />}
             {motion && <bdi>{motion.name}</bdi>}

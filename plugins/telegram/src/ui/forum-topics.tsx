@@ -824,7 +824,7 @@ export function ForumTopics({ setViewedChat, chatId, chat, loadAvatar, loadMessa
               onClick={() => chooseAttachment(originalAttachment(attachment), selected.id, "document", attachment.delivery)}>{tr("Send original as file")}</button>}
           </div>
           <button type="button" className="mtg-action" disabled={delivery[selected.id] === "sending"}
-            onClick={() => setAttachments((previous) => ({ ...previous, [selected.id]: undefined }))}>{tr("Remove ")}{attachment.kind}</button>
+            onClick={() => setAttachments((previous) => ({ ...previous, [selected.id]: undefined }))}>{attachment.kind === "photo" ? tr("Remove photo") : attachment.kind === "video" ? tr("Remove video") : tr("Remove document")}</button>
         </div>}
         {upload && <div className="mtg-send-status">
           {upload.telegram ? <>

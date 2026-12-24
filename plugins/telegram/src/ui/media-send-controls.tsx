@@ -14,7 +14,7 @@ export function MediaSendControls({ kind, options, hasCaption, allowOriginalVide
   return <>
     {allowOriginalVideo && <label className="mtg-link-preview-option">
       <input type="checkbox" checked={options?.originalVideo === true} disabled={disabled}
-        onChange={(event) => change({ ...options, originalVideo: event.currentTarget.checked })} /> {originalVideoLabel}
+        onChange={(event) => change({ ...options, originalVideo: event.currentTarget.checked })} /> {tr(originalVideoLabel)}
     </label>}
     <label className="mtg-link-preview-option">
       <input type="checkbox" checked={options?.spoiler === true} disabled={disabled}

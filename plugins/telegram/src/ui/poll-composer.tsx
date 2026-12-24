@@ -205,7 +205,7 @@ export function PollComposer(props: {
         setLivePhotos((previous) => ({ ...previous, [slot]: undefined }));
         setLivePhotoErrors((previous) => ({ ...previous, [slot]: undefined }));
       }}>{tr("Remove live photo")}</button>}
-      {livePhotoErrors[slot] && <p role="alert">{livePhotoErrors[slot]}</p>}
+      {livePhotoErrors[slot] && <p role="alert">{tr(livePhotoErrors[slot])}</p>}
     </fieldset>;
   }
 

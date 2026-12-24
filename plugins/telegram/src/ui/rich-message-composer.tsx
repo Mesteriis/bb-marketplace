@@ -832,7 +832,7 @@ export function RichMessageComposer({ load, send, disabled, scheduled, initial, 
           onClick={() => setBlocks((current) => current.map((block) => block.id === id ? { ...block, editedPhoto: undefined } : block))}>{tr("Reset edits")}</button>}
       </>}
       {kind === "video" && file && validFile(kind, file) && <EditDraftVideo file={file} value={videoEdit}
-        itemLabel={`block ${index + 1}`} disabled={disabled} apply={(edit) => setBlocks((current) => current.map((block) =>
+        itemLabel={tr("block {0}", [index + 1])} disabled={disabled} apply={(edit) => setBlocks((current) => current.map((block) =>
           block.id === id && block.kind === "video" && block.file === file && block.videoEdit === videoEdit
             ? { ...block, videoEdit: edit } : block))} />}
       {kind === "rule" && <hr />}

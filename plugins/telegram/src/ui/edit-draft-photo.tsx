@@ -325,7 +325,7 @@ export function PhotoEditor({ source, close, apply, initialMode }: {
       {selectingCrop && <div className="mtg-photo-crop-controls">
         <p>{tr("Drag over the photo to select an area, or adjust its edges.")}</p>
         <div className="mtg-photo-edit-tools" role="group" aria-label={tr("Crop edges")}>
-          {cropEdges.map(([edge, name]) => <label key={edge}>{name}
+          {cropEdges.map(([edge, name]) => <label key={edge}>{tr(name)}
             <input type="range" min={edge === "right" ? area.left + 2 : edge === "bottom" ? area.top + 2 : 0}
               max={edge === "left" ? area.right - 2 : edge === "top" ? area.bottom - 2 : 100}
               value={area[edge]} aria-valuetext={`${area[edge]}%`}
