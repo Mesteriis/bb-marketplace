@@ -191,20 +191,20 @@ export function FolderSettings({ folders, mainPosition, actions, controller, hid
             setDraft({ ...draft, icon });
           }}>
             <option value="">{tr("Automatic")}</option>
-            {folderIconNames.map((name) => <option key={name} value={name}>{name}</option>)}
+            {folderIconNames.map((name) => <option key={name} value={name}>{tr(name)}</option>)}
           </select>
         </label>}
         {id !== undefined && draft.canEditColor && <label>{tr("Folder color")}<select value={draft.color ?? -1} disabled={busy || !original}
             onChange={(event) => setDraft({ ...draft, color: Number(event.currentTarget.value) })}>
             <option value={-1}>{tr("No color")}</option>
-            {folderColors.map(({ name }, color) => <option key={color} value={color}>{name}</option>)}
+            {folderColors.map(({ name }, color) => <option key={color} value={color}>{tr(name)}</option>)}
           </select>
         </label>}
         {!draft.shareable && <fieldset disabled={busy || (id !== undefined && !original)}>
           <legend>{tr("Chat rules")}</legend>
           {(Object.entries(folderRuleLabels) as [FolderDraft["rules"][number], string][]).map(([rule, label]) =>
             <label key={rule}><input type="checkbox" checked={draft.rules.includes(rule)}
-              onChange={(event) => setDraft({ ...draft, rules: event.target.checked ? [...draft.rules, rule] : draft.rules.filter((value) => value !== rule) })} /> {label}</label>)}
+              onChange={(event) => setDraft({ ...draft, rules: event.target.checked ? [...draft.rules, rule] : draft.rules.filter((value) => value !== rule) })} /> {tr(label)}</label>)}
         </fieldset>}
         {id === undefined && actions.recommend && actions.addRecommended && <details>
           <summary>{tr("Recommended folders")}</summary>

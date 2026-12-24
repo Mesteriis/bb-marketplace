@@ -87,7 +87,7 @@ function MediaLimitFields({ limits, change }: {
   change: (type: keyof AutoMediaLimits, limit: number) => void;
 }) {
   const { t: tr } = useTelegramLocale();
-  return mediaTypes.map((type) => <label key={type}>{categories[type]}{tr(" limit (MiB)")}<input type="number" min={0} max={maxAutoMediaMiB} step={1} required
+  return mediaTypes.map((type) => <label key={type}>{tr(categories[type])}{tr(" limit (MiB)")}<input type="number" min={0} max={maxAutoMediaMiB} step={1} required
       value={Number.isNaN(limits[type]) ? "" : limits[type]}
       onChange={(event) => change(type, event.currentTarget.valueAsNumber)} />
   </label>);
@@ -173,9 +173,9 @@ export function ChatMediaRuleEditor<K extends string>({ value, defaults, save, k
       try {
         const saved = await save(result.data);
         setMode(overrideMode(saved ?? undefined));
-        setStatus(tr("Chat automatic {0} settings saved.", [kind]));
+        setStatus(download ? "Chat automatic download settings saved." : "Chat automatic playback settings saved.");
       } catch {
-        setStatus(tr("Could not save this chat’s automatic {0} settings.", [kind]));
+        setStatus(download ? "Could not save this chat’s automatic download settings." : "Could not save this chat’s automatic playback settings.");
       } finally { setBusy(false); }
     }}>
       <label>{download ? tr("Download policy") : tr("Playback policy")} <select disabled={busy} value={mode} onChange={(event) => setMode(event.currentTarget.value as OverrideMode)}>
@@ -185,7 +185,7 @@ export function ChatMediaRuleEditor<K extends string>({ value, defaults, save, k
       </select></label>
       {mode === "custom" && <fieldset disabled={busy}>
         <legend>{download ? tr("Download limits for this chat") : tr("Playback limits for this chat")}</legend>
-        {(Object.keys(labels) as K[]).map((type) => <label key={type}>{labels[type]}{tr(" limit (MiB)")}<input type="number" min={0} max={maxAutoMediaMiB} step={1} required
+        {(Object.keys(labels) as K[]).map((type) => <label key={type}>{tr(labels[type])}{tr(" limit (MiB)")}<input type="number" min={0} max={maxAutoMediaMiB} step={1} required
             value={Number.isNaN(limits[type]) ? "" : limits[type]}
             onChange={(event) => {
               const limit = event.currentTarget.valueAsNumber;
@@ -193,7 +193,7 @@ export function ChatMediaRuleEditor<K extends string>({ value, defaults, save, k
             }} />
         </label>)}
       </fieldset>}
-      <button type="submit" className="mtg-action" disabled={!changed || busy}>{tr("Save chat ")}{kind}{tr(" settings")}</button>
+      <button type="submit" className="mtg-action" disabled={!changed || busy}>{download ? tr("Save chat download settings") : tr("Save chat playback settings")}</button>
       {status && <p role="status">{tr(status)}</p>}
     </form>
   </details>;

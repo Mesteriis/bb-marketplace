@@ -177,7 +177,7 @@ export function DownloadQueue({ actions, openSource, expanded, changed }: {
         <option value="all">{tr("All")}</option><option value="active">{tr("Active")}</option><option value="completed">{tr("Completed")}</option>
       </select></label>
       <button ref={refreshButton} type="button" className="mtg-action" onClick={() => setRevision((value) => value + 1)}>{tr("Refresh downloads")}</button>
-      {totals && <p>{totals.active - Math.min(totals.active, totals.paused)}{tr(" active · ")}{totals.paused}{tr(" paused · ")}{totals.completed}{tr(" completed")}</p>}
+      {totals && <p>{tr("{0} active · {1} paused · {2} completed", [totals.active - Math.min(totals.active, totals.paused), totals.paused, totals.completed])}</p>}
       {showBulk && <>
         {totals.active > totals.paused && <button type="button" className="mtg-action" disabled={busyFile !== undefined}
           onClick={() => void changeAll(true)}>{tr("Pause all downloads")}</button>}

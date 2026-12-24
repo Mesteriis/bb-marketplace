@@ -55,7 +55,7 @@ function FolderBranch({ node, selected, selectedPath, select, unreadBadges, drop
   unreadBadges?: ReadonlyMap<ChatList, number>;
   select: (id: number) => void;
 }) {
-  const { t: tr } = useTelegramLocale();
+  const { t: tr, plural } = useTelegramLocale();
   const [open, setOpen] = useState(true);
   const childrenId = useId();
   const nested = node.children.length > 0;
@@ -64,8 +64,8 @@ function FolderBranch({ node, selected, selectedPath, select, unreadBadges, drop
   const unreadFolders = !open && unreadBadges ? node.children.reduce((count, child) =>
     count + foldersWithUnread(child, unreadBadges), 0) : 0;
   const branchDescription = [
-    hidesSelection && "Contains the current folder",
-    unreadFolders === 1 ? "1 subfolder has unread chats" : unreadFolders > 1 && `${unreadFolders} subfolders have unread chats`,
+    hidesSelection && tr("Contains the current folder"),
+    unreadFolders > 0 && plural(unreadFolders, "{0} subfolder has unread chats", "{0} subfolders have unread chats", [unreadFolders]),
   ].filter(Boolean).join(". ");
   useEffect(() => {
     if (selectedBranch) setOpen(true);
@@ -75,7 +75,7 @@ function FolderBranch({ node, selected, selectedPath, select, unreadBadges, drop
       {nested && <button type="button" className="mtg-folder-toggle" aria-expanded={open} aria-controls={childrenId}
         aria-keyshortcuts="ArrowLeft ArrowRight" aria-description={branchDescription || undefined}
         data-current-folder-branch={hidesSelection || undefined}
-        aria-label={tr("{0} folder {1}", [open ? "Collapse" : "Expand", node.label])} onClick={(event) => {
+        aria-label={tr("{0} folder {1}", [open ? tr("Collapse") : tr("Expand"), node.label])} onClick={(event) => {
           if (open && document.getElementById(childrenId)?.contains(document.activeElement)) {
             event.currentTarget.focus({ preventScroll: true });
           }

@@ -226,9 +226,9 @@ export function CacheSettings({ historyStorage, read, setLimit, clear, clearChat
   function clearMedia(category?: ClearableCacheCategory) {
     void run(() => category ? clear(category) : clear(), "Could not clear the cache.", (result) => {
       if (result.cleanupDeferred) return "Retry cache cleanup after the active media transfer finishes.";
-      if (category) return `Cleanup finished for ${cacheCategoryLabels[category].toLowerCase()}. Telegram reports ${formatSize(result.bytes)} total still on disk.`;
+      if (category) return tr("Cleanup finished for {0}. Telegram reports {1} total still on disk.", [tr(cacheCategoryLabels[category]), formatSize(result.bytes)]);
       return result.bytes === 0 ? "Media cache cleared."
-        : `Cleanup finished. Telegram reports ${formatSize(result.bytes)} still on disk.`;
+        : tr("Cleanup finished. Telegram reports {0} still on disk.", [formatSize(result.bytes)]);
     });
   }
 
@@ -272,7 +272,7 @@ export function CacheSettings({ historyStorage, read, setLimit, clear, clearChat
                   event.preventDefault();
                   buttons?.[index + 1]?.focus();
                 }
-              }}>{!workspace && tr("Go to ")}{tr(settingsLabels[section])}
+              }}>{workspace ? tr(settingsLabels[section]) : tr("Go to {0}", [tr(settingsLabels[section])])}
                 {workspace && <small>{tr(categories.find((item) => item.sections.includes(section))?.label ?? "")}</small>}</button>
           </li>)}
         </ul>
@@ -315,7 +315,7 @@ export function CacheSettings({ historyStorage, read, setLimit, clear, clearChat
               <dd>{formatSize(bytes)} {clearChat && <button type="button" className="mtg-action" disabled={busy}
                 aria-label={tr("Clear cache for {0}", [title])} onClick={() => void run(() => clearChat(id), "Could not clear the chat cache.",
                   (result) => result.cleanupDeferred ? "Retry cache cleanup after the active media transfer finishes."
-                    : `Chat cache cleanup finished. Telegram reports ${formatSize(result.bytes)} total still on disk.`)}>{tr("Clear")}</button>}</dd>
+                    : tr("Chat cache cleanup finished. Telegram reports {0} total still on disk.", [formatSize(result.bytes)]))}>{tr("Clear")}</button>}</dd>
             </div>)}</dl>
           </details>}
           <form className="mtg-cache-limit" onSubmit={save}>
