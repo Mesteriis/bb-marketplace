@@ -16084,7 +16084,7 @@ test("opens an existing chat notification exception for editing", async () => {
   const selected = (await screen.findByText("Second fixture")).closest("details")!;
   selected.open = true;
   fireEvent.click(within(selected).getByRole("button", { name: "Chat notification settings" }));
-  fireEvent.click(await within(selected).findByRole("button", { name: "Unmute" }));
+  fireEvent.click(await within(selected).findByRole("button", { name: "Unmute notifications" }));
   expect(chatNotificationState).toHaveBeenCalledWith("-43");
   expect(setChatNotificationMode).toHaveBeenCalledExactlyOnceWith("-43", "unmuted");
   await within(selected).findByText("Notifications are unmuted.");
