@@ -146,7 +146,9 @@ import { AttachmentPhotoPreview, MediaComposer, type ComposerMediaActions, type 
 import { SavedSources, type SavedSourcesActions } from "./saved-sources.tsx";
 import { OpenExternalReply } from "./external-reply-reference.tsx";
 import { ForwardedFrom, OpenForwardedPost } from "./forwarded-from.tsx";
-import { ConversationTranslation, createTranslationQueue, translationLanguages, TranslateMessageService, TranslationDefault, type TranslateMessage } from "./message-translation.tsx";
+import { languageOptions } from "./language-names.ts";
+import { translationLanguage } from "../core/contract.ts";
+import { ConversationTranslation, createTranslationQueue, TranslateMessageService, TranslationDefault, type TranslateMessage } from "./message-translation.tsx";
 import type { TranslationLanguage } from "../core/contract.ts";
 import { OpenSharedContact, type LoadSharedContact } from "./shared-contact.tsx";
 import { LocationMapLoader, type LoadLocationMap } from "./location-card.tsx";
@@ -3434,7 +3436,7 @@ export function TelegramPage({ live, boundChat, draftStorage, navigation, connec
                           const language = event.currentTarget.value as TranslationLanguage;
                           setTranslatedChats((previous) => ({ ...previous, [activeId]: { language, enabled: true } }));
                         }}>
-                          {translationLanguages.map(({ value, label }) => <option key={value} value={value}>{label}</option>)}
+                          {languageOptions(translationLanguage.options, uiLocale).map(({ value, label }) => <option key={value} value={value}>{label}</option>)}
                         </select></label>
                         <button type="button" className="mtg-action" onClick={() => setTranslatedChats((previous) => ({
                           ...previous, [activeId]: { language: translationPreference?.language, enabled: false },

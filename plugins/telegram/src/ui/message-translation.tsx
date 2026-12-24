@@ -4,14 +4,11 @@ import { createContext, useContext, useEffect, useRef, useState, type ContextTyp
 import { translationLanguage, type MessageTranslation, type TranslationLanguage } from "../core/contract.ts";
 import { RichMessage } from "./rich-message.tsx";
 import { MessageText } from "./message-text.tsx";
+import { languageOptions } from "./language-names.ts";
 
 export type TranslateMessage = (chatId: string, messageId: string, language: TranslationLanguage) => Promise<MessageTranslation | null>;
 export const TranslationDefault = createContext<TranslationLanguage | undefined>(undefined);
 export const TranslateMessageService = createContext<TranslateMessage | undefined>(undefined);
-
-const display = new Intl.DisplayNames(["en"], { type: "language" });
-export const translationLanguages = translationLanguage.options.map((value) => ({ value, label: display.of(value) ?? value }))
-  .sort((a, b) => a.label.localeCompare(b.label, "en"));
 
 export const ConversationTranslation = createContext<{
   chatId: string;
@@ -158,7 +155,7 @@ function ManualTranslation({ chatId, messageId }: { chatId: string; messageId: s
           setOpen(true);
         }}>
           <option value="">{tr("Default translation language ({0})", [locale.toUpperCase()])}</option>
-          {listed && translationLanguages.map(({ value, label }) => <option key={value} value={value}>{label}</option>)}
+          {listed && languageOptions(translationLanguage.options, locale).map(({ value, label }) => <option key={value} value={value}>{label}</option>)}
         </select>
       </label>
     </div>

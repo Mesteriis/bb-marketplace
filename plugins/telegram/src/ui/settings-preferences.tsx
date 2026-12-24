@@ -2,7 +2,8 @@ import { Bell, CircleCheck } from "lucide-react";
 import { useState } from "react";
 import { defaultTranslationLanguage, telegramInterfaceLanguage, type DefaultTranslationLanguage, type TelegramInterfaceLanguage } from "../core/contract.ts";
 import { useTelegramLocale } from "./i18n/index.tsx";
-import { translationLanguages } from "./message-translation.tsx";
+import { languageOptions } from "./language-names.ts";
+import { translationLanguage as translationLanguageSchema } from "../core/contract.ts";
 
 export type LanguagePreference =
   | { kind: "interface"; value: TelegramInterfaceLanguage }
@@ -16,9 +17,7 @@ export function LanguageSettings({ interfaceLanguage, translationLanguage, save 
   const { t: tr, locale } = useTelegramLocale();
   const [pending, setPending] = useState<LanguagePreference>();
   const [failed, setFailed] = useState(false);
-  const names = new Intl.DisplayNames([locale], { type: "language" });
-  const orderedLanguages = translationLanguages.map(({ value, label }) => ({ value, label: names.of(value) ?? label }))
-    .sort((a, b) => a.label.localeCompare(b.label, locale));
+  const orderedLanguages = languageOptions(translationLanguageSchema.options, locale);
 
   async function update(preference: LanguagePreference) {
     setPending(preference);
