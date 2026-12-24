@@ -8,6 +8,7 @@ import { AutomaticMediaSettings, ChatAutomaticMedia } from "../src/ui/automatic-
 import { DownloadQueueDialog } from "../src/ui/download-queue.tsx";
 import { NetworkUsageSettings } from "../src/ui/network-usage.tsx";
 import { PrivacyExceptions } from "../src/ui/privacy-exceptions.tsx";
+import { FolderGlyph } from "../src/ui/folder-glyph.tsx";
 import { FolderNavigation } from "../src/ui/folder-navigation.tsx";
 import { FolderSettings } from "../src/ui/folder-settings.tsx";
 import { makeTelegramTranslator, TelegramLocaleProvider } from "../src/ui/i18n/index.tsx";
@@ -122,4 +123,11 @@ test("words the reviewed storage labels by their action", () => {
     "Confirm proxy removal", "Largest chat caches", "Adding folder…", "The folder invitation changed. Paste the link again to review it."].map((key) => ru(key)))
     .toEqual(["Заметки", "Сохранить настройки автозагрузки", "Сохранить настройки автовоспроизведения", "Сохранить настройки автовоспроизведения", "Состав папки",
       "Добавить папку и выбранные чаты", "Удалить", "Самые большие кэши чатов", "Добавление папки…", "Приглашение в папку изменилось. Вставьте ссылку ещё раз, чтобы просмотреть её."]);
+});
+
+// Значок «С уведомлениями» был перечёркнутым колокольчиком — то есть «без уведомлений».
+test("draws the unmuted folder with a bell that is not crossed out", () => {
+  const { container } = render(<FolderGlyph icon="Unmuted" />);
+  const classes = container.querySelector("svg")!.getAttribute("class")!.split(" ");
+  expect([classes.includes("lucide-bell"), classes.includes("lucide-bell-off")]).toEqual([true, false]);
 });
