@@ -4,7 +4,10 @@ import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import type { ReactElement } from "react";
 import { afterEach, expect, test } from "vitest";
 import { ChatBusinessBot } from "../src/ui/chat-business-bot.tsx";
-import { ChatAutomaticMedia } from "../src/ui/automatic-media.tsx";
+import { AutomaticMediaSettings, ChatAutomaticMedia } from "../src/ui/automatic-media.tsx";
+import { DownloadQueueDialog } from "../src/ui/download-queue.tsx";
+import { NetworkUsageSettings } from "../src/ui/network-usage.tsx";
+import { PrivacyExceptions } from "../src/ui/privacy-exceptions.tsx";
 import { FolderNavigation } from "../src/ui/folder-navigation.tsx";
 import { FolderSettings } from "../src/ui/folder-settings.tsx";
 import { makeTelegramTranslator, TelegramLocaleProvider } from "../src/ui/i18n/index.tsx";
@@ -20,7 +23,7 @@ test("names the automatic download limits of one chat in Russian", async () => {
   fireEvent.change(screen.getByLabelText("Правило загрузки"), { target: { value: "custom" } });
   for (const name of ["Фотографии — лимит (МиБ)", "Видео и GIF — лимит (МиБ)", "Документы и аудио — лимит (МиБ)"])
     expect(screen.getByLabelText(name)).toBeTruthy();
-  fireEvent.click(screen.getByRole("button", { name: "Сохранить загрузку для чата" }));
+  fireEvent.click(screen.getByRole("button", { name: "Сохранить настройки автозагрузки" }));
   expect((await screen.findByRole("status")).textContent).toBe("Настройки автозагрузки для чата сохранены.");
 });
 
@@ -72,4 +75,51 @@ test("says in the singular that the business bot is active", async () => {
   russian(<ChatBusinessBot id="-42" actions={{ read: async () => ({ botId: "7", paused: false, canReply: true }), change: async () => "saved" } as never} />);
   fireEvent.click(screen.getByRole("button", { name: "Доступ бизнес-ботов" }));
   expect(await screen.findByText(/· Активен$/)).toBeTruthy();
+});
+
+// Подписи из констант стояли в разметке без перевода.
+test("translates the automatic download group headings", () => {
+  const limits = { photo: 1, video: 2, file: 3 };
+  const { container } = russian(<AutomaticMediaSettings policy={{ private: limits, group: limits, channel: limits }} save={async (value) => value} />);
+  expect(Array.from(container.querySelectorAll("legend"), (node) => node.textContent)).toEqual(["Личные чаты", "Группы", "Каналы"]);
+});
+
+test("translates the network usage rows that come from the server", async () => {
+  const entries = [{ category: "Voice Note", connection: "Mobile data", sent: 1, received: 1 }, { category: "Messages and service data", connection: "Roaming", sent: 1, received: 1 }];
+  const { container } = russian(<NetworkUsageSettings read={async () => ({ since: 100, entries })} reset={async () => true} />);
+  open(container.querySelector("details")!);
+  await screen.findByRole("table");
+  expect(Array.from(container.querySelectorAll("tbody tr"), (row) => Array.from(row.children).slice(0, 2).map((cell) => cell.textContent)))
+    .toEqual([["Голосовое сообщение", "Мобильная сеть"], ["Сообщения и служебные данные", "Роуминг"]]);
+});
+
+// Все типы fileType* из схемы TDLib в том виде, в каком их отдаёт адаптер.
+test("has a Russian name for every network usage category and connection", () => {
+  const ru = makeTelegramTranslator("ru");
+  const names = ["Animation", "Audio", "Document", "Live Photo Video", "Notification Sound", "Photo", "Photo Story", "Profile Photo", "Secret", "Secret Thumbnail", "Secure",
+    "Self Destructing Live Photo Video", "Self Destructing Photo", "Self Destructing Video", "Self Destructing Video Note", "Self Destructing Voice Note", "Sticker", "Thumbnail",
+    "Unknown", "Video", "Video Note", "Video Story", "Voice Note", "Wallpaper", "Messages and service data", "Mobile data", "Roaming", "Other connection"];
+  expect(names.filter((name) => ru(name) === name)).toEqual([]);
+});
+
+test("reads the download progress aloud as a Russian phrase", () => {
+  russian(<DownloadQueueDialog actions={{} as never} subscribeToProgress={(listener) => { listener({ downloadedBytes: 1024, totalBytes: 2048 }); return () => {}; }} />);
+  expect(screen.getByRole("progressbar").getAttribute("aria-valuetext")).toMatch(/^\S+ \S+ из \S+ \S+$/);
+});
+
+test("names the decision of each privacy exception in Russian", async () => {
+  const page = { entries: [{ target: { kind: "person", id: "1" }, name: "Анна", decision: "allow" }, { target: { kind: "person", id: "2" }, name: "Борис", decision: "restrict" }], next: null, version: "v", editable: false };
+  const { container } = russian(<PrivacyExceptions setting="phone" updated={() => {}} actions={{ load: async () => page } as never} />);
+  open(container.querySelector("details")!);
+  await screen.findByRole("list");
+  expect(Array.from(container.querySelectorAll("li"), (node) => node.textContent)).toEqual(["Анна · Всегда разрешать", "Борис · Никогда не разрешать"]);
+});
+
+// Замечания ревью: подписи называют то, что делает кнопка или значок.
+test("words the reviewed storage labels by their action", () => {
+  const ru = makeTelegramTranslator("ru");
+  expect(["Note", "Save chat download settings", "Save chat playback settings", "Save automatic playback", "Chat rules", "Add selected chats and folder",
+    "Confirm proxy removal", "Largest chat caches", "Adding folder…", "The folder invitation changed. Paste the link again to review it."].map((key) => ru(key)))
+    .toEqual(["Заметки", "Сохранить настройки автозагрузки", "Сохранить настройки автовоспроизведения", "Сохранить настройки автовоспроизведения", "Состав папки",
+      "Добавить папку и выбранные чаты", "Удалить", "Самые большие кэши чатов", "Добавление папки…", "Приглашение в папку изменилось. Вставьте ссылку ещё раз, чтобы просмотреть её."]);
 });

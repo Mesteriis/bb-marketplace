@@ -239,7 +239,7 @@ function RailDownloadProgress({ subscribe, enabled }: { subscribe: SubscribeToDo
   useEffect(() => subscribe(setProgress), [subscribe]);
   if (!enabled || !progress || progress.totalBytes <= progress.downloadedBytes) return null;
   return <progress className="mtg-downloads-progress" aria-label={tr("Download progress")}
-    aria-valuetext={`${formatSize(progress.downloadedBytes)} of ${formatSize(progress.totalBytes)}`}
+    aria-valuetext={tr("{0} of {1}", [formatSize(progress.downloadedBytes), formatSize(progress.totalBytes)])}
     max={progress.totalBytes} value={progress.downloadedBytes} />;
 }
 

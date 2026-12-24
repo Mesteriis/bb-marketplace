@@ -50,7 +50,7 @@ export function ProxySettings({ actions }: { actions: ProxyActions }) {
       {latency[row.id] !== undefined && <span> · {latency[row.id]}{tr(" ms")}</span>}
       {confirmRemove === row.id ? <div>
         <button className="mtg-action" type="button" disabled={busy}
-          onClick={() => void run(() => change({ action: "remove", id: row.id }), "Could not remove the proxy.")}>{tr("Confirm removal")}</button>
+          onClick={() => void run(() => change({ action: "remove", id: row.id }), "Could not remove the proxy.")}>{tr("Confirm proxy removal")}</button>
         <button className="mtg-action" type="button" disabled={busy} onClick={() => setConfirmRemove(undefined)}>{tr("Cancel")}</button>
       </div> : <div className="mtg-proxy-actions">
         {!row.enabled && <button className="mtg-action" type="button" disabled={busy}

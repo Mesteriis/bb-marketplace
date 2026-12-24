@@ -96,7 +96,7 @@ export function PrivacyExceptions({ setting, actions, updated }: {
       {page?.entries.length === 0 && <p>{tr("No people or groups in the exception list.")}</p>}
       {!!page?.entries.length && <ul aria-label={tr("Privacy exception list")}>
         {page.entries.map(({ target, name, decision }) => <li key={`${decision}:${target.kind}:${target.id}`}>
-          <bdi>{name}</bdi> · {decisionLabel[decision]}{target.kind === "group" && tr(" · Group members")}
+          <bdi>{name}</bdi> · {tr(decisionLabel[decision])}{target.kind === "group" && tr(" · Group members")}
           {editable && <button type="button" className="mtg-action" aria-label={tr("Remove exception for {0}", [name])}
             disabled={busy || status === "changed" || !!review} onClick={() => {
               setStatus(undefined);

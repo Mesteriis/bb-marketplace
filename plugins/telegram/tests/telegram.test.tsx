@@ -16033,7 +16033,7 @@ test("adds a proxy and requires confirmation before removing it", async () => {
   }, undefined);
   fireEvent.click(screen.getByRole("button", { name: "Remove proxy" }));
   expect(change).not.toHaveBeenCalled();
-  fireEvent.click(screen.getByRole("button", { name: "Confirm removal" }));
+  fireEvent.click(screen.getByRole("button", { name: "Confirm proxy removal" }));
   await screen.findByText("No saved proxies.");
   expect(change).toHaveBeenCalledExactlyOnceWith({ action: "remove", id: 4 });
 });

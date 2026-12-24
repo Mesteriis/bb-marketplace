@@ -121,7 +121,7 @@ export function AutomaticMediaSettings({ policy, save }: {
     }}>
       <div className="mtg-auto-media-limits">
         {autoMediaScopes.map((scope) => <fieldset key={scope} disabled={busy}>
-          <legend>{scopes[scope]}</legend>
+          <legend>{tr(scopes[scope])}</legend>
           <MediaLimitFields limits={draft[scope]} change={(type, limit) =>
             setDraft((before) => ({ ...before, [scope]: { ...before[scope], [type]: limit } }))} />
         </fieldset>)}
