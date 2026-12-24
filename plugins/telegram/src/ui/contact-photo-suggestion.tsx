@@ -47,7 +47,7 @@ export function SuggestProfilePhoto({ id, userId, name, send }: { id: string; us
       <img className="mtg-chat-photo-preview" alt={tr("Photo to suggest")} src={`data:image/jpeg;base64,${photo}`} />
       <p>{tr("Send this profile photo suggestion to ")}<bdi>{name}</bdi>?</p>
       <button type="button" className="mtg-action" disabled={busy} onClick={() => void sendPhoto()}>{tr("Send photo suggestion")}</button>
-      <button type="button" className="mtg-action" disabled={busy} onClick={() => { setPhoto(undefined); setStatus(undefined); }}>{tr("Discard photo")}</button>
+      <button type="button" className="mtg-action" disabled={busy} onClick={() => { setPhoto(undefined); setStatus(undefined); }}>{tr("Don’t send photo")}</button>
     </>}
     {status === "invalid" && <p role="alert">{tr("Choose a supported photo up to 64 MiB.")}</p>}
     {status === "unavailable" && <p role="alert">{tr("Telegram could not send the photo suggestion.")}</p>}

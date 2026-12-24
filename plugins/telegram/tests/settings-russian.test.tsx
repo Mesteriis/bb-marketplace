@@ -3,6 +3,7 @@
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import type { ReactElement } from "react";
 import { afterEach, expect, test, vi } from "vitest";
+import { SuggestProfilePhoto } from "../src/ui/contact-photo-suggestion.tsx";
 import { AvatarEditor } from "../src/ui/avatar-editor.tsx";
 import { ChatNotifications } from "../src/ui/chat-notifications.tsx";
 import { AutoDeleteTimer } from "../src/ui/default-auto-delete.tsx";
@@ -11,6 +12,8 @@ import { NotificationDefaults } from "../src/ui/notification-defaults.tsx";
 import { ReactionNotificationSettings } from "../src/ui/reaction-notification-settings.tsx";
 import { SecondaryAvatarEditor } from "../src/ui/secondary-avatar-editor.tsx";
 
+// В jsdom нет canvas: подготовка файла подменена, проверяется только подпись.
+vi.mock("../src/ui/prepare-photo.ts", async (original) => ({ ...await original<typeof import("../src/ui/prepare-photo.ts")>(), preparePhoto: async () => "cGhvdG8=" }));
 afterEach(cleanup);
 const russian = (node: ReactElement) => render(<TelegramLocaleProvider preference="ru">{node}</TelegramLocaleProvider>);
 const texts = (selector: string) => Array.from(document.querySelectorAll(selector), (node) => node.textContent);
@@ -122,4 +125,11 @@ test("keeps one expression for one thing across the settings", () => {
     .toEqual(["Чьи истории присылать в уведомлениях ", "Личные чаты", "Не сохранять фото", "Не сохранять видео", "Удалить", "Удалить трек"]);
   expect([ru("Privacy exceptions"), ru("Review privacy exception"), ru("Could not load Telegram privacy exceptions.")])
     .toEqual(["Исключения конфиденциальности", "Проверка исключения конфиденциальности", "Не удалось загрузить исключения конфиденциальности Telegram."]);
+});
+
+// Фото в предложении не сохраняют, а отправляют собеседнику — отказ называется так же.
+test("calls dropping a suggested photo not sending it", async () => {
+  russian(<SuggestProfilePhoto id="-42" userId="9" name="Анна" send={async () => "sent"} />);
+  fireEvent.change(screen.getByLabelText("Выберите фото для предложения"), { target: { files: [new File(["x"], "a.jpg", { type: "image/jpeg" })] } });
+  expect(await screen.findByRole("button", { name: "Не отправлять фото" })).toBeTruthy();
 });

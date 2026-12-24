@@ -6014,5 +6014,6 @@
   "Defaults for private chats": "Общие настройки для личных чатов",
   "Defaults for groups": "Общие настройки для групп",
   "Defaults for channels": "Общие настройки для каналов",
-  "Unmute notifications": "Включить уведомления"
+  "Unmute notifications": "Включить уведомления",
+  "Don’t send photo": "Не отправлять фото"
 }
