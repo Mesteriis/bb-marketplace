@@ -27,7 +27,7 @@ test("shows every chat notification control in Russian", async () => {
   fireEvent.click(bell);
   expect(await screen.findByRole("group", { name: "Уведомления: Чат" })).toBeTruthy();
   expect(screen.getByRole("status").textContent).toBe("Используются настройки Telegram по умолчанию.");
-  for (const name of ["Настройки Telegram по умолчанию", "Отключить уведомления навсегда", "Включить уведомления", "Сохранить показ текста"])
+  for (const name of ["Настройки Telegram по умолчанию", "Отключить уведомления навсегда", "Включить звук", "Сохранить показ текста"])
     expect(screen.getByRole("button", { name })).toBeTruthy();
   fireEvent.change(screen.getByLabelText("Отключить уведомления на"), { target: { value: "custom" } });
   expect(texts('select option[value="Minutes"], select option[value="Hours"], select option[value="Days"]')).toEqual(["минуты", "часы", "дни"]);
@@ -73,7 +73,7 @@ test("names the reaction notification kinds in Russian", async () => {
   open(container);
   await screen.findByRole("button", { name: "Сохранить настройки реакций" });
   expect(Array.from(document.querySelectorAll("fieldset > label:has(select)"), (node) => node.firstChild!.textContent))
-    .toEqual(["Реакции на сообщения", "Реакции на истории", "Голоса в опросах"]);
+    .toEqual(["Реакции на сообщение", "Реакции на историю", "Голоса в опросах"]);
 });
 
 test("translates the settings lines that had no key", () => {
