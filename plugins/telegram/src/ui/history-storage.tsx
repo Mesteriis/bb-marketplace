@@ -53,8 +53,8 @@ function ArchiveStatus({ item, paused }: { item: Archive; paused: boolean }) {
   const { t: tr, locale } = useTelegramLocale();
   return <div className="mtg-archive-status">
     <strong>{tr(item.enabled && paused ? "Archiving paused" : labels[item.state])}</strong>
-    <span>{tr("{0} messages · {1}", [item.messages.toLocaleString(locale), formatSize(item.bytes)])}</span>
-    {(item.media || item.mediaBytes > 0) && <span>{tr("Attachments · {0}", [formatSize(item.mediaBytes)])}
+    <span>{tr("{0} messages · {1}", [item.messages.toLocaleString(locale), formatSize(item.bytes, locale)])}</span>
+    {(item.media || item.mediaBytes > 0) && <span>{tr("Attachments · {0}", [formatSize(item.mediaBytes, locale)])}
       {item.media && tr(" · {0} pending · {1} skipped", [item.mediaPending, item.mediaBlocked])}</span>}
   </div>;
 }
@@ -123,7 +123,7 @@ export function LocalStorageSettings({ actions }: { actions: StorageActions }) {
     {notice}
     {data && <>
       <div className="mtg-history-actions">
-        <strong>{tr("{0} messages · {1}", [data.cacheMessages.toLocaleString(locale), formatSize(data.cacheBytes)])}</strong>
+        <strong>{tr("{0} messages · {1}", [data.cacheMessages.toLocaleString(locale), formatSize(data.cacheBytes, locale)])}</strong>
         <button type="button" className="mtg-action" disabled={busy || !data.cacheBytes}
           onClick={() => void request({ action: "clearCache" })}>{tr("Clear recent messages")}</button>
       </div>

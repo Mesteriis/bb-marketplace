@@ -101,7 +101,7 @@ export function CacheSettings({ historyStorage, read, setLimit, clear, clearChat
   clear: (category?: ClearableCacheCategory) => Promise<CacheInfo>;
   clearChat?: (id: string) => Promise<CacheInfo>;
 }) {
-  const { t: tr } = useTelegramLocale();
+  const { locale: uiLocale, t: tr } = useTelegramLocale();
   const dialog = useRef<HTMLDialogElement>(null);
   const settingsRoot = useRef<HTMLDivElement>(null);
   const contentRef = useRef<HTMLElement>(null);
@@ -226,9 +226,9 @@ export function CacheSettings({ historyStorage, read, setLimit, clear, clearChat
   function clearMedia(category?: ClearableCacheCategory) {
     void run(() => category ? clear(category) : clear(), "Could not clear the cache.", (result) => {
       if (result.cleanupDeferred) return "Retry cache cleanup after the active media transfer finishes.";
-      if (category) return tr("Cleanup finished for {0}. Telegram reports {1} total still on disk.", [tr(cacheCategoryLabels[category]).toLowerCase(), formatSize(result.bytes)]);
+      if (category) return tr("Cleanup finished for {0}. Telegram reports {1} total still on disk.", [tr(cacheCategoryLabels[category]).toLowerCase(), formatSize(result.bytes, uiLocale)]);
       return result.bytes === 0 ? "Media cache cleared."
-        : tr("Cleanup finished. Telegram reports {0} still on disk.", [formatSize(result.bytes)]);
+        : tr("Cleanup finished. Telegram reports {0} still on disk.", [formatSize(result.bytes, uiLocale)]);
     });
   }
 
@@ -299,12 +299,12 @@ export function CacheSettings({ historyStorage, read, setLimit, clear, clearChat
       <section {...sectionProps("cache")}>
         <h2>{tr("Media cache")}</h2>
         {info && <>
-          <p>{tr("On disk: ")}<strong>{formatSize(info.bytes)}</strong></p>
+          <p>{tr("On disk: ")}<strong>{formatSize(info.bytes, uiLocale)}</strong></p>
           {!!info.breakdown?.length && <details>
             <summary>{tr("Cache by media type")}</summary>
             <dl>{info.breakdown.map(({ category, bytes }) => <div key={category}>
               <dt>{tr(cacheCategoryLabels[category])}</dt>
-              <dd>{formatSize(bytes)} {category !== "other" && <button type="button" className="mtg-action" disabled={busy}
+              <dd>{formatSize(bytes, uiLocale)} {category !== "other" && <button type="button" className="mtg-action" disabled={busy}
                 aria-label={tr("Clear {0} cache", [tr(cacheCategoryLabels[category]).toLowerCase()])} onClick={() => clearMedia(category)}>{tr("Clear")}</button>}</dd>
             </div>)}</dl>
           </details>}
@@ -312,10 +312,10 @@ export function CacheSettings({ historyStorage, read, setLimit, clear, clearChat
             <summary>{tr("Largest chat caches")}</summary>
             <dl>{info.chats.map(({ id, title, bytes }) => <div key={id}>
               <dt><bdi>{title}</bdi></dt>
-              <dd>{formatSize(bytes)} {clearChat && <button type="button" className="mtg-action" disabled={busy}
+              <dd>{formatSize(bytes, uiLocale)} {clearChat && <button type="button" className="mtg-action" disabled={busy}
                 aria-label={tr("Clear cache for {0}", [title])} onClick={() => void run(() => clearChat(id), "Could not clear the chat cache.",
                   (result) => result.cleanupDeferred ? "Retry cache cleanup after the active media transfer finishes."
-                    : tr("Chat cache cleanup finished. Telegram reports {0} total still on disk.", [formatSize(result.bytes)]))}>{tr("Clear")}</button>}</dd>
+                    : tr("Chat cache cleanup finished. Telegram reports {0} total still on disk.", [formatSize(result.bytes, uiLocale)]))}>{tr("Clear")}</button>}</dd>
             </div>)}</dl>
           </details>}
           <form className="mtg-cache-limit" onSubmit={save}>

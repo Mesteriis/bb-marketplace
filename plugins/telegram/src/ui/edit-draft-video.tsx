@@ -32,7 +32,7 @@ function VideoEditor({ file, value, close, apply }: {
   close: () => void;
   apply: (edit: VideoEdit) => void;
 }) {
-  const { t: tr } = useTelegramLocale();
+  const { locale: uiLocale, t: tr } = useTelegramLocale();
   const dialog = useRef<HTMLDialogElement>(null);
   const preview = useRef<HTMLVideoElement>(null);
   const playingTrim = useRef(false);
@@ -102,7 +102,7 @@ function VideoEditor({ file, value, close, apply }: {
             <option value="480">{tr("Up to 480 px")}</option><option value="720">{tr("Up to 720 px")}</option><option value="1080">{tr("Up to 1080 px")}</option>
           </select></label>
         </div>
-        {validTrim ? <p>{tr("Estimated size ")}{formatSize(estimatedBytes)}</p> : <p role="status">{tr("Select at least 0.25 seconds within the video.")}</p>}
+        {validTrim ? <p>{tr("Estimated size ")}{formatSize(estimatedBytes, uiLocale)}</p> : <p role="status">{tr("Select at least 0.25 seconds within the video.")}</p>}
         <div className="mtg-video-draft-actions">
           <button type="button" className="mtg-action" disabled={!validTrim} onClick={() => {
             const video = preview.current;

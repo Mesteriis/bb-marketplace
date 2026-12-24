@@ -2004,7 +2004,7 @@ export function MiniAppDialog({ target, launch, close, closeSession, sendData, h
       {prepared.details?.address && <p>{tr("Address ")}<bdi>{prepared.details.address}</bdi></p>}
       {prepared.details?.artist && <p>{tr("Artist ")}<bdi>{prepared.details.artist}</bdi></p>}
       {prepared.details?.fileName && <p>{tr("File ")}<bdi>{prepared.details.fileName}</bdi></p>}
-      {prepared.details?.sizeBytes && <p>{tr("Size ")}{prepared.details.approximateSize ? tr("about ") : ""}{formatSize(prepared.details.sizeBytes)}</p>}
+      {prepared.details?.sizeBytes && <p>{tr("Size ")}{prepared.details.approximateSize ? tr("about ") : ""}{formatSize(prepared.details.sizeBytes, uiLocale)}</p>}
       {prepared.details?.durationSeconds && <p>{tr("Duration ")}{formatPlaybackTime(prepared.details.durationSeconds)}</p>}
       {prepared.details?.dimensions && <p>{tr("Dimensions ")}{prepared.details.dimensions.width} × {prepared.details.dimensions.height}</p>}
       {preparedThumbnail && <img className="mtg-mini-app-prepared-thumbnail" src={preparedThumbnail} alt={tr("Prepared message thumbnail")} />}

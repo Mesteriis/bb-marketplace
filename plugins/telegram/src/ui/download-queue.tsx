@@ -57,7 +57,7 @@ export function DownloadQueue({ actions, openSource, expanded, changed }: {
   actions: DownloadQueueActions;
   openSource?: (reference: DownloadQueuePage["entries"][number]["reference"]) => Promise<boolean>;
 }) {
-  const { t: tr } = useTelegramLocale();
+  const { locale: uiLocale, t: tr } = useTelegramLocale();
   const [open, setOpen] = useState(false);
   const visible = open || expanded === true;
   const [filter, setFilter] = useState<DownloadQueueFilter>("all");
@@ -197,8 +197,8 @@ export function DownloadQueue({ actions, openSource, expanded, changed }: {
               file={file} load={actions.thumbnail} />
             <div>
               <bdi>{file.name}</bdi>
-              <p>{tr(labels[file.state])}{file.total > 0 ? ` · ${formatSize(file.downloaded)} / ${formatSize(file.total)}`
-                : file.downloaded ? ` · ${formatSize(file.downloaded)}` : ""}</p>
+              <p>{tr(labels[file.state])}{file.total > 0 ? ` · ${formatSize(file.downloaded, uiLocale)} / ${formatSize(file.total, uiLocale)}`
+                : file.downloaded ? ` · ${formatSize(file.downloaded, uiLocale)}` : ""}</p>
             </div>
           </div>
           {file.state !== "completed" && <progress aria-label={tr("Progress for {0}", [file.name])}
@@ -234,12 +234,12 @@ export function DownloadQueue({ actions, openSource, expanded, changed }: {
 export type SubscribeToDownloadProgress = (listener: (progress: DownloadQueueProgress) => void) => () => void;
 
 function RailDownloadProgress({ subscribe, enabled }: { subscribe: SubscribeToDownloadProgress; enabled: boolean }) {
-  const { t: tr } = useTelegramLocale();
+  const { locale: uiLocale, t: tr } = useTelegramLocale();
   const [progress, setProgress] = useState<DownloadQueueProgress>();
   useEffect(() => subscribe(setProgress), [subscribe]);
   if (!enabled || !progress || progress.totalBytes <= progress.downloadedBytes) return null;
   return <progress className="mtg-downloads-progress" aria-label={tr("Download progress")}
-    aria-valuetext={tr("{0} of {1}", [formatSize(progress.downloadedBytes), formatSize(progress.totalBytes)])}
+    aria-valuetext={tr("{0} of {1}", [formatSize(progress.downloadedBytes, uiLocale), formatSize(progress.totalBytes, uiLocale)])}
     max={progress.totalBytes} value={progress.downloadedBytes} />;
 }
 

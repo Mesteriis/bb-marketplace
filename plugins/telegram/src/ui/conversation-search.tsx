@@ -927,7 +927,7 @@ export function ConversationSearch({ chatId, chat, loadAvatar, initialMessage, i
           aria-pressed={file.id === inspected?.id} onClick={() => setInspectedFile(file.id)}>
           <DocumentIcon document={file.document!} />
           <span><bdi>{file.document!.name}</bdi>
-            {file.document!.sizeBytes !== undefined && <small>{file.document!.approximateSize && "≈ "}{formatSize(file.document!.sizeBytes)}</small>}
+            {file.document!.sizeBytes !== undefined && <small>{file.document!.approximateSize && "≈ "}{formatSize(file.document!.sizeBytes, locale)}</small>}
           </span>
           {fileDate(file)}
         </button>
@@ -971,7 +971,7 @@ export function ConversationSearch({ chatId, chat, loadAvatar, initialMessage, i
               <small className="mtg-audio-row-meta">
                 {document.audioTrack?.artist && <bdi>{document.audioTrack.artist}</bdi>}
                 {document.durationSeconds !== undefined && <span>{formatPlaybackTime(document.durationSeconds)}</span>}
-                {document.sizeBytes !== undefined && <span>{document.approximateSize && "≈ "}{formatSize(document.sizeBytes)}</span>}
+                {document.sizeBytes !== undefined && <span>{document.approximateSize && "≈ "}{formatSize(document.sizeBytes, locale)}</span>}
               </small>
             </span>
             {fileDate(message)}

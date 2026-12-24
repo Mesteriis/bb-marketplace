@@ -21,7 +21,7 @@ export function FileInspector({ chatId, message, document, date, shareable, show
   showSource?: () => void;
   close: () => void;
 } & Pick<ComponentProps<typeof MessageContent>, "saveDocument" | "loadMedia" | "loadVideoStream" | "forwardActions" | "reactionActions">) {
-  const { t: tr } = useTelegramLocale();
+  const { locale: uiLocale, t: tr } = useTelegramLocale();
   const queue = useContext(QueueDownloadAction);
   const menu = useRef<HTMLDetailsElement>(null);
   const [target, setTarget] = useState<HTMLDivElement | null>(null);
@@ -43,7 +43,7 @@ export function FileInspector({ chatId, message, document, date, shareable, show
       <div className="mtg-file-inspector-identity">
         <h3 title={document.name} aria-label={document.name}><bdi><span>{stem}</span>{stem !== document.name && <span>{extension}</span>}</bdi></h3>
         <div className="mtg-file-inspector-meta">
-          {document.sizeBytes !== undefined && <span>{document.approximateSize && "≈ "}{formatSize(document.sizeBytes)}</span>}
+          {document.sizeBytes !== undefined && <span>{document.approximateSize && "≈ "}{formatSize(document.sizeBytes, uiLocale)}</span>}
           {date}
         </div>
       </div>

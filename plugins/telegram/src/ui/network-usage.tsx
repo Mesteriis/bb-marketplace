@@ -46,12 +46,12 @@ export function NetworkUsageSettings({ read, reset }: { read: () => Promise<Netw
       <thead><tr><th scope="col">{tr("Data")}</th><th scope="col">{tr("Connection")}</th><th scope="col">{tr("Sent")}</th><th scope="col">{tr("Received")}</th></tr></thead>
       <tbody>
         {stats.entries.map(({ category, connection, sent, received }, index) => <tr key={index}>
-          <th scope="row">{tr(category)}</th><td>{tr(connection)}</td><td>{formatSize(sent)}</td><td>{formatSize(received)}</td>
+          <th scope="row">{tr(category)}</th><td>{tr(connection)}</td><td>{formatSize(sent, uiLocale)}</td><td>{formatSize(received, uiLocale)}</td>
         </tr>)}
       </tbody>
       <tfoot><tr><th scope="row" colSpan={2}>{tr("Total")}</th>
-        <td>{formatSize(stats.entries.reduce((sum, row) => sum + row.sent, 0))}</td>
-        <td>{formatSize(stats.entries.reduce((sum, row) => sum + row.received, 0))}</td>
+        <td>{formatSize(stats.entries.reduce((sum, row) => sum + row.sent, 0), uiLocale)}</td>
+        <td>{formatSize(stats.entries.reduce((sum, row) => sum + row.received, 0), uiLocale)}</td>
       </tr></tfoot>
     </table>}
     {busy && <p role="status">{tr("Updating network usage…")}</p>}

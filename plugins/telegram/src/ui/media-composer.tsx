@@ -974,7 +974,7 @@ export function MediaComposer({ actions, voice, audio, videoNote, otherMedia, ph
           }} />
       </label>
       {mediaFile && <>
-        <p><bdi>{mediaFile.name}</bdi> · {formatSize(mediaFile.size)}</p>
+        <p><bdi>{mediaFile.name}</bdi> · {formatSize(mediaFile.size, uiLocale)}</p>
         <MediaCaptionEditor label={fileKind === "audio" ? tr("Audio caption") : tr("GIF caption")} input={gifCaptionInput}
           value={gifCaption} formatting={gifFormatting} disabled={busy} change={setGifCaption} groupEmoji={groupEmoji} />
         {fileKind === "animation" && <>
