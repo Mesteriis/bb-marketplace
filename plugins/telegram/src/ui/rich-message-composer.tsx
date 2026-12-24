@@ -39,6 +39,7 @@ const inlineStyles = {
   spoiler: "Spoiler", marked: "Highlight", subscript: "Subscript", superscript: "Superscript",
 } as const;
 const inlineOptions = Object.entries(inlineStyles) as [RichDraftRange["style"], string][];
+const buttonStyleLabels = { primary: "Primary", danger: "Danger", success: "Success", link: "Plain link" } as const;
 const tableToggles = [["bordered", "Show borders", true], ["striped", "Alternate row colors", false],
   ["compact", "Compact cells", false]] as const;
 const styleable = (kind: Block["kind"]) => kind !== "rule" && kind !== "math" && kind !== "blockQuote"
@@ -175,7 +176,7 @@ function FormattedListEditor({ index, entries, limit, update, firstEditor, autoF
         const label = tr("Item {0} paragraph {1}", [position + 1, part + 1]);
         const first = position === 0 && part === 0;
         return <div key={part}>
-          <RichAnnotationField label={label} previewLabel={`${label} preview`} value={paragraph} limit={limit}
+          <RichAnnotationField label={label} previewLabel={tr("{0} preview", [label])} value={paragraph} limit={limit}
             editorRef={first ? firstEditor : undefined} autoFocus={first && autoFocus}
             change={(draft) => edit(position, (item) => ({ ...item,
               paragraphs: item.paragraphs.map((previous, i) => i === part ? draft : previous) }))} />
@@ -228,7 +229,7 @@ function StructuredTableEditor({ index, rows, options, limit, update }: {
             aria-hidden={cell.content === null || undefined}
             onFocusCapture={() => setSelected({ row: y, column })}
             style={{ textAlign: cell.align, verticalAlign: cell.verticalAlign, visibility: cell.content === null ? "hidden" : undefined }}>
-            {cell.content && <RichAnnotationField label={label} previewLabel={`${label} preview`}
+            {cell.content && <RichAnnotationField label={label} previewLabel={tr("{0} preview", [label])}
               value={cell.content} limit={limit} change={(content) => update((current) => current.map((cells, row) => row === y
                 ? cells.map((entry, cellIndex) => cellIndex === x && entry.content !== null ? { ...entry, content } : entry) : cells))} />}
           </Cell>;
@@ -282,7 +283,7 @@ function ButtonFields({ button, change, previewLabel }: {
         change({ ...button, style: richButtonStyle.safeParse(event.currentTarget.value).data });
       }}>
         <option value="">{tr("Default")}</option>
-        {richButtonStyle.options.map((style) => <option key={style} value={style}>{style[0]!.toUpperCase() + style.slice(1)}</option>)}
+        {richButtonStyle.options.map((style) => <option key={style} value={style}>{tr(buttonStyleLabels[style])}</option>)}
       </select></label>
   </>;
 }
@@ -302,7 +303,7 @@ function ButtonRowEditor({ row, onChange }: { row: RichButtonRow; onChange: (row
     </select></label>
     {row.buttons.map((button, index) => <fieldset key={index}>
       <legend>{tr("Button ")}{index + 1}</legend>
-      <ButtonFields button={button} change={(value) => update(index, value)} previewLabel={`Button ${index + 1} label preview`} />
+      <ButtonFields button={button} change={(value) => update(index, value)} previewLabel={tr("Button {0} label preview", [index + 1])} />
       <button type="button" className="mtg-action" disabled={row.buttons.length === 1}
         aria-label={tr("Remove button {0}", [index + 1])}
         onClick={() => onChange({ ...row, buttons: row.buttons.filter((_, position) => position !== index) })}>{tr("Remove button")}</button>
@@ -782,7 +783,7 @@ export function RichMessageComposer({ load, send, disabled, scheduled, initial, 
         </>}
       </> : <>
       <label>{tr("Block ")}{index + 1}{tr(" type ")}<select value={kind} disabled={!!structuredTable || !!inlineButtons?.length || !!listEntries?.some(({ paragraphs }) => paragraphs.some(({ text }) => !!text)) || (quoteParagraphs?.length ?? 0) > 1} data-block-type onChange={(event) => changeBlockType(id, event.currentTarget.value as Block["kind"])}>
-        {typeOptions.map(([value, label]) => <option key={value} value={value} disabled={typeDisabled(value)}>{label}</option>)}
+        {typeOptions.map(([value, label]) => <option key={value} value={value} disabled={typeDisabled(value)}>{tr(label)}</option>)}
       </select></label>
       {kind === "heading" && <label>{tr("Block ")}{index + 1}{tr(" heading size ")}<select value={headingSize ?? 2} onChange={(event) => {
         const size = Number(event.currentTarget.value);
@@ -796,12 +797,12 @@ export function RichMessageComposer({ load, send, disabled, scheduled, initial, 
           setBlocks((current) => current.map((block) => block.id === id ? { ...block, language: value } : block));
         }} /></label>}
       {kind === "table" && <div role="group" aria-label={tr("Block {0} table options", [index + 1])}>
-        <RichAnnotationField label={tr("Table caption")} previewLabel={`Block ${index + 1} table caption preview`}
+        <RichAnnotationField label={tr("Table caption")} previewLabel={tr("Block {0} table caption preview", [index + 1])}
           value={tableOptions?.caption} limit={limits.text}
           change={(draft) => updateTableOptions(id, { caption: hasInlineFormatting(draft) ? draft : draft.text })} />
         {tableToggles.map(([key, label, fallback]) => <label key={key}>
           <input type="checkbox" checked={tableOptions?.[key] ?? fallback}
-            onChange={(event) => updateTableOptions(id, { [key]: event.currentTarget.checked })} /> {label}
+            onChange={(event) => updateTableOptions(id, { [key]: event.currentTarget.checked })} /> {tr(label)}
         </label>)}
       </div>}
       {isAttachment(kind) && <>
@@ -841,7 +842,7 @@ export function RichMessageComposer({ load, send, disabled, scheduled, initial, 
       }} />}
       {kind === "blockQuote" && <div role="group" aria-label={tr("Block {0} quote paragraphs", [index + 1])}>
         {(quoteParagraphs ?? [{ text }]).map((paragraph, part) => <div key={part}>
-          <RichAnnotationField label={tr("Quote paragraph {0}", [part + 1])} previewLabel={`Quote paragraph ${part + 1} preview`}
+          <RichAnnotationField label={tr("Quote paragraph {0}", [part + 1])} previewLabel={tr("Quote paragraph {0} preview", [part + 1])}
             value={paragraph} limit={limits.text} autoFocus={firstTextId === id && part === 0}
             editorRef={part === 0 ? (editor) => { if (editor) editors.current.set(id, editor); else editors.current.delete(id); } : undefined}
             change={(value) => updateQuoteParagraphs(id, (before) => before.map((item, position) => position === part ? value : item))} />
@@ -850,7 +851,7 @@ export function RichMessageComposer({ load, send, disabled, scheduled, initial, 
         </div>)}
         <button type="button" className="mtg-action" disabled={(quoteParagraphs?.length ?? 1) >= 16}
           onClick={() => updateQuoteParagraphs(id, (before) => before.length < 16 ? [...before, { text: "" }] : before)}>{tr("Add quote paragraph")}</button>
-        <RichAnnotationField label={tr("Block {0} quote attribution", [index + 1])} previewLabel={`Block ${index + 1} attribution preview`}
+        <RichAnnotationField label={tr("Block {0} quote attribution", [index + 1])} previewLabel={tr("Block {0} attribution preview", [index + 1])}
           value={quoteCredit} limit={limits.text} change={(draft) => setBlocks((current) => current.map((block) =>
             block.id === id && block.kind === "blockQuote" ? { ...block, quoteCredit: draft } : block))} />
       </div>}
@@ -933,7 +934,7 @@ export function RichMessageComposer({ load, send, disabled, scheduled, initial, 
         <div id={slashMenuId} role="listbox" aria-label={tr("Insert block")}>
           {slashOptions.map(([type, label], position) => <button type="button" key={type} role="option"
             id={`${slashMenuId}-${type}`} tabIndex={-1} aria-selected={position === activeOption} className="mtg-action"
-            onMouseDown={(event) => event.preventDefault()} onClick={() => chooseSlashBlock(block, type)}>{label}</button>)}
+            onMouseDown={(event) => event.preventDefault()} onClick={() => chooseSlashBlock(block, type)}>{tr(label)}</button>)}
         </div>
         {!slashOptions.length && <p role="status">{tr("No matching blocks.")}</p>}
       </div>}
@@ -941,7 +942,7 @@ export function RichMessageComposer({ load, send, disabled, scheduled, initial, 
         onMouseDown={(event) => event.preventDefault()} onClick={() => addInlineButton(block)}>{tr("Turn selection into a button")}</button>}
       {inlineButtons?.map(({ button }, position) => <fieldset key={position}>
         <legend>{tr("Inline button ")}{position + 1}</legend>
-        <ButtonFields button={button} previewLabel={`Inline button ${position + 1} label preview`}
+        <ButtonFields button={button} previewLabel={tr("Inline button {0} label preview", [position + 1])}
           change={(value) => changeInlineButton(id, position, value)} />
         <button type="button" className="mtg-action" onClick={() => setBlocks((current) => current.map((item) =>
           item.id === id ? { ...item, inlineButtons: item.inlineButtons?.filter((_, index) => index !== position) } : item))}>{tr("Convert to plain text")}</button>
@@ -957,7 +958,7 @@ export function RichMessageComposer({ load, send, disabled, scheduled, initial, 
         <MathFormula expression={text} displayMode />
       </div>}
       {isQuote(kind) && <RichAnnotationField label={tr("Block {0} quote attribution", [index + 1])}
-        previewLabel={`Block ${index + 1} attribution preview`} value={quoteCredit} limit={limits.text}
+        previewLabel={tr("Block {0} attribution preview", [index + 1])} value={quoteCredit} limit={limits.text}
         change={(draft) => setBlocks((current) => current.map((block) => block.id === id && isQuote(block.kind)
           ? { ...block, quoteCredit: draft } : block))} />}
       {styleable(kind) && <ComposerEmojiPickers group={groupEmoji} disabled={disabled || !!editingLink}
@@ -966,7 +967,7 @@ export function RichMessageComposer({ load, send, disabled, scheduled, initial, 
         <div className="mtg-composer-media-buttons" role="group" aria-label={tr("Format block {0}", [index + 1])}>
           {inlineOptions.map(([style, name]) => <button type="button" className="mtg-action" key={style}
             disabled={selection?.id !== id || selection.start === selection.end || selectionContainsButton}
-            onMouseDown={(event) => event.preventDefault()} onClick={() => applyStyle(id, style)}>{name}</button>)}
+            onMouseDown={(event) => event.preventDefault()} onClick={() => applyStyle(id, style)}>{tr(name)}</button>)}
           <button type="button" className="mtg-action" disabled={selection?.id !== id || selection.end <= selection.start || selectionContainsButton}
             onClick={() => { if (selection?.id === id) openLink(block, selection.start, selection.end); }}>{tr("Add or edit link")}</button>
           <button type="button" className="mtg-action" disabled={!!editingLink || selection?.id !== id || selectionContainsButton
@@ -992,7 +993,7 @@ export function RichMessageComposer({ load, send, disabled, scheduled, initial, 
           <button type="button" className="mtg-action" onClick={() => saveLink()}>{tr("Apply link")}</button>
           {editingLink.existing && <button type="button" className="mtg-action" onClick={() => saveLink(true)}>{tr("Remove link")}</button>}
           <button type="button" className="mtg-action" onClick={closeLink}>{tr("Cancel link")}</button>
-          {editingLink.error && <span role="alert">{editingLink.error}</span>}
+          {editingLink.error && <span role="alert">{tr(editingLink.error)}</span>}
         </div>}
         {!!(styles?.length || links?.length || customEmoji?.length || formulas?.length) && <div className="mtg-composer-format-preview" aria-label={tr("Block {0} formatting preview", [index + 1])}>
           <MessageText text={text} styles={styles} links={links} customEmoji={customEmoji} replacements={inlineFormulaReplacements(text, formulas)} />

@@ -302,7 +302,7 @@ export function DraftFormatControls({ formatting, busy, floating, previewLabel =
       {formatting.canRemoveLink && <button type="button" className="mtg-action" disabled={busy}
         onClick={() => formatting.applyLink(true)}>{tr("Remove link")}</button>}
       <button type="button" className="mtg-action" onClick={formatting.cancelLink}>{tr("Cancel link")}</button>
-      {formatting.editingLink.error && <span role="alert">{formatting.editingLink.error}</span>}
+      {formatting.editingLink.error && <span role="alert">{tr(formatting.editingLink.error)}</span>}
     </div>}
   </>;
   return <>

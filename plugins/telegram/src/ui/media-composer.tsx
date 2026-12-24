@@ -98,6 +98,7 @@ function MediaCaptionEditor({ label, value, input, formatting, disabled, change,
   groupEmoji?: { id: string; load: LoadGroupEmoji };
   exchangeDraft?: (event: KeyboardEvent<HTMLTextAreaElement>) => void;
 }) {
+  const { t: tr } = useTelegramLocale();
   return <>
     <label className="mtg-media-caption-input">{label} <textarea ref={input} rows={1} value={value} maxLength={1024} disabled={disabled}
       aria-keyshortcuts={`${draftFormattingShortcuts} ${draftLinkShortcuts}${exchangeDraft ? " Control+S" : ""}`}
@@ -114,7 +115,7 @@ function MediaCaptionEditor({ label, value, input, formatting, disabled, change,
     <ComposerEmojiPickers group={groupEmoji} disabled={disabled}
       insert={(choice) => formatting.insertCustomEmoji(choice, change)} />
     <DraftFormatButton formatting={formatting} busy={disabled} />
-    <DraftFormatControls formatting={formatting} busy={disabled} previewLabel={`Formatted ${label.toLowerCase()} preview`} />
+    <DraftFormatControls formatting={formatting} busy={disabled} previewLabel={tr("Formatted {0} preview", [label.toLowerCase()])} />
   </>;
 }
 
