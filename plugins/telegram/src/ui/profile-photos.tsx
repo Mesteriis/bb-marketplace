@@ -102,7 +102,7 @@ export function ProfilePhotos({ id, actions, group = false, updated }: { id: str
             chatId={id} messageId={selected.id} mime="video/mp4" loop
             poster={photoSource} posterSize={{ width: 320, height: 320 }}
             stream={() => loadVideo(id, offset, selected.id, videoFileId)}
-            loadLabel={group ? "Play chat profile video" : "Play profile video"} />
+            loadLabel={group ? tr("Play chat profile video") : tr("Play profile video")} />
           : photoSource && <img className="mtg-photo" alt={group ? tr("Telegram chat photo") : tr("Telegram profile photo")}
             src={photoSource} onError={() => setPhotoError(true)} />}
         {!photo && !photoError && <p role="status">{tr("Loading photo…")}</p>}

@@ -113,7 +113,7 @@ export function NotificationDefaults({ actions, inline = false, exceptions }: {
       </select></label>}
       {!original && !error && <p role="status">{tr("Loading notification defaults…")}</p>}
       {original && draft && <fieldset disabled={busy}>
-        <legend className={inline ? "mtg-settings-visually-hidden" : undefined}>{tr("Defaults for ")}{tr(scopes[scope]).toLowerCase()}</legend>
+        <legend className={inline ? "mtg-settings-visually-hidden" : undefined}>{scope === "private" ? tr("Defaults for private chats") : scope === "groups" ? tr("Defaults for groups") : tr("Defaults for channels")}</legend>
         {inline && <label className="mtg-settings-row">
           <span>{tr(labels.preview)}</span>
           <input type="checkbox" role="switch" checked={draft.preview}

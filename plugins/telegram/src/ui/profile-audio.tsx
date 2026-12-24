@@ -114,8 +114,8 @@ export function ProfileAudio({ id, actions, own }: { id: string; actions: Profil
           {(["up", "down"] as const).map((action, i) => {
             const neighbor = neighbors[i];
             return neighbor && Math.abs(index - neighbor.index) === 1 && <button key={action} type="button" className="mtg-action"
-              disabled={changing || loading || !!confirm} aria-label={tr("Move {0} {1}", [title, action])}
-              onClick={() => void changeTrack({ index, fileId, action, neighbor: neighbor.fileId })}>{tr("Move ")}{action}</button>;
+              disabled={changing || loading || !!confirm} aria-label={action === "up" ? tr("Move {0} up", [title]) : tr("Move {0} down", [title])}
+              onClick={() => void changeTrack({ index, fileId, action, neighbor: neighbor.fileId })}>{action === "up" ? tr("Move up") : tr("Move down")}</button>;
           })}
           {confirm?.index === index && confirm.fileId === fileId
             ? <><button type="button" className="mtg-action" onClick={() => void changeTrack(confirm)}>{tr("Confirm remove")}</button>

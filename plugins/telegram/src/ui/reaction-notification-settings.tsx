@@ -63,7 +63,7 @@ export function ReactionNotificationSettings({ actions }: { actions: ReactionNot
       {original === null && <p>{tr("Telegram has not supplied reaction notification settings.")}</p>}
       {original && draft && <fieldset disabled={busy}>
         <legend>{tr("Who can trigger a notification")}</legend>
-        {fields.map((field) => draft[field] === undefined ? null : <label key={field}>{controls[field]} <select
+        {fields.map((field) => draft[field] === undefined ? null : <label key={field}>{tr(controls[field])} <select
           value={draft[field]} onChange={(event) => {
             const next = reactionNotificationAudience.safeParse(event.currentTarget.value);
             if (next.success) setDraft({ ...draft, [field]: next.data });

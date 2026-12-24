@@ -158,7 +158,7 @@ function SensitiveContentControl({ actions }: { actions: NonNullable<TelegramPri
     {!busy && current?.ageVerificationRequired && <p>
       {verificationBot && <>
         {launchVerification && <><button type="button" className="mtg-action" onClick={() => miniApp.open({
-          target: { label: `Age verification · @${verificationBot}` },
+          target: { label: `${tr("Age verification")} · @${verificationBot}` },
           entryPoint: ["age-verification", verificationBot],
           launch: () => launchVerification(verificationBot),
           checkAgeVerification: async () => {

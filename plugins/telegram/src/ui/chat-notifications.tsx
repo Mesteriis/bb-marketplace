@@ -79,16 +79,16 @@ export function ChatNotifications({ id, topicId, community, chatNotificationStat
   const savedSounds = panel?.current?.savedSounds ?? [];
 
   return <div className="mtg-chat-notifications">
-    <button type="button" className="mtg-chat-archive" aria-label={tr("{0} notification settings", [scope])} title={tr("{0} notification settings", [scope])}
+    <button type="button" className="mtg-chat-archive" aria-label={tr("{0} notification settings", [tr(scope)])} title={tr("{0} notification settings", [tr(scope)])}
       aria-expanded={!!panel} aria-controls={panel ? controls : undefined} disabled={panel?.busy}
       onClick={() => void toggle()}><Bell size={17} aria-hidden="true" />{tr(" Notifications")}</button>
-    {panel && <div id={controls} className="mtg-chat-notification-options" role="group" aria-label={tr("{0} notifications", [scope])}>
-      <p role="status">{panel.notice ?? (deadline ? <>{tr("Notifications muted until")}{" "}
+    {panel && <div id={controls} className="mtg-chat-notification-options" role="group" aria-label={tr("{0} notifications", [tr(scope)])}>
+      <p role="status">{panel.notice ? tr(panel.notice) : (deadline ? <>{tr("Notifications muted until")}{" "}
         <time dateTime={deadline.toISOString()}>{deadline.toLocaleString(uiLocale)}</time>.</>
         : panel.current?.mode === "default" && isTopic ? tr("Using group defaults.")
         : panel.current && tr(currentLabels[panel.current.mode]))}</p>
       {panel.current && (Object.entries(labels) as Array<[ChatNotificationMode, string]>).map(([mode, label]) =>
-        <button key={mode} type="button" className="mtg-action" disabled={panel.busy} onClick={() => void update(() => isTopic ? setChatNotificationMode(id, mode, undefined, topicId) : setChatNotificationMode(id, mode))}>{mode === "default" ? defaults : label}</button>)}
+        <button key={mode} type="button" className="mtg-action" disabled={panel.busy} onClick={() => void update(() => isTopic ? setChatNotificationMode(id, mode, undefined, topicId) : setChatNotificationMode(id, mode))}>{tr(mode === "default" ? defaults : label)}</button>)}
       {panel.current && <div>
         <label>{tr("Mute duration ")}<select value={period} disabled={panel.busy} onChange={(event) => {
           const selected = event.currentTarget.value;
@@ -106,7 +106,7 @@ export function ChatNotifications({ id, topicId, community, chatNotificationStat
             const next = (Object.keys(durationUnits) as Array<keyof typeof durationUnits>).find((key) => key === selected);
             if (next) setUnit(next);
           }}>
-            {Object.keys(durationUnits).map((key) => <option key={key}>{key}</option>)}
+            {Object.keys(durationUnits).map((key) => <option key={key} value={key}>{tr(key)}</option>)}
           </select></label>
         </>}
         <button type="button" className="mtg-action" disabled={panel.busy || muteFor === undefined}
@@ -122,7 +122,7 @@ export function ChatNotifications({ id, topicId, community, chatNotificationStat
         const label = story ? tr("Story notification sound") : tr("Notification sound");
         return <div key={field}>
           <NotificationSoundSelect label={label} value={value} current={current} sounds={savedSounds}
-            inheritLabel={defaults} disabled={panel.busy} change={(next) => setSoundDraft((draft) => ({ ...draft, [field]: next }))} />
+            inheritLabel={tr(defaults)} disabled={panel.busy} change={(next) => setSoundDraft((draft) => ({ ...draft, [field]: next }))} />
           <button type="button" className="mtg-action" disabled={panel.busy || value === current}
             onClick={() => void update(() => setChatNotificationSound(id, value, current, topicId, story))}>
             {story ? tr("Save story notification sound") : tr("Save notification sound")}
@@ -139,12 +139,12 @@ export function ChatNotifications({ id, topicId, community, chatNotificationStat
             const next = chatNotificationOverride.safeParse(event.currentTarget.value);
             if (next.success) setDraft((previous) => ({ ...previous, [field]: next.data }));
           }}>
-            <option value="default">{defaults}</option>
-            <option value="show">{fieldLabels.show}</option>
-            <option value="hide">{fieldLabels.hide}</option>
+            <option value="default">{tr(defaults)}</option>
+            <option value="show">{tr(fieldLabels.show)}</option>
+            <option value="hide">{tr(fieldLabels.hide)}</option>
           </select></label>
           <button type="button" className="mtg-action" disabled={panel.busy || value === current}
-            onClick={() => void update(() => isTopic ? setChatNotificationOverride(id, field, value, current, topicId) : setChatNotificationOverride(id, field, value, current))}>{fieldLabels.save}</button>
+            onClick={() => void update(() => isTopic ? setChatNotificationOverride(id, field, value, current, topicId) : setChatNotificationOverride(id, field, value, current))}>{tr(fieldLabels.save)}</button>
         </div>;
       })}
     </div>}

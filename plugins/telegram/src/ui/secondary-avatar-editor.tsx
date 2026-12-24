@@ -33,12 +33,12 @@ export function SecondaryAvatarEditor({ label, description, actions, disabled }:
     <summary>{label === "public profile photo" ? tr("Public profile photo") : tr("Personal contact photo")}</summary>
     {open && <>
       <p>{description}</p>
-      {photo === undefined && !loadFailed && <p role="status">{tr("Loading ")}{label}…</p>}
-      {photo === null && <p>{tr("The ")}{label}{tr(" is unavailable.")}</p>}
-      {loadFailed && <p role="alert">{tr("Could not load the ")}{label}. <button type="button" className="mtg-action"
+      {photo === undefined && !loadFailed && <p role="status">{label === "public profile photo" ? tr("Loading public profile photo…") : tr("Loading personal contact photo…")}</p>}
+      {photo === null && <p>{label === "public profile photo" ? tr("The public profile photo is unavailable.") : tr("The personal contact photo is unavailable.")}</p>}
+      {loadFailed && <p role="alert">{label === "public profile photo" ? tr("Could not load the public profile photo.") : tr("Could not load the personal contact photo.")}{" "}<button type="button" className="mtg-action"
         onClick={() => setAttempt((value) => value + 1)}>{tr("Retry")}</button></p>}
       {photo && <>
-        {photo.preview && <img className="mtg-chat-photo-preview" alt={tr("Current {0}", [label])}
+        {photo.preview && <img className="mtg-chat-photo-preview" alt={tr("Current {0}", [tr(label)])}
           src={`data:${photo.preview.mime};base64,${photo.preview.base64}`} />}
         <AvatarEditor label={label} version={photo.version} disabled={disabled} canRemove={photo.version !== null}
           save={actions.save} remove={actions.remove}

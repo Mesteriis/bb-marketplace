@@ -211,7 +211,7 @@ export function TelegramProfile({ actions, music }: { actions: ProfileActions; m
           }} /></label>
           {profile.username && <CopyTelegramPublicLink key={profile.username} name={profile.username} />}
           {!usernameValid && <p>{tr("Use 5–32 letters, digits, or underscores. Start with a letter and end with a letter or digit.")}</p>}
-          {availability && <p role="status">{availability}</p>}
+          {availability && <p role="status">{tr(availability)}</p>}
           <button type="button" className="mtg-action" disabled={busy || !editable || !usernameValid || !usernameChanged}
             onClick={() => void check()}>{tr("Check username")}</button>
           <button type="submit" className="mtg-action" disabled={busy || !usernameValid || !usernameChanged}>

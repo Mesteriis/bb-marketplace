@@ -125,7 +125,7 @@ export function AvatarEditor({ label, version, disabled, save, saveVideo, remove
     if (pending && current !== undefined) void submit(() => save(pending, current), "Photo saved.");
     else if (video && videoReady) void submit(sendVideo, "Video avatar saved.");
   }}>
-    {current !== undefined && <label>{tr("Choose ")}{label} <input type="file" accept={photoAccept} disabled={blocked}
+    {current !== undefined && <label>{tr("Choose ")}{tr(label)} <input type="file" accept={photoAccept} disabled={blocked}
       onChange={(event) => { void choose(event.target.files?.[0]); event.target.value = ""; }} /></label>}
     {current !== undefined && saveVideo && <label>{tr("Choose video avatar ")}<input type="file" accept=".mp4,.mov,video/mp4,video/quicktime" disabled={blocked}
       onChange={(event) => { chooseVideo(event.target.files?.[0]); event.target.value = ""; }} /></label>}
@@ -160,7 +160,7 @@ export function AvatarEditor({ label, version, disabled, save, saveVideo, remove
     {pending && <>
       <img className="mtg-chat-photo-preview" alt={tr("New {0} preview", [tr(label)])} src={`data:image/jpeg;base64,${pending}`} />
       <button type="button" className="mtg-action" disabled={blocked} onClick={() => setPending(undefined)}>{tr("Discard photo")}</button>
-      <button type="submit" className="mtg-action" disabled={blocked}>{tr("Save ")}{label}</button>
+      <button type="submit" className="mtg-action" disabled={blocked}>{tr("Save ")}{tr(label)}</button>
     </>}
     {!pending && !video && remove && removable && typeof current === "string" && (
       confirmRemove ? <div role="group" aria-label={tr("Remove {0}", [tr(label)])}>
@@ -169,7 +169,7 @@ export function AvatarEditor({ label, version, disabled, save, saveVideo, remove
         <button type="button" className="mtg-action" disabled={blocked}
           onClick={() => setConfirmRemove(false)}>{tr("Keep photo")}</button>
       </div> : <button type="button" className="mtg-action" disabled={blocked}
-        onClick={() => setConfirmRemove(true)}>{tr("Remove ")}{label}</button>
+        onClick={() => setConfirmRemove(true)}>{tr("Remove ")}{tr(label)}</button>
     )}
     {error && <p role="alert">{tr(error)}</p>}
     {current === undefined && <button type="button" className="mtg-action" disabled={blocked} onClick={async () => {
@@ -177,7 +177,7 @@ export function AvatarEditor({ label, version, disabled, save, saveVideo, remove
       setError("");
       if (!await refresh()) setError(tr("Could not reload the {0}.", [tr(label)]));
       setBusy(false);
-    }}>{tr("Reload ")}{label}</button>}
+    }}>{tr("Reload ")}{tr(label)}</button>}
     {notice && <p role="status">{tr(notice)}</p>}
   </form>;
 }

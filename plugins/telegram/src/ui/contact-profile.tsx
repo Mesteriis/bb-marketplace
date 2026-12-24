@@ -103,7 +103,7 @@ export function ContactProfile({ id, name, load, startExpanded, launchMainApp, r
     {revokeStatus?.saved && <p role="status">{tr(revokeStatus.label)}{tr(" revoked.")}</p>}
     {revokeStatus && !revokeStatus.saved && <p role="alert">{tr("Could not revoke ")}{tr(revokeStatus.label).toLowerCase()}.</p>}
     {hasApp && <button type="button" className="mtg-action" aria-haspopup="dialog"
-      onClick={() => miniApp.open({ target: { label: profile?.usernames[0] ? `@${profile.usernames[0]}` : name || "Telegram bot" },
+      onClick={() => miniApp.open({ target: { label: profile?.usernames[0] ? `@${profile.usernames[0]}` : name || tr("Telegram bot") },
         entryPoint: ["bot-profile", id], launch: () => hasApp(id),
         handoffUrl: profile?.usernames[0] && `https://t.me/${encodeURIComponent(profile.usernames[0])}?startapp`,
         onClosed: () => { if (profileOwner.current === id) void refresh(); } })}>{tr("Open bot app")}</button>}

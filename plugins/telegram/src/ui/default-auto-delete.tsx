@@ -9,7 +9,13 @@ export type AutoDeleteActions = {
 
 export function AutoDeleteTimer({ actions, chat = false }: { actions: AutoDeleteActions; chat?: boolean }) {
   const { t: tr, plural } = useTelegramLocale();
-  const timer = chat ? "chat timer" : "default timer";
+  const words = chat ? {
+    load: "Could not load the chat timer.", changed: "The chat timer changed in Telegram.", loading: "Loading chat timer…",
+    confirm: "Confirm chat timer", save: "Save chat timer", reload: "Reload chat timer",
+  } : {
+    load: "Could not load the default timer.", changed: "The default timer changed in Telegram.", loading: "Loading default timer…",
+    confirm: "Confirm default timer", save: "Save default timer", reload: "Reload default timer",
+  };
   const [open, setOpen] = useState(false);
   const [current, setCurrent] = useState<ChatAutoDelete | null>();
   const [draft, setDraft] = useState("");
@@ -28,9 +34,9 @@ export function AutoDeleteTimer({ actions, chat = false }: { actions: AutoDelete
       if (!active) return;
       setCurrent(setting);
       setDraft(String(setting?.days ?? ""));
-    }, () => { if (active) setError(tr("Could not load the {0}.", [timer])); });
+    }, () => { if (active) setError(words.load); });
     return () => { active = false; };
-  }, [actions, open, revision, timer]);
+  }, [actions, open, revision, words.load]);
 
   const days = autoDeleteDays.safeParse(draft === "" ? NaN : Number(draft));
   const changed = current?.editable && days.success && days.data !== current.days;
@@ -46,7 +52,7 @@ export function AutoDeleteTimer({ actions, chat = false }: { actions: AutoDelete
         setNotice(chat ? "Chat timer saved." : "Default timer saved.");
       } else {
         setCurrent(undefined);
-        setError(result === "changed" ? tr("The {0} changed in Telegram.", [timer]) : "Telegram did not accept the timer.");
+        setError(result === "changed" ? words.changed : "Telegram did not accept the timer.");
       }
     } catch {
       setCurrent(undefined);
@@ -64,7 +70,7 @@ export function AutoDeleteTimer({ actions, chat = false }: { actions: AutoDelete
   }}>
     <summary>{chat ? tr("Auto-delete messages") : tr("Auto-delete in new chats")}</summary>
     {open && <>
-      {current === undefined && !error && <p role="status">{tr("Loading ")}{timer}…</p>}
+      {current === undefined && !error && <p role="status">{tr(words.loading)}</p>}
       {current === null && <p>{tr("Auto-delete is unavailable for this chat.")}</p>}
       {current && !current.editable && <p>{current.days ? plural(current.days, "Auto-delete after {0} days.", "Auto-delete after {0} days.", [current.days]) : tr("Auto-delete is off.")}{tr(" Changing the timer requires permission in Telegram.")}</p>}
       {current?.editable && <form onSubmit={(event) => { event.preventDefault(); if (changed && !busy) setConfirm(true); }}>
@@ -72,12 +78,12 @@ export function AutoDeleteTimer({ actions, chat = false }: { actions: AutoDelete
         <label>{tr("Auto-delete after (days) ")}<input type="number" min={0} max={365} step={1} required value={draft}
           disabled={busy || confirm} onChange={(event) => { setDraft(event.currentTarget.value); setNotice(""); }} /></label>
         {confirm ? <>
-          <button type="button" className="mtg-action" disabled={busy} onClick={() => void save()}>{tr("Confirm ")}{timer}</button>
+          <button type="button" className="mtg-action" disabled={busy} onClick={() => void save()}>{tr(words.confirm)}</button>
           <button type="button" className="mtg-action" disabled={busy} onClick={() => setConfirm(false)}>{tr("Cancel")}</button>
-        </> : <button type="submit" className="mtg-action" disabled={busy || !changed}>{tr("Save ")}{timer}</button>}
+        </> : <button type="submit" className="mtg-action" disabled={busy || !changed}>{tr(words.save)}</button>}
       </form>}
       {error && <p role="alert">{tr(error)} <button type="button" className="mtg-action"
-        onClick={() => setRevision((value) => value + 1)}>{tr("Reload ")}{timer}</button></p>}
+        onClick={() => setRevision((value) => value + 1)}>{tr(words.reload)}</button></p>}
       {notice && <p role="status">{tr(notice)}</p>}
     </>}
   </details>;
