@@ -1530,6 +1530,9 @@
 .mtg-auto-media-limits { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 11rem), 1fr)); gap: .65rem; margin-block: .65rem; }
 .mtg-auto-media-limits fieldset { min-inline-size: 0; }
 .mtg-auto-media-limits input { display: block; width: 100%; }
+/* Four columns with Russian headings have to fit a 360 px panel. */
+.mtg-network-usage { width: 100%; font-size: .8125rem; }
+.mtg-network-usage :is(th, td) { padding: 2px; }
 .mtg .mtg-downloads-trigger { position: relative; overflow-wrap: anywhere; }
 .mtg-downloads-control { position: relative; width: 100%; }
 .mtg-downloads-progress {

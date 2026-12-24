@@ -138,3 +138,8 @@ test("lays the limits of one chat out like the common ones", () => {
   const { container } = russian(<ChatAutomaticMedia value={limits} defaults={{ photo: 4, video: 5, file: 6 }} save={async (value) => value} />);
   expect(container.querySelectorAll("fieldset > .mtg-auto-media-limits > label")).toHaveLength(3);
 });
+
+// Четыре столбца таблицы сети должны помещаться в панель 360 px: заголовок столбца — одно короткое слово.
+test("heads the network column with one short word", () => {
+  expect(makeTelegramTranslator("ru")("Connection")).toBe("Сеть");
+});

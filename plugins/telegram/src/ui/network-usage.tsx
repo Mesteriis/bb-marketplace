@@ -41,7 +41,7 @@ export function NetworkUsageSettings({ read, reset }: { read: () => Promise<Netw
   }}>
     <summary>{tr("Network usage")}</summary>
     {since && <p>{tr("Data collected since ")}<time dateTime={since.toISOString()}>{since.toLocaleString(uiLocale)}</time>.</p>}
-    {stats && <table>
+    {stats && <table className="mtg-network-usage">
       <caption>{tr("Telegram data usage in BB")}</caption>
       <thead><tr><th scope="col">{tr("Data")}</th><th scope="col">{tr("Connection")}</th><th scope="col">{tr("Sent")}</th><th scope="col">{tr("Received")}</th></tr></thead>
       <tbody>
