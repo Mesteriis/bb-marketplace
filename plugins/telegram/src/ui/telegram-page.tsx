@@ -3277,8 +3277,8 @@ export function TelegramPage({ live, boundChat, draftStorage, navigation, connec
             {matched?.linkedStory && live?.storyActions && <li className="mtg-empty">
               <LinkedStoryPreview key={remoteQuery} target={matched.linkedStory} actions={live.storyActions} />
             </li>}
-            {matched?.error && <li className="mtg-empty" role="alert">{matched.error}</li>}
-            {live?.error && <li className="mtg-empty" role="alert">{live.error}</li>}
+            {matched?.error && <li className="mtg-empty" role="alert">{tr(matched.error)}</li>}
+            {live?.error && <li className="mtg-empty" role="alert">{tr(live.error)}</li>}
             {live?.loading && <li className="mtg-empty" role="status">{tr("Loading chats…")}</li>}
             {!live?.error && !live?.loading && (!remoteQuery || matched && !matched.error && !matched.invite && !matched.folderInvite && !matched.stickerPack && !matched.linkedStory && !matched.linkedStoryAlbum && !matched.linkedBot && !matched.boostChat && !matched.linkedManagedBot) && visible.length === 0 && !hasCommunities
               && !(unreadOnly && loadMoreChats && !remoteQuery) && <li className="mtg-empty">{
@@ -3629,7 +3629,7 @@ export function TelegramPage({ live, boundChat, draftStorage, navigation, connec
               }}>{tr("Saved by chat")}</button>}
             </div>}
           </header>
-          {!sharedLibraryOpen && joinStatus[activeId] && <p className="mtg-send-status" role="status">{joinMessages[joinStatus[activeId]!]}</p>}
+          {!sharedLibraryOpen && joinStatus[activeId] && <p className="mtg-send-status" role="status">{tr(joinMessages[joinStatus[activeId]!])}</p>}
           {!sharedLibraryOpen && !topicsOpen && <PinnedBanner key={activeId} chatId={activeId} memory={pinnedMemory}
             load={showConversation ? live?.loadPinned : undefined} revision={liveRevision} deleted={deletedIds}
             fallback={!live ? active?.pinned : undefined}
@@ -3749,7 +3749,7 @@ export function TelegramPage({ live, boundChat, draftStorage, navigation, connec
               destination="earlier group" open={openMigratedConversation} />}
             {!live && <li className="mtg-date"><span>{tr("Today")}</span></li>}
             {live && active && !previewRows && !selectedHistory?.page?.messages && !selectedHistory?.error && <li className="mtg-empty" role="status">{tr("Loading messages…")}</li>}
-            {selectedHistory?.error && <li className="mtg-empty" role="alert">{selectedHistory.error} <button type="button" className="mtg-action" onClick={() => setHistoryAttempt((attempt) => attempt + 1)}>{tr("Retry")}</button></li>}
+            {selectedHistory?.error && <li className="mtg-empty" role="alert">{tr(selectedHistory.error)} <button type="button" className="mtg-action" onClick={() => setHistoryAttempt((attempt) => attempt + 1)}>{tr("Retry")}</button></li>}
             {live && selectedHistory?.page?.messages && messages.length === 0 && <li className="mtg-empty">{tr("No messages")}</li>}
             <NotePlaybackQueueProvider key={activeId} messages={messages} enabled={!!live && !overlayOpen}>
             {groupMessageTimeline(messages).flatMap(({ day, group, albumKey }) => {
@@ -4014,7 +4014,7 @@ export function TelegramPage({ live, boundChat, draftStorage, navigation, connec
               onClick={() => setAttachments((previous) => ({ ...previous, [activeId]: undefined }))}><X size={17} aria-hidden="true" /></button>
           </div>}
           {active && !overlayOpen && !edit && currentAttachmentStatus?.preparing && <p className="mtg-send-status" role="status">{tr("Preparing photo…")}</p>}
-          {active && !overlayOpen && !edit && currentAttachmentStatus?.error && <p className="mtg-send-status" role="alert">{currentAttachmentStatus.error}</p>}
+          {active && !overlayOpen && !edit && currentAttachmentStatus?.error && <p className="mtg-send-status" role="alert">{tr(currentAttachmentStatus.error)}</p>}
           {active && !overlayOpen && !edit && !canCompose && !composerWaiting && (!migration?.group || !live?.loadNotificationChat) && <p className="mtg-send-status" role="status" data-posting>
             {migration ? tr("This group moved to a supergroup and is read-only.")
               : permissions === undefined ? tr("Checking posting permission…") : permissions === null ? tr("Could not check posting permission.") : tr("Your account cannot send messages in this chat.")}
@@ -4029,7 +4029,7 @@ export function TelegramPage({ live, boundChat, draftStorage, navigation, connec
             {!rememberedField && <span className={slowRights ? "mtg-send-status" : "mtg-visually-hidden"} role="status">{tr("Checking posting permission…")}</span>}
           </div>}
           {active && !overlayOpen && !edit && draftStashNotice?.chatId === activeId &&
-            <p className="mtg-send-status" role="status">{draftStashNotice.text}</p>}
+            <p className="mtg-send-status" role="status">{tr(draftStashNotice.text)}</p>}
           {active && !overlayOpen && !edit && preparedDraft && <LinkDraftInsert draft={preparedDraft}
             currentText={draft} input={draftInput} disabled={cannotInsertLinkDraft}
             currentFormatting={{ styles: formatting.ranges, links: formatting.links }}
@@ -4097,7 +4097,7 @@ export function TelegramPage({ live, boundChat, draftStorage, navigation, connec
                   }, () => setDraftSyncStatus((previous) => ({ ...previous, [activeId]: "Could not save the Telegram draft." })))
                     .finally(() => draftSyncBusy.current.delete(activeId));
                 }}>{draft.trim() ? tr("Save draft to Telegram") : tr("Clear Telegram draft")}</button>
-              {draftSyncStatus[activeId] && <p role="status">{draftSyncStatus[activeId]}</p>}
+              {draftSyncStatus[activeId] && <p role="status">{tr(draftSyncStatus[activeId])}</p>}
             </div></ComposerActionEntry>}
           {active && !overlayOpen && !edit && live?.scheduledMessages && live.cancelScheduledMessage
             && (canSendText || canAttachDocument || canAttachVideo || canAttachPhoto) && !attachment
@@ -4425,6 +4425,6 @@ function InviteResult({ url, invite, join, refresh }: {
     {canJoin && <button type="button" className="mtg-action" disabled={status === "joining"}
       onClick={() => void joinChat()}>{invite.mode === "request" ? tr("Request to join") : payable ? tr("Confirm Stars subscription") : tr("Join")}</button>}
     {status && <p role="status">{payable && status === "unknown"
-      ? tr("Payment status is unconfirmed. Check Stars transactions before trying again.") : joinMessages[status]}</p>}
+      ? tr("Payment status is unconfirmed. Check Stars transactions before trying again.") : tr(joinMessages[status])}</p>}
   </>;
 }
