@@ -153,7 +153,7 @@ test("uses the official Russian terms for stickers, drafts, media, votes and pla
 test("names the conversation's actions and terms consistently", () => {
   const tr = makeTelegramTranslator("ru");
   expect([tr("Save mention notifications"), tr("Save pin notifications"), tr("Save story notifications"), tr("Save story author setting"),
-    tr("Save story notification sound")]).toEqual(["Сохранить упоминания", "Сохранить закреплённые", "Сохранить истории", "Сохранить автора истории", "Сохранить звук историй"]);
+    tr("Save story notification sound")]).toEqual(["Сохранить уведомления об упоминаниях", "Сохранить уведомления о закреплении", "Сохранить уведомления об историях", "Сохранить показ автора", "Сохранить звук историй"]);
   expect([tr("Instant View"), tr("Could not open Instant View."), tr("Live location"), tr("Live photo upload"), tr("Edit checklist"),
     tr("Who viewed this message"), tr("Close viewers"), tr("Stars reaction"), tr("Shuffle"), tr("Retry photo")])
     .toEqual(["Быстрый просмотр", "Не удалось открыть быстрый просмотр.", "Трансляция геопозиции", "Загрузка Live-фотографии", "Изменить список задач",
