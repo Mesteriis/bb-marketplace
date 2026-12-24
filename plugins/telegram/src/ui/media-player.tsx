@@ -686,7 +686,7 @@ export function MediaPlayer({ chatId, messageId, playbackFileId, playbackRevisio
   function positionControl(label: string) {
     const current = Math.min(position, duration);
     const input = <input type="range" aria-label={label} min={0} max={duration || 1} step={0.1}
-      aria-valuetext={duration ? `${formatDuration(Math.floor(current))} of ${formatDuration(Math.floor(duration))}` : undefined}
+      aria-valuetext={duration ? tr("{0} of {1}", [formatDuration(Math.floor(current)), formatDuration(Math.floor(duration))]) : undefined}
       value={current} disabled={!duration} onInput={(event) => {
         const time = Number(event.currentTarget.value);
         if (player.current) player.current.currentTime = time;

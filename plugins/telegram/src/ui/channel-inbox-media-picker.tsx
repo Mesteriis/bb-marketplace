@@ -147,7 +147,7 @@ export function ChannelInboxMediaPicker({ kind, actions, reply, disabled, close,
     </>}
     {selected && <button type="button" className="mtg-action" disabled={locked || loading}
       onClick={() => void submit()}>{kind === "gif" ? tr("Send GIF") : tr("Send sticker")}</button>}
-    <button type="button" className="mtg-action" disabled={sending} onClick={close}>{tr("Close ")}{kind === "gif" ? "GIFs" : tr("stickers")}</button>
+    <button type="button" className="mtg-action" disabled={sending} onClick={close}>{kind === "gif" ? tr("Close GIFs") : tr("Close stickers")}</button>
     {status && <p role="status">{tr(status)}</p>}
     {uncertain && <button type="button" className="mtg-action" onClick={() => {
       setUncertain(false);

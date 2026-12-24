@@ -672,7 +672,10 @@ export function ProfileStories({ id, actions, archive = false, album, management
   const fetchPage = album && actions.albumPage
     ? (chat: string, offset?: number) => actions.albumPage!(chat, album.id, offset)
     : archive ? actions.ownArchive : actions.profile;
-  const section = album?.title ?? (archive ? "My story archive" : "Profile stories");
+  const section = album?.title ?? (archive ? tr("My story archive") : tr("Profile stories"));
+  const retry = album ? tr("Retry loading {0}", [section.toLowerCase()]) : archive ? tr("Retry loading my story archive") : tr("Retry loading profile stories");
+  const loadingText = album ? tr("Loading {0}…", [section.toLowerCase()]) : archive ? tr("Loading my story archive…") : tr("Loading profile stories…");
+  const failure = album ? tr("Could not load {0}.", [section.toLowerCase()]) : archive ? tr("Could not load my story archive.") : tr("Could not load profile stories.");
   const albumStarted = useRef(false);
   useEffect(() => {
     if (album && !albumStarted.current) {
@@ -774,10 +777,10 @@ export function ProfileStories({ id, actions, archive = false, album, management
 
   return <section aria-label={section}>
     {!page && <button type="button" className="mtg-action" disabled={pending} onClick={() => void load()}>
-      {failed ? tr("Retry loading {0}", [section.toLowerCase()]) : album ? tr("Show album stories") : archive ? tr("Show my story archive") : tr("Show profile stories")}
+      {failed ? retry : album ? tr("Show album stories") : archive ? tr("Show my story archive") : tr("Show profile stories")}
     </button>}
-    {pending && <p role="status">{tr("Loading ")}{section.toLowerCase()}…</p>}
-    {failed && <p role="alert">{tr("Could not load ")}{section.toLowerCase()}.</p>}
+    {pending && <p role="status">{loadingText}</p>}
+    {failed && <p role="alert">{failure}</p>}
     {orderError && <p role="alert">{tr(orderError)}</p>}
     {page && !page.stories.length && <p>{album ? tr("No stories in this album.") : archive ? tr("No stories in your archive.") : tr("No published profile stories.")}</p>}
     {!!page?.stories.length && <ul aria-label={album ? tr("Album stories") : archive ? tr("Archived stories") : tr("Published stories")}>{page.stories.map((story) => <li key={story.id} className="mtg-story-actions">

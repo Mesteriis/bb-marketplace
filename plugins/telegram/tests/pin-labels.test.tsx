@@ -24,6 +24,6 @@ test.each([[false, [], /^История от .+: Закрепить$/], [true, [
       view: async () => ({ kind: "photo" as const, caption: "", url: "/fixture" }), viewing: async () => true,
       profileEditable: async () => true, feed: async () => ({ groups: [], more: false }), setProfileOrder: async () => "saved" as const,
     }} /></TelegramLocaleProvider>);
-    fireEvent.click(screen.getByRole("button", { name: "Показать профильные истории" }));
+    fireEvent.click(screen.getByRole("button", { name: "Показать истории профиля" }));
     expect(await screen.findByRole("button", { name })).toBeTruthy();
   });

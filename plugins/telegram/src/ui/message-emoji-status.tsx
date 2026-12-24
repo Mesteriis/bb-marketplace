@@ -24,7 +24,8 @@ export function MessageEmojiStatusTarget({ emoji, label, children }: { emoji: st
   const [open, setOpen] = useState<"pack" | "status">();
   const objectMenu = useObjectContextMenu(emoji);
   if (!status && !pack) return children;
-  const action = pack ? "Open emoji pack" : "emoji status actions";
+  const action = pack ? tr("Open emoji pack") : tr("Emoji status actions");
+  const named = pack ? tr("{0} Open emoji pack", [label]) : tr("{0} emoji status actions", [label]);
   const statusAction = { label: "Emoji status actions", run: () => setOpen("status") } as const;
   const alternate = status && pack ? [statusAction] : [];
   function close() {
@@ -32,7 +33,7 @@ export function MessageEmojiStatusTarget({ emoji, label, children }: { emoji: st
     requestAnimationFrame(() => trigger.current?.focus());
   }
   return <><span className="mtg-emoji-status-target" ref={trigger} role="button" tabIndex={0} aria-haspopup="dialog"
-    aria-label={label ? `${label} ${action}` : action} aria-keyshortcuts="Shift+F10"
+    aria-label={label ? named : action} aria-keyshortcuts="Shift+F10"
     data-context-label={pack ? tr("Open emoji pack") : tr("Emoji status actions")}
     onClick={(event) => {
       const selection = event.currentTarget.ownerDocument.getSelection();

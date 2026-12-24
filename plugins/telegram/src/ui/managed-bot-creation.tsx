@@ -48,7 +48,7 @@ export function LinkedManagedBotDialog({ review, create, close }: {
     setFeedback(undefined);
     const result = await create(review.confirmation, draft).catch(() => "unknown" as const);
     const text = {
-      created: `Created @${draft.username} with ${review.bot} as its managing bot.`,
+      created: tr("Created @{0} with {1} as its managing bot.", [draft.username, review.bot]),
       usernameUnavailable: "Telegram did not accept this username. Try another one.",
       limitReached: "You have reached Telegram’s limit for owned bots.",
       failed: "Could not create the managed bot.",
@@ -63,7 +63,7 @@ export function LinkedManagedBotDialog({ review, create, close }: {
     event.preventDefault();
     if (!dispatching.current) close();
   }}>
-    {feedback && <p role="status" dir="auto">{feedback.text}</p>}
+    {feedback && <p role="status" dir="auto">{tr(feedback.text)}</p>}
     {feedback?.finished ? <button type="button" className="mtg-action" onClick={close}>{tr("Close")}</button>
       : <ManagedBotCreation review={review} busy={busy} submit={(draft) => void submit(draft)} cancel={close} />}
   </dialog>;

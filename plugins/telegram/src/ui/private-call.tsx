@@ -55,7 +55,7 @@ export function PrivateCallBanner({ call, act, frameRoute }: { call: PrivateCall
   }
 
   const label = call.video && call.phase === "incoming" ? tr("Incoming video call")
-    : call.video && call.phase === "active" ? tr("Video call") : phaseLabel[call.phase];
+    : call.video && call.phase === "active" ? tr("Video call") : tr(phaseLabel[call.phase]);
   return <aside className="mtg-message-notification" aria-label={tr("Telegram call")}>
     <div role="status"><strong>{label}</strong> <bdi>{call.name}</bdi></div>
     {call.phase === "active" && call.frameTicket && frameRoute && <div className="mtg-call-video">

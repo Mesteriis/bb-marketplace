@@ -19,7 +19,7 @@ export function SharedContactCard({ contact, chatId, messageId, actionable }: {
   const userId = contact.userId;
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(false);
-  const name = [contact.firstName, contact.lastName].filter(Boolean).join(" ") || "Shared contact";
+  const name = [contact.firstName, contact.lastName].filter(Boolean).join(" ") || tr("Shared contact");
   useEffect(() => () => pending.current?.abort(), []);
 
   async function messageContact(userId: string) {

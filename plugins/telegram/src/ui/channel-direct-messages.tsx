@@ -905,7 +905,7 @@ function ChannelInboxThread({ channelId, inboxId, topic, load, loadMessage, edit
           const replyId = message.replyTo;
           const replyUnavailable = replyId !== undefined && deletedIds.current.has(replyId);
           const canOpenReply = !!loadMessageContext && !!replyId && !replyUnavailable;
-          const replyText = replyUnavailable ? "Original message unavailable" : message.replyQuote ?? "Earlier message";
+          const replyText = replyUnavailable ? tr("Original message unavailable") : message.replyQuote ?? tr("Earlier message");
           return <li key={message.id} data-context-object data-message-id={message.id} className="mtg-channel-inbox-message">
             {selection.checkbox(message)}
             <div><strong><bdi>{message.author}</bdi></strong> <MessageTimestamp message={message} /></div>
