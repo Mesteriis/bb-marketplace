@@ -80,8 +80,8 @@ test.each([
 });
 
 test.each([
-  [1, "Отметить «Гость» прочитанным"],
-  [0, "Отметить «Гость» непрочитанным"],
+  [1, "Отметить как прочитанное: Гость"],
+  [0, "Отметить как непрочитанное: Гость"],
 ] as const)("names the inbox read button in whole Russian (unread %i)", async (unread, name) => {
   const inbox = { id: "-43", name: "Входящие", initials: "В", color: "#246dbd", subtitle: "Channel inbox", messages: [] };
   russian(<ChannelDirectMessages id="-42" channelName="Канал" load={async () => inbox} open={vi.fn()}
