@@ -97,3 +97,10 @@ test.each([
   await screen.findByText(title);
   expect(container.querySelector("legend")!.textContent).toBe(title);
 });
+
+// На снимке 360 px: «Сохранить закреплённые» и «Сохранить истории» читались как сохранение сообщений и историй.
+test("says that the save buttons keep a notification setting", () => {
+  const ru = makeTelegramTranslator("ru");
+  expect(["Save pin notifications", "Save mention notifications", "Save story notifications", "Save story author setting"].map((key) => ru(key)))
+    .toEqual(["Сохранить уведомления о закреплении", "Сохранить уведомления об упоминаниях", "Сохранить уведомления об историях", "Сохранить показ автора"]);
+});
