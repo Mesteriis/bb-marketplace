@@ -152,3 +152,12 @@ test.each([
   russian(<RecipientFolderSelect folders={[{ id: 1, title: "Работа" }]} select={() => {}} defaultLabel={label} />);
   expect(screen.getByRole<HTMLSelectElement>("combobox").options[0]!.textContent).toBe(expected);
 });
+
+// Типы данных сети названы в одном числе, как старые «Голосовое сообщение» и «Стикер».
+test("names network data types in the singular", () => {
+  const ru = makeTelegramTranslator("ru");
+  expect(["Self Destructing Voice Note", "Self Destructing Video Note", "Self Destructing Photo", "Self Destructing Video", "Self Destructing Live Photo Video",
+    "Live Photo Video", "Notification Sound", "Photo Story", "Video Story", "Thumbnail", "Secret", "Secret Thumbnail", "Secure", "Voice Note"].map((key) => ru(key)))
+    .toEqual(["Исчезающее голосовое сообщение", "Исчезающее видеосообщение", "Исчезающее фото", "Исчезающее видео", "Исчезающее видео Live-фотографии",
+      "Видео Live-фотографии", "Звук уведомления", "Фото в истории", "Видео в истории", "Миниатюра", "Файл секретного чата", "Миниатюра секретного чата", "Файл Telegram Passport", "Голосовое сообщение"]);
+});
