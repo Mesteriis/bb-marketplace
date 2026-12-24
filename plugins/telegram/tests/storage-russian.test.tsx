@@ -69,7 +69,7 @@ test("words the storage settings lines that had no key", () => {
 
 // «Active» общий с фильтром загрузок («Активные»); у одного бота нужна своя подпись.
 test("says in the singular that the business bot is active", async () => {
-  russian(<ChatBusinessBot id="-42" actions={{ load: async () => ({ botId: "7", paused: false, canReply: true }), change: async () => "saved" } as never} />);
+  russian(<ChatBusinessBot id="-42" actions={{ read: async () => ({ botId: "7", paused: false, canReply: true }), change: async () => "saved" } as never} />);
   fireEvent.click(screen.getByRole("button", { name: "Доступ бизнес-ботов" }));
   expect(await screen.findByText(/· Активен$/)).toBeTruthy();
 });
