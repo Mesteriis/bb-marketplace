@@ -18,7 +18,6 @@ export function StickerPackLibrary({ actions, onChanged, emoji = false }: {
 }) {
   const { t: tr } = useTelegramLocale();
   const packLabel = emoji ? tr("emoji pack") : tr("sticker pack");
-  const title = emoji ? "Emoji pack" : "Sticker pack";
   const [ordering, setOrdering] = useState(false);
   const [view, setView] = useState<"installed" | "archived" | "owned">();
   const [page, setPage] = useState<Page>();
@@ -99,7 +98,7 @@ export function StickerPackLibrary({ actions, onChanged, emoji = false }: {
   return <div className="mtg-media-choices">
     <button type="button" className="mtg-action" disabled={pending || ordering} aria-expanded={!!view}
       onClick={() => select(view ? undefined : "installed")}>{tr(emoji ? "Manage emoji packs" : "Manage sticker packs")}</button>
-    {view && <div role="region" aria-label={tr("{0} management", [title])}>
+    {view && <div role="region" aria-label={emoji ? tr("Emoji pack management") : tr("Sticker pack management")}>
       <button type="button" className="mtg-action" disabled={pending || ordering} aria-pressed={view === "installed"}
         onClick={() => { if (view !== "installed") select("installed"); }}>{tr("Installed")}</button>
       <button type="button" className="mtg-action" disabled={pending || ordering} aria-pressed={view === "archived"}
@@ -117,7 +116,7 @@ export function StickerPackLibrary({ actions, onChanged, emoji = false }: {
           onSaved={(_, packs) => {
             setPage({ packs, next: null });
             setOrdering(false);
-            setNotice(tr("{0} order saved.", [title]));
+            setNotice(emoji ? "Emoji pack order saved." : "Sticker pack order saved.");
             if (mounted.current) onChanged();
           }} reload={() => { setOrdering(false); setPage(undefined); setRevision((value) => value + 1); }}
           close={() => setOrdering(false)} />

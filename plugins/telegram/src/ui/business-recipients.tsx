@@ -23,7 +23,7 @@ export function BusinessRecipientEditor({ label, recipients, knownChats, findRec
     {Object.entries(categories).map(([key, label]) => {
       const field = key as keyof typeof categories;
       return <label key={field}><input type="checkbox" checked={recipients[field]}
-        onChange={(event) => setRecipients({ ...recipients, [field]: event.target.checked })} />{label}</label>;
+        onChange={(event) => setRecipients({ ...recipients, [field]: event.target.checked })} />{tr(label)}</label>;
     })}
     <SelectedPrivateChats selected={recipients.chats} known={knownChats} find={findRecipients}
       change={(chats) => setRecipients({ ...recipients, chats })} />
@@ -56,7 +56,7 @@ export function SelectedPrivateChats({ selected, known, find, change, label = "F
     finally { if (call.current === id) setBusy(false); }
   }
   return <>
-    <label>{label} <input type="search" value={query} maxLength={128}
+    <label>{tr(label)} <input type="search" value={query} maxLength={128}
       onChange={(event) => {
         call.current++;
         setQuery(event.target.value); setMatches(undefined); setBusy(false); setError(false);

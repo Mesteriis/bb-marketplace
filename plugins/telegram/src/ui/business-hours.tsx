@@ -127,7 +127,7 @@ function BusinessHoursBoundary({ label, value, end, change }: {
       const day = Number(event.target.value);
       change({ day, time: day === (end ? 8 : 7) ? "00:00" : value.time });
     }}>
-      {days.map((day, index) => <option key={day} value={index}>{day}</option>)}
+      {days.map((day, index) => <option key={day} value={index}>{tr(day)}</option>)}
       <option value={7}>{tr("Next Monday")}</option>
       {end && <option value={8}>{tr("Next Tuesday at midnight")}</option>}
     </select></label>
