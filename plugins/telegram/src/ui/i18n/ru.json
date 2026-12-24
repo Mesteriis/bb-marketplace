@@ -2236,7 +2236,7 @@
   "End voting for everyone?": "Остановить опрос для всех?",
   "Enlarge Telegram photo": "Увеличить фото",
   "Enlarged Telegram photo": "Увеличенное фото Telegram",
-  "Enter": "Ввести",
+  "Enter": "Входить",
   "Enter 1 to 20 different emoji for the sticker.": "Введите для стикера от 1 до 20 разных эмодзи.",
   "Enter 1 to 20 different emoji.": "Введите от 1 до 20 различных смайликов.",
   "Enter a valid date.": "Введите правильную дату.",
@@ -6061,5 +6061,6 @@
   "Note": "Нота",
   "Palette": "Палитра",
   "Private": "Личные",
-  "Custom": "Свои"
+  "Custom": "Свои",
+  "Bot active": "Активен"
 }

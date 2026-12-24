@@ -3,6 +3,7 @@
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import type { ReactElement } from "react";
 import { afterEach, expect, test } from "vitest";
+import { ChatBusinessBot } from "../src/ui/chat-business-bot.tsx";
 import { ChatAutomaticMedia } from "../src/ui/automatic-media.tsx";
 import { FolderNavigation } from "../src/ui/folder-navigation.tsx";
 import { FolderSettings } from "../src/ui/folder-settings.tsx";
@@ -64,4 +65,11 @@ test("words the storage settings lines that had no key", () => {
     .toEqual(["С уведомлениями", "Настройка", "Кот", "Корона", "Дом", "Лайк", "Лампочка", "Учёба"]);
   expect([ru("Include"), ru("Folder order"), ru("Search downloads"), ru("Server"), ru("Load shareable chats")])
     .toEqual(["Включить", "Порядок папок", "Найти", "Сервер", "Выбрать чаты для ссылки"]);
+});
+
+// «Active» общий с фильтром загрузок («Активные»); у одного бота нужна своя подпись.
+test("says in the singular that the business bot is active", async () => {
+  russian(<ChatBusinessBot id="-42" actions={{ load: async () => ({ botId: "7", paused: false, canReply: true }), change: async () => "saved" } as never} />);
+  fireEvent.click(screen.getByRole("button", { name: "Доступ бизнес-ботов" }));
+  expect(await screen.findByText(/· Активен$/)).toBeTruthy();
 });

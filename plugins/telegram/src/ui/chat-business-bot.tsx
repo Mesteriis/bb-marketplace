@@ -60,7 +60,7 @@ export function ChatBusinessBot({ id, actions }: { id: string; actions: ChatBusi
     {view === null && <p>{tr("No Business bot has access to this chat.")}</p>}
     {view && <>
       <p><bdi>{view.identity?.name ?? tr("Bot {0}", [view.botId])}</bdi>
-        {view.identity?.username ? <> <bdi>@{view.identity.username}</bdi></> : null} · {view.paused ? tr("Paused") : tr("Active")}</p>
+        {view.identity?.username ? <> <bdi>@{view.identity.username}</bdi></> : null} · {view.paused ? tr("Paused") : tr("Bot active")}</p>
       <p>{view.canReply ? tr("Can reply in this chat.") : tr("Cannot reply in this chat.")}</p>
       {confirm ? <div role="group" aria-label={tr("Confirm removing bot access")}>
         <p>{tr("Remove the Business bot from this chat?")}</p>
