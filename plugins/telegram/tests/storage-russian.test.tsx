@@ -9,7 +9,7 @@ import { DownloadQueueDialog } from "../src/ui/download-queue.tsx";
 import { NetworkUsageSettings } from "../src/ui/network-usage.tsx";
 import { PrivacyExceptions } from "../src/ui/privacy-exceptions.tsx";
 import { FolderGlyph } from "../src/ui/folder-glyph.tsx";
-import { FolderNavigation } from "../src/ui/folder-navigation.tsx";
+import { FolderNavigation, RecipientFolderSelect } from "../src/ui/folder-navigation.tsx";
 import { FolderSettings } from "../src/ui/folder-settings.tsx";
 import { makeTelegramTranslator, TelegramLocaleProvider } from "../src/ui/i18n/index.tsx";
 import { ProxySettings } from "../src/ui/proxy-settings.tsx";
@@ -142,4 +142,13 @@ test("lays the limits of one chat out like the common ones", () => {
 // Четыре столбца таблицы сети должны помещаться в панель 360 px: заголовок столбца — одно короткое слово.
 test("heads the network column with one short word", () => {
   expect(makeTelegramTranslator("ru")("Connection")).toBe("Сеть");
+});
+
+// Первый пункт выбора папки получателя приходил константой и стоял без перевода.
+test.each([
+  ["All chats", "Все чаты"],
+  ["Current chat list", "Текущий список чатов"],
+] as const)("translates the «%s» choice of the recipient folder", (label, expected) => {
+  russian(<RecipientFolderSelect folders={[{ id: 1, title: "Работа" }]} select={() => {}} defaultLabel={label} />);
+  expect(screen.getByRole<HTMLSelectElement>("combobox").options[0]!.textContent).toBe(expected);
 });

@@ -21,7 +21,7 @@ export function RecipientFolderSelect({ folders, selected, select, defaultLabel,
   const options = folderChoices(folders);
   return <label className="mtg-recipient-folder">{tr("Recipient folder ")}<select value={selected ?? ""} disabled={disabled}
     onChange={(event) => select(options.find(({ id }) => String(id) === event.currentTarget.value)?.id)}>
-    <option value="">{defaultLabel}</option>
+    <option value="">{tr(defaultLabel)}</option>
     {options.map(({ id, label }) => <option key={id} value={id}>{label}</option>)}
   </select></label>;
 }
