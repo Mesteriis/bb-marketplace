@@ -226,7 +226,7 @@ export function CacheSettings({ historyStorage, read, setLimit, clear, clearChat
   function clearMedia(category?: ClearableCacheCategory) {
     void run(() => category ? clear(category) : clear(), "Could not clear the cache.", (result) => {
       if (result.cleanupDeferred) return "Retry cache cleanup after the active media transfer finishes.";
-      if (category) return tr("Cleanup finished for {0}. Telegram reports {1} total still on disk.", [tr(cacheCategoryLabels[category]), formatSize(result.bytes)]);
+      if (category) return tr("Cleanup finished for {0}. Telegram reports {1} total still on disk.", [tr(cacheCategoryLabels[category]).toLowerCase(), formatSize(result.bytes)]);
       return result.bytes === 0 ? "Media cache cleared."
         : tr("Cleanup finished. Telegram reports {0} still on disk.", [formatSize(result.bytes)]);
     });
