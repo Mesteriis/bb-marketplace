@@ -41,3 +41,15 @@ test("asks before transferring a gift with the fee, and can go back without tran
   fireEvent.click(screen.getByRole("button", { name: "Выбрать другого получателя" }));
   expect(confirmTransfer).not.toHaveBeenCalled();
 });
+
+test.each([[1, "Остался 1 подарок"], [3, "Осталось 3 подарка"], [25, "Осталось 25 подарков"]])(
+  "counts the gifts left in an auction: %s", async (remaining, expected) => {
+    render(<TelegramLocaleProvider preference="ru"><ProfileGifts id="42" actions={{ collections: async () => [],
+      catalog: async () => [{ id: "13", title: "Торт", stars: 0, auctionId: "a", premiumOnly: false }],
+      auction: async () => ({ state: "active" as const, canBid: false, startsAt: 1700000000, endsAt: 1900000000, remaining }),
+      load: async () => ({ total: 0, gifts: [], next: null }) }} /></TelegramLocaleProvider>);
+    fireEvent.click(screen.getByRole("button", { name: "Подарки" }));
+    fireEvent.click(screen.getByRole("button", { name: "Открыть каталог подарков" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Посмотреть аукцион" }));
+    expect(await screen.findByText(expected)).toBeTruthy();
+  });

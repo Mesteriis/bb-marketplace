@@ -319,7 +319,7 @@ function GiftAuctionDetails({ id, recipient, giftId, auctionId, load, actions }:
         {auction.roundEndsAt && <div>{tr("Round ends ")}<AuctionTime timestamp={auction.roundEndsAt} /></div>}
         <div>{tr("Auction ends ")}<AuctionTime timestamp={auction.endsAt} /></div>
         {auction.minBid !== undefined && <div>{tr("Minimum bid: ")}{plural(auction.minBid, "{0} Stars", "{0} Stars", [catalogNumber.format(auction.minBid)])}</div>}
-        {auction.remaining !== undefined && <div>{catalogNumber.format(auction.remaining)}{tr(" gifts left")}</div>}
+        {auction.remaining !== undefined && <div>{plural(auction.remaining, "{0} gift left", "{0} gifts left", [catalogNumber.format(auction.remaining)])}</div>}
         {auction.ownBid !== undefined && <div>{tr("Your bid: ")}{plural(auction.ownBid, "{0} Stars", "{0} Stars", [catalogNumber.format(auction.ownBid)])}</div>}
       </>}
       {auction?.state === "active" && auction.canBid && threshold !== undefined && recipient
