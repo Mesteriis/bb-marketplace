@@ -1610,8 +1610,7 @@ export function MiniAppDialog({ target, launch, close, closeSession, sendData, h
       if (!active.current) return;
       if (result === "sent") {
         finishClose();
-      } else setReplyStatus(result === "unknown" ? "Could not confirm. Check the chat before retrying."
-        : "Not done: the data was not sent to the bot.");
+      } else setReplyStatus("Could not confirm. Check the chat before retrying.");
     } catch {
       if (active.current) setReplyStatus("Could not confirm. Check the chat before retrying.");
     } finally {

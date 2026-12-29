@@ -40,6 +40,12 @@ export function TelegramDevices({ load, terminate, approve, terminateOthers, ina
     return () => { current = false; };
   }, [open, load, revision]);
 
+  // "false" also means the session is already gone, so the list is read again instead of claiming an outcome.
+  function unconfirmedSignOut() {
+    setRevision((value) => value + 1);
+    setNotice("Could not confirm. Check the device list before retrying.");
+  }
+
   async function remove(device: TelegramDevice) {
     if (device.current || busy) return;
     setBusy(true);
@@ -47,12 +53,12 @@ export function TelegramDevices({ load, terminate, approve, terminateOthers, ina
     setNotice("");
     try {
       if (!await terminate(device)) {
-        setError("Not done: the session was not terminated.");
+        unconfirmedSignOut();
         return;
       }
       setDevices((previous) => previous?.filter(({ id }) => id !== device.id));
       setNotice("Session terminated.");
-    } catch { setError("Could not confirm. Check the device list before retrying."); }
+    } catch { unconfirmedSignOut(); }
     finally { setBusy(false); setReview(undefined); }
   }
 

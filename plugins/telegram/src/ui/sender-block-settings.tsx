@@ -38,7 +38,7 @@ export function SenderBlockSettings({ chatId, actions }: { chatId: string; actio
     try {
       const applied = await actions.change(chatId, value, confirm.next);
       setValue(applied ? confirm.next : undefined);
-      if (!applied) setError("Not done: the block status was not changed.");
+      if (!applied) setError("Could not confirm. Check the block status before retrying.");
     } catch {
       setValue(undefined);
       setError("Could not confirm. Check the block status before retrying.");

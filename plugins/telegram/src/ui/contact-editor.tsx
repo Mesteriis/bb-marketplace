@@ -46,6 +46,12 @@ export function ContactEditor({ chatId, actions }: { chatId: string; actions: Co
     return () => { active = false; };
   }, [actions, chatId, open, revision]);
 
+  // The removal may have happened: show the card as Telegram has it now.
+  function unconfirmedRemoval() {
+    setRevision((current) => current + 1);
+    setStatus("Could not confirm. Check your contacts before retrying.");
+  }
+
   async function change(remove: boolean) {
     if (!value || busy) return;
     setBusy(true);
@@ -54,12 +60,16 @@ export function ContactEditor({ chatId, actions }: { chatId: string; actions: Co
     try {
       const applied = remove ? await actions.remove(chatId, value) : await actions.save(chatId, value, { first, last });
       if (!applied) {
-        setError(remove ? "Not done: the contact was not removed." : "The contact changed or is unavailable. Reload before retrying.");
+        if (remove) unconfirmedRemoval();
+        else setError("The contact changed or is unavailable. Reload before retrying.");
         return;
       }
       setRevision((current) => current + 1);
       setStatus(remove ? "Contact removed." : "Contact saved.");
-    } catch { setError(remove ? "Could not confirm. Check your contacts before retrying." : "Telegram could not update this contact."); }
+    } catch {
+      if (remove) unconfirmedRemoval();
+      else setError("Telegram could not update this contact.");
+    }
     finally { setBusy(false); setConfirm(false); }
   }
 

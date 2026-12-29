@@ -117,7 +117,7 @@ export function ChatInvites({ chatId, actions }: { chatId: string; actions: Chat
     try {
       if (!await action(chatId, link)) {
         if (!revoked) throw new Error("Invite change was not confirmed.");
-        setStatus("Not done: the invite was not deleted.");
+        setStatus("Could not confirm. Check the invite links before retrying.");
         return;
       }
       setPage((previous) => previous && { ...previous, links: previous.links.filter((row) => row.link !== link) });

@@ -305,7 +305,7 @@ export function ChatMembers({ chatId, load, ban, unban, moderate, setTag, saveAd
                 {!communityReview.impact.canBan && <p>{tr("Removing the member’s owned chats requires the right to edit the community chat list.")}</p>}
                 <button type="button" className="mtg-action" disabled={loading || savingModeration || !communityReview.impact.canBan}
                   onClick={() => void applyModeration(() => communityModeration.ban({ id: chatId, userId: id, communityId: communityReview.impact.communityId,
-                    joined: communityReview.impact.joined.map((chat) => chat.id), owned: communityReview.impact.owned.map((chat) => chat.id) }), "Not done: member permissions were not changed.")}>{tr("Confirm community ban")}</button>
+                    joined: communityReview.impact.joined.map((chat) => chat.id), owned: communityReview.impact.owned.map((chat) => chat.id) }))}>{tr("Confirm community ban")}</button>
                 <button type="button" className="mtg-action" disabled={savingModeration} onClick={() => setCommunityReview(undefined)}>{tr("Cancel community ban")}</button>
               </div>
               : <button type="button" className="mtg-action" disabled={loading || savingModeration || communityLoading}
@@ -351,7 +351,7 @@ export function ChatMembers({ chatId, load, ban, unban, moderate, setTag, saveAd
                 <p>{tr("Lift any ban for ")}<bdi>{name}</bdi>{tr(" across ")}<bdi>{communityUnban.target.community}</bdi>?</p>
                 <button type="button" className="mtg-action" disabled={loading || savingModeration}
                   onClick={() => void applyModeration(() => communityModeration.unban!({ id: chatId, memberId: id,
-                    communityId: communityUnban.target.communityId, bannedUntil: communityUnban.bannedUntil }), "Not done: member permissions were not changed.")}>{tr("Confirm community unban")}</button>
+                    communityId: communityUnban.target.communityId, bannedUntil: communityUnban.bannedUntil }))}>{tr("Confirm community unban")}</button>
                 <button type="button" className="mtg-action" disabled={savingModeration}
                   onClick={() => setCommunityUnban(undefined)}>{tr("Cancel community unban")}</button>
               </div>

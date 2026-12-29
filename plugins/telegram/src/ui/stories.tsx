@@ -1220,7 +1220,7 @@ function StoryPlayer({ id, story, actions, viewed, managed, next }: {
     setManageFailed("");
     try {
       if (!await actions.manage(id, story, action)) {
-        setManageFailed("Not done: the story was not changed.");
+        setManageFailed("Could not confirm. Check the story before retrying.");
         return;
       }
       if (action !== "delete") setView((current) => current && { ...current, profileVisibility: action === "showOnProfile" });

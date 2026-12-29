@@ -1,16 +1,18 @@
 // @vitest-environment jsdom
 // Две формы сообщения о неизвестном исходе: безвредное действие и действие с последствиями; отказ самого вызова говорит прямо.
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
-import { afterEach, expect, test } from "vitest";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { afterEach, expect, test, vi } from "vitest";
 import ru from "../src/ui/i18n/ru.json";
 import { TelegramLocaleProvider } from "../src/ui/i18n/index.tsx";
 import { ContactBirthdaySuggestion } from "../src/ui/contact-birthday-suggestion.tsx";
 import { ContactEditor } from "../src/ui/contact-editor.tsx";
 import { DownloadQueue } from "../src/ui/download-queue.tsx";
 import { StarSubscriptions } from "../src/ui/star-subscriptions.tsx";
+import { BlockedSenders } from "../src/ui/blocked-senders.tsx";
+import { TelegramDevices } from "../src/ui/telegram-devices.tsx";
 
 afterEach(cleanup);
-const lost = async (): Promise<never> => { throw new Error("Connection lost"); };
+const lost = vi.fn().mockRejectedValue(new Error("Connection lost"));
 const word = (language: "en" | "ru", key: string) => language === "en" ? key : (ru as Record<string, string>)[key]!;
 const open = (summary: string) => {
   const details = screen.getByText(summary).closest("details")!;
@@ -35,7 +37,7 @@ test.each(outcomes(["Could not confirm. Check the chat before retrying.", "Не 
 });
 
 test.each(outcomes(["Could not confirm. Check your contacts before retrying.", "Не удалось подтвердить. Проверьте список контактов перед повтором."],
-  ["Not done: the contact was not removed.", "Не выполнено: контакт не удалён."], false))(
+  ["Could not confirm. Check your contacts before retrying.", "Не удалось подтвердить. Проверьте список контактов перед повтором."], false))(
   "removing a contact (%s, %s)", async (language, _, remove, text) => {
   render(<TelegramLocaleProvider preference={language}><ContactEditor chatId="42" actions={{
     load: async () => ({ id: "43", first: "Anna", last: "", saved: true, shared: false }) as never, save: async () => true, remove: remove as never }} /></TelegramLocaleProvider>);
@@ -65,4 +67,29 @@ test.each(outcomes(["Could not confirm.", "Не удалось подтверд�
     change: async () => true, save: async () => true, clearCompleted: clearCompleted as never }} /></TelegramLocaleProvider>);
   fireEvent.click(await screen.findByRole("button", { name: word(language, "Clear completed downloads") }));
   expect(await screen.findByText(text)).toBeTruthy();
+});
+
+const contactCopy = { id: "43", first: "Anna", last: "", saved: true, shared: false };
+test("reads the contact card again after a lost removal", async () => {
+  let removed = false;
+  render(<ContactEditor chatId="42" actions={{ load: async () => ({ ...contactCopy, saved: !removed }) as never, save: async () => true,
+    remove: (async () => { removed = true; throw new Error("Connection lost"); }) as never }} />);
+  open("Contact");
+  fireEvent.click(await screen.findByRole("button", { name: "Remove contact" }));
+  fireEvent.click(screen.getByRole("button", { name: "Confirm removal" }));
+  await screen.findByText("Could not confirm. Check your contacts before retrying.");
+  await waitFor(() => expect(screen.queryByRole("button", { name: "Remove contact" })).toBeNull());
+});
+
+const session = { id: "2", current: false, application: "Fixture app", applicationVersion: "1", official: true, device: "Phone",
+  platform: "iOS", systemVersion: "1", signedInAt: 1700000000, lastActiveAt: 1700000000, address: "", location: "", passwordPending: false };
+test.each([["lost answer", lost], ["refusal", vi.fn().mockResolvedValue(false)]] as const)(
+  "reads the device list again after an unconfirmed sign-out (%s)", async (_, terminate) => {
+  const load = vi.fn().mockResolvedValueOnce([session]).mockResolvedValue([]);
+  render(<TelegramDevices initialOpen load={load} terminate={terminate as never} />);
+  fireEvent.click(await screen.findByRole("button", { name: /Terminate/ }));
+  fireEvent.click(screen.getByRole("button", { name: /Confirm/ }));
+  expect(await screen.findByText("Could not confirm. Check the device list before retrying.")).toBeTruthy();
+  await waitFor(() => expect(screen.queryByText("Fixture app", { exact: false })).toBeNull());
+  expect(load).toHaveBeenCalledTimes(2);
 });

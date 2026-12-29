@@ -178,7 +178,7 @@ function CommunityBanList({ id, load, unban }: {
             setPending(0);
           }
           setStatus(result === "communityUnbanned" ? "Community ban removed."
-            : result === "changed" ? "The ban list changed. Review the updated list." : "Not done: the ban was not removed.");
+            : result === "changed" ? "The ban list changed. Review the updated list." : "Could not confirm. Check the member list before retrying.");
         } catch { setStatus("Could not confirm. Check the member list before retrying."); }
         finally { setReview(undefined); setSaving(false); }
       }}>{tr("Confirm unban")}</button>
@@ -330,7 +330,7 @@ function CommunityDelete({ group, remove, deleted, reload }: {
         try {
           const result = await remove({ id: group.id, expected: group.name });
           if (result === "deleted") deleted();
-          else setError(result === "changed" ? "The community changed in Telegram." : "Not done: the community was not deleted.");
+          else setError(result === "changed" ? "The community changed in Telegram." : "Could not confirm. Check your communities before retrying.");
         } catch { setError("Could not confirm. Check your communities before retrying."); }
         finally { setBusy(false); }
       }}>{tr("Confirm delete community")}</button>

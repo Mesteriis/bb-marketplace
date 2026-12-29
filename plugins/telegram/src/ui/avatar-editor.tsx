@@ -116,7 +116,7 @@ export function AvatarEditor({ label, version, disabled, save, saveVideo, remove
       setCurrent(undefined);
       setPending(undefined);
       setVideo(undefined);
-      setError(tr("Could not confirm the {0} update. Reload it before retrying.", [tr(label)]));
+      setError("Could not confirm. Check the photo before retrying.");
     } finally { setBusy(false); }
   }
 

@@ -3328,7 +3328,7 @@ test.each(["sent", "failed", "unknown"] as const)("reviews Mini App reply data a
     expect(sendData).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole("button", { name: "Send data to bot" }));
     if (result !== "sent") {
-      await screen.findByText(result === "failed" ? "Not done: the data was not sent to the bot."
+      await screen.findByText(result === "failed" ? "Could not confirm. Check the chat before retrying."
         : "Could not confirm. Check the chat before retrying.");
       expect(close).not.toHaveBeenCalled();
       fireEvent(window, new MessageEvent("message", { data, origin: "null", source: frame.contentWindow }));
@@ -15678,6 +15678,31 @@ test("reviews an unban from the community ban list and reloads the first page", 
   expect(bans.mock.calls).toEqual([["7", 0], ["7", 3], ["7", 0]]);
 });
 
+test("does not claim a community unban failed when the answer may follow a success", async () => {
+  const { CommunityBrowser } = await import("../src/ui/community-browser.tsx");
+  const sender = { kind: "chat" as const, id: "-42" };
+  const bans = vi.fn().mockResolvedValueOnce({ canUnban: true, members: [], next: 3 })
+    .mockResolvedValueOnce({ canUnban: true, members: [{ sender, name: "Fixture channel", bannedUntil: 0 }], next: null })
+    .mockResolvedValueOnce({ canUnban: true, members: [], next: null });
+  const unban = vi.fn().mockResolvedValue("unavailable");
+  const { container } = render(<CommunityBrowser actions={{
+    list: async () => [{ id: "7", name: "Fixture community" }], chats: async () => [],
+    moderationCounts: async () => ({ administrators: 1, banned: 1, chatRequests: 0 }), bannedMembers: bans, unbanListedMember: unban,
+  }} loadChat={async () => null} openChat={vi.fn()} />);
+  const dialog = container.querySelector("dialog")!;
+  dialog.showModal = () => { dialog.open = true; };
+  fireEvent.click(screen.getByRole("button", { name: "Communities" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Fixture community" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Show banned members" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Load more banned members" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Unban Fixture channel" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Cancel unban" }));
+  expect(unban).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole("button", { name: "Unban Fixture channel" }));
+  fireEvent.click(screen.getByRole("button", { name: "Confirm unban" }));
+  expect(await screen.findByText("Could not confirm. Check the member list before retrying.")).toBeTruthy();
+});
+
 test("opens the community ban list on request and paginates without duplicate members", async () => {
   const { CommunityBrowser } = await import("../src/ui/community-browser.tsx");
   const first = { sender: { kind: "user" as const, id: "81" }, name: "Fixture user", bannedUntil: 0 };
@@ -16008,7 +16033,7 @@ test("requires confirmation and removes a deleted story from its profile list", 
   fireEvent.click(await screen.findByRole("button", { name: "Delete story" }));
   expect(manage).not.toHaveBeenCalled();
   fireEvent.click(screen.getByRole("button", { name: "Confirm deletion" }));
-  await screen.findByText("Not done: the story was not changed.");
+  await screen.findByText("Could not confirm. Check the story before retrying.");
   fireEvent.click(screen.getByRole("button", { name: "Confirm deletion" }));
   await screen.findByText("No published profile stories.");
   expect(manage.mock.calls).toEqual([["42", 8, "delete"], ["42", 8, "delete"]]);
