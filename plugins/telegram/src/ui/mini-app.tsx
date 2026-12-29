@@ -162,6 +162,16 @@ function InlineChatPicker<T extends RequestedChat>({ find, choose, disabled, sel
   </div>;
 }
 
+// Целая фраза на каждый вид чата: вставленное слово не склоняется.
+const newChatPhrases = {
+  group: { private: "Create a private group", public: "Create a public group", name: "New group name",
+    find: "Anyone can find this group by its public username.", create: "Create group" },
+  forum: { private: "Create a private forum", public: "Create a public forum", name: "New forum name",
+    find: "Anyone can find this forum by its public username.", create: "Create forum" },
+  channel: { private: "Create a private channel", public: "Create a public channel", name: "New channel name",
+    find: "Anyone can find this channel by its public username.", create: "Create channel" },
+} as const;
+
 function NewRequestedChat({ kind, busy, requiresUsername, createdSpace, create }: {
   kind: "group" | "forum" | "channel";
   busy: boolean;
@@ -176,21 +186,22 @@ function NewRequestedChat({ kind, busy, requiresUsername, createdSpace, create }
   const handle = username.trim().replace(/^@/, "");
   const valid = !!name && name.length <= 128 && !/[\p{Cc}]/u.test(name)
     && (!requiresUsername || miniAppPublicUsername.safeParse(handle).success);
+  const phrases = newChatPhrases[kind];
   return <details>
-    <summary>{tr("Create a ")}{requiresUsername ? tr("public") : tr("private")} {kind}</summary>
+    <summary>{tr(phrases[requiresUsername ? "public" : "private"])}</summary>
     <form onSubmit={(event) => {
       event.preventDefault();
       if (valid && !busy) create(name, requiresUsername ? handle : undefined);
     }}>
-      <label>{tr("New ")}{kind}{tr(" name ")}<input value={title} maxLength={128} disabled={busy} readOnly={createdSpace}
+      <label>{tr(phrases.name)}{" "}<input value={title} maxLength={128} disabled={busy} readOnly={createdSpace}
         onChange={(event) => setTitle(event.currentTarget.value)} /></label>
       {requiresUsername && <>
         <label>{tr("Public username ")}<input value={username} maxLength={33} disabled={busy}
           onChange={(event) => setUsername(event.currentTarget.value)} /></label>
-        <p>{tr("Anyone can find this ")}{kind}{tr(" by its public username.")}</p>
+        <p>{tr(phrases.find)}</p>
       </>}
       <p>{tr("You can review sharing after creation.")}</p>
-      <button type="submit" className="mtg-action" disabled={!valid || busy}>{createdSpace ? tr("Set public username") : tr("Create {0}", [kind])}</button>
+      <button type="submit" className="mtg-action" disabled={!valid || busy}>{createdSpace ? tr("Set public username") : tr(phrases.create)}</button>
     </form>
   </details>;
 }
@@ -911,8 +922,8 @@ export function MiniAppDialog({ target, launch, close, closeSession, sendData, h
       return;
     }
     const status = {
-      createdAndShared: `Created @${draft.username} and shared it with the managing bot.`,
-      createdUnconfirmed: `Created @${draft.username}. Telegram did not confirm sharing it with the managing bot.`,
+      createdAndShared: tr("Created @{0} and shared it with the managing bot.", [draft.username]),
+      createdUnconfirmed: tr("Created @{0}. Telegram did not confirm sharing it with the managing bot.", [draft.username]),
       limitReached: "You have reached Telegram’s limit for owned bots.",
       failed: "Could not create the managed bot.",
       unknown: "Telegram did not confirm creation. Check whether the bot exists before trying again.",
