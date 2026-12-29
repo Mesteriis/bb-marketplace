@@ -25985,3 +25985,15 @@ test("forgets unconfirmed subscription payments on sign-out", async () => {
   await signedOut;
   expect(database.prepare("SELECT * FROM telegram_unconfirmed_invite_payments").all()).toEqual([]);
 });
+
+test("drops the record when a fresh preview already shows membership", async () => {
+  const { store } = invitePaymentStore();
+  const joiner = await paidJoiner(store);
+  await expect(joiner.pay()).resolves.toBe("unknown");
+  joiner.telegram.member = true;
+  await expect(joiner.session.joinInvite(paidInvite, { title: "Paid", kind: "Channel", mode: "join", chatId: "-1009" })).resolves.toBe("joined");
+  joiner.telegram.member = false;
+  joiner.telegram.answer = paid;
+  await expect(joiner.pay()).resolves.toBe("subscribed");
+  await joiner.session.close();
+});

@@ -15919,11 +15919,11 @@ export function createTelegram(
           || state.state !== "ready") return "refused";
         const subscribing = expected.mode === "subscription";
         // The in-memory records of a session without a database belong to its one account.
-        const account = subscribing && options.invitePayments ? await accountId() : "";
+        const account = options.invitePayments ? await accountId().catch((error) => { if (subscribing) throw error; return ""; }) : "";
         const inviteHash = createHash("sha256").update(invite_link).digest("hex");
-        const unconfirmed = subscribing ? invitePayments.find(account, inviteHash) : undefined;
+        const unconfirmed = invitePayments.find(account, inviteHash);
         // The invite read again may show that the unconfirmed payment went through: joining then costs nothing.
-        const alreadyPaid = !!unconfirmed && (current.subscription?.reusable === true
+        const alreadyPaid = subscribing && !!unconfirmed && (current.subscription?.reusable === true
           || current.mode === "join" && current.chatId !== undefined);
         if (!alreadyPaid) {
           if (current.mode !== expected.mode || current.chatId !== expected.chatId) return "refused";
