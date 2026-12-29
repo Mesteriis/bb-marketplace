@@ -45,3 +45,13 @@ test("an unconfirmed chat list change is not reported as done", async () => {
   await press("Confirm remove chat");
   expect(await screen.findByText("Could not confirm. Check the chat list before retrying.")).toBeTruthy();
 });
+
+test("keeps the load error when the queue cannot be read again after an unconfirmed decision", async () => {
+  const load = vi.fn().mockImplementationOnce(requests).mockRejectedValue(new Error("Connection lost"));
+  await community({ requests: load, decide: unknown });
+  await press("Show pending requests");
+  await press("Approve First");
+  await press("Confirm approval");
+  expect(await screen.findByText("Could not load pending requests.")).toBeTruthy();
+  expect(screen.getByText(advice)).toBeTruthy();
+});
