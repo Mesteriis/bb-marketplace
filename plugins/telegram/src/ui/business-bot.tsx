@@ -122,7 +122,7 @@ export function BusinessBotSettings({ read, find, save, approve, findRecipients,
               <input type="checkbox" checked={draft.rights.includes(right)} onChange={(event) => {
                 const checked = event.target.checked;
                 setDraft({ ...draft, rights: businessBotRights.filter((item) => item === right ? checked : draft.rights.includes(item)) });
-              }} />{businessBotRightLabels[right]}
+              }} />{tr(businessBotRightLabels[right])}
             </label>)}
           </fieldset>
         </fieldset>
