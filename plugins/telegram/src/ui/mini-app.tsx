@@ -1171,8 +1171,7 @@ export function MiniAppDialog({ target, launch, close, closeSession, sendData, h
     try {
       const status = await sessionActions.payInvoice(token, invoice.details.confirmation).catch(() => "pending" as const);
       if (!active.current || session.current !== token) return;
-      setInvoiceStatus(status === "paid" ? "Invoice paid." : status === "failed" ? "Not done: the invoice was not paid."
-        : "Could not confirm. Check your Stars balance before retrying.");
+      setInvoiceStatus(status === "paid" ? "Invoice paid." : "Could not confirm. Check your Stars balance before retrying.");
       setInvoice(undefined);
       invoiceRequest.current = undefined;
       post("invoice_closed", { slug: invoice.slug, status });

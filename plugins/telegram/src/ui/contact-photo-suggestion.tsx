@@ -50,7 +50,7 @@ export function SuggestProfilePhoto({ id, userId, name, send }: { id: string; us
       <button type="button" className="mtg-action" disabled={busy} onClick={() => { setPhoto(undefined); setStatus(undefined); }}>{tr("Don’t send photo")}</button>
     </>}
     {status === "invalid" && <p role="alert">{tr("Choose a supported photo up to 64 MiB.")}</p>}
-    {status === "unavailable" && <p role="alert">{tr("Not done: the suggestion was not sent.")}</p>}
+    {status === "unavailable" && <p role="alert">{tr("Could not confirm. Check the chat before retrying.")}</p>}
     {status === "unknown" && <p role="alert">{tr("Could not confirm. Check the chat before retrying.")}</p>}
     {status === "sent" && <p role="status">{tr("Photo suggestion sent.")}</p>}
   </details>;

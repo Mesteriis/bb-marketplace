@@ -179,7 +179,7 @@ export function StarSubscriptions({ load, edit, loadTransactions, openSource }: 
       setReview(undefined);
       setStatus(result === "saved" ? review.canceled ? "Renewal enabled." : "Renewal canceled."
         : result === "changed" ? "The subscription changed. Review the current details."
-        : result === "unavailable" ? "Not done: the subscription was not changed." : "Could not confirm. Check your subscriptions before retrying.");
+        : "Could not confirm. Check your subscriptions before retrying.");
       setPage(await load(offset).catch(() => null));
     } finally {
       pending.current = false;

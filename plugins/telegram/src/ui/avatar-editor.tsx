@@ -111,7 +111,7 @@ export function AvatarEditor({ label, version, disabled, save, saveVideo, remove
         setVideo(undefined);
         setError(result === "changed" ? tr("The {0} changed in Telegram. Reload before trying again.", [tr(label)])
           : "Could not confirm. Check the photo before retrying.");
-      } else setError(tr("Not done: the {0} was not changed.", [tr(label)]));
+      } else setError("Could not confirm. Check the photo before retrying.");
     } catch {
       setCurrent(undefined);
       setPending(undefined);

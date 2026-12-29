@@ -39,7 +39,7 @@ export function ContactBirthdaySuggestion({ id, userId, name, send }: { id: stri
       <button type="submit" className="mtg-action" disabled={!birthdate.success}>{tr("Review birthday suggestion")}</button>
     </form>}
     {status === "sent" && <p role="status">{tr("Birthday suggestion sent.")}</p>}
-    {status === "unavailable" && <p role="alert">{tr("Not done: the suggestion was not sent.")}</p>}
+    {status === "unavailable" && <p role="alert">{tr("Could not confirm. Check the chat before retrying.")}</p>}
     {status === "unknown" && <p role="alert">{tr("Could not confirm. Check the chat before retrying.")}</p>}
   </details>;
 }

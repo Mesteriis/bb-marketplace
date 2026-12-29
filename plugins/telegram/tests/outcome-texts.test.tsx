@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
-// Две формы сообщения о неизвестном исходе: безвредное действие и действие с последствиями; отказ самого вызова говорит прямо.
+// Две формы сообщения о неизвестном исходе: безвредное действие и действие с последствиями; отказ самого вызова говорит прямо,
+// только если он не может значить «уже сделано» или «такую же операцию сейчас выполняет другой вызов».
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, expect, test, vi } from "vitest";
 import ru from "../src/ui/i18n/ru.json";
@@ -25,7 +26,7 @@ const outcomes = (unknown: [string, string], refused: [string, string], answer: 
 ] as const;
 
 test.each(outcomes(["Could not confirm. Check the chat before retrying.", "Не удалось подтвердить. Проверьте чат перед повтором."],
-  ["Not done: the suggestion was not sent.", "Не выполнено: предложение не отправлено."], "unavailable"))(
+  ["Could not confirm. Check the chat before retrying.", "Не удалось подтвердить. Проверьте чат перед повтором."], "unavailable"))(
   "sending a birthday suggestion (%s, %s)", async (language, _, send, text) => {
   render(<TelegramLocaleProvider preference={language}><ContactBirthdaySuggestion id="42" userId="43" name="Anna" send={send as never} /></TelegramLocaleProvider>);
   fireEvent.click(screen.getByText(word(language, "Suggest a birthday")));
@@ -49,7 +50,7 @@ test.each(outcomes(["Could not confirm. Check your contacts before retrying.", "
 
 const subscription = { id: "s", title: "Fixture", stars: 42, period: 2592000, expires: 1800000000, canceled: false, expiring: false, canceledByBot: false };
 test.each(outcomes(["Could not confirm. Check your subscriptions before retrying.", "Не удалось подтвердить. Проверьте список подписок перед повтором."],
-  ["Not done: the subscription was not changed.", "Не выполнено: подписка не изменена."], "unavailable"))(
+  ["Could not confirm. Check your subscriptions before retrying.", "Не удалось подтвердить. Проверьте список подписок перед повтором."], "unavailable"))(
   "changing a Stars subscription (%s, %s)", async (language, _, edit, text) => {
   render(<TelegramLocaleProvider preference={language}><StarSubscriptions edit={edit as never}
     load={async () => ({ subscriptions: [subscription], next: "" }) as never} /></TelegramLocaleProvider>);
