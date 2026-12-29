@@ -7,7 +7,7 @@ import type { Chat } from "../core/demo.ts";
 export type BlockedSenderActions = {
   open: (sender: MessageSender) => Promise<Chat>;
   load: (list: SenderBlockList, offset: number) => Promise<BlockedSenderPage>;
-  unblock: (sender: MessageSender, list: SenderBlockList) => Promise<boolean>;
+  unblock: (sender: MessageSender, list: SenderBlockList) => Promise<boolean | "unknown">;
 };
 
 export function BlockedSenders({ actions, openChat }: { actions: BlockedSenderActions; openChat?: (chat: Chat) => void }) {
@@ -45,7 +45,7 @@ export function BlockedSenders({ actions, openChat }: { actions: BlockedSenderAc
     setBusy(true);
     setError("");
     try {
-      if (!await actions.unblock(sender, list)) setError("Could not confirm. Check the blocked list before retrying.");
+      if (await actions.unblock(sender, list) !== true) setError("Could not confirm. Check the blocked list before retrying.");
     } catch {
       setError("Could not confirm. Check the blocked list before retrying.");
     } finally {

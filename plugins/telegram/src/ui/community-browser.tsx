@@ -19,7 +19,7 @@ export type CommunityActions = {
     read: (id: string) => Promise<CommunityFolderMemberships | null>;
     change: (input: CommunityFolderChange) => Promise<"queued" | "changed" | "unavailable">;
   };
-  unbanListedMember?: (input: CommunityListUnban) => Promise<"communityUnbanned" | "changed" | "unavailable">;
+  unbanListedMember?: (input: CommunityListUnban) => Promise<"communityUnbanned" | "changed" | "unavailable" | "unknown">;
   bannedMembers?: (id: string, offset: number) => Promise<CommunityBannedMembers | null>;
   moderationCounts?: (id: string) => Promise<CommunityModerationCounts | null>;
   collapse?: (input: CommunityCollapseChange) => Promise<"saved" | "changed" | "unavailable">;

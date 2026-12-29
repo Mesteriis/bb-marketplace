@@ -4,7 +4,7 @@ import type { SenderBlockState } from "../core/contract.ts";
 
 export type SenderBlockActions = {
   load: (id: string) => Promise<SenderBlockState | null>;
-  change: (id: string, expected: SenderBlockState, next: SenderBlockState) => Promise<boolean>;
+  change: (id: string, expected: SenderBlockState, next: SenderBlockState) => Promise<boolean | "unknown">;
 };
 
 export function SenderBlockSettings({ chatId, actions }: { chatId: string; actions: SenderBlockActions }) {
@@ -36,7 +36,7 @@ export function SenderBlockSettings({ chatId, actions }: { chatId: string; actio
     setBusy(true);
     setError("");
     try {
-      const applied = await actions.change(chatId, value, confirm.next);
+      const applied = await actions.change(chatId, value, confirm.next) === true;
       setValue(applied ? confirm.next : undefined);
       if (!applied) setError("Could not confirm. Check the block status before retrying.");
     } catch {

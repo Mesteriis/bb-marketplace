@@ -4,20 +4,20 @@ import { administratorRightLabels, chatMemberFilter, groupPermissionLabels, type
 
 export type SetChatMemberTag = (chatId: string, userId: string, expected: string, tag: string) => Promise<"tagSaved" | "changed" | "unavailable">;
 export type ChatMemberLoader = (id: string, query: string, offset?: number, filter?: ChatMemberFilter) => Promise<ChatMemberPage | null>;
-export type BanChatMember = (chatId: string, userId: string, role: "member" | "restricted", duration: MemberBanDuration) => Promise<"banned" | "changed" | "unavailable">;
-export type ModerateChatMember = (input: ChatMemberAction) => Promise<"removed" | "messagesDeleted" | "changed" | "unavailable">;
+export type BanChatMember = (chatId: string, userId: string, role: "member" | "restricted", duration: MemberBanDuration) => Promise<"banned" | "changed" | "unavailable" | "unknown">;
+export type ModerateChatMember = (input: ChatMemberAction) => Promise<"removed" | "messagesDeleted" | "changed" | "unavailable" | "unknown">;
 export type SaveChatAdministrator = (chatId: string, userId: string, available: AdministratorRight[], selected: AdministratorRight[], expected?: AdministratorRight[])
-  => Promise<"administratorSaved" | "changed" | "unavailable">;
-export type DemoteChatAdministrator = (chatId: string, userId: string) => Promise<"demoted" | "changed" | "unavailable">;
+  => Promise<"administratorSaved" | "changed" | "unavailable" | "unknown">;
+export type DemoteChatAdministrator = (chatId: string, userId: string) => Promise<"demoted" | "changed" | "unavailable" | "unknown">;
 export type RestrictChatMember = (chatId: string, userId: string, duration: MemberBanDuration | undefined,
-  expected: GroupPermissionsView["values"], denied: GroupPermission[], previous?: EditableMemberRestriction) => Promise<"restricted" | "changed" | "unavailable">;
-export type LiftChatMemberRestrictions = (chatId: string, userId: string, until: number, isMember: boolean) => Promise<"lifted" | "changed" | "unavailable">;
-export type UnbanChatMember = (chatId: string, memberId: string, bannedUntil: number) => Promise<"unbanned" | "changed" | "unavailable">;
+  expected: GroupPermissionsView["values"], denied: GroupPermission[], previous?: EditableMemberRestriction) => Promise<"restricted" | "changed" | "unavailable" | "unknown">;
+export type LiftChatMemberRestrictions = (chatId: string, userId: string, until: number, isMember: boolean) => Promise<"lifted" | "changed" | "unavailable" | "unknown">;
+export type UnbanChatMember = (chatId: string, memberId: string, bannedUntil: number) => Promise<"unbanned" | "changed" | "unavailable" | "unknown">;
 export type CommunityModeration = {
   previewUnban?: (id: string, memberId: string, bannedUntil: number) => Promise<CommunityUnbanPreview | null>;
-  unban?: (change: CommunityUnbanTarget) => Promise<"communityUnbanned" | "changed" | "unavailable">;
+  unban?: (change: CommunityUnbanTarget) => Promise<"communityUnbanned" | "changed" | "unavailable" | "unknown">;
   preview: (id: string, userId: string) => Promise<CommunityBanImpact | null>;
-  ban: (change: CommunityBanChange) => Promise<"communityBanned" | "changed" | "unavailable">;
+  ban: (change: CommunityBanChange) => Promise<"communityBanned" | "changed" | "unavailable" | "unknown">;
 };
 const banDurations = [[0, "Indefinitely"], [86400, "1 day"], [604800, "1 week"], [2592000, "30 days"]] as const;
 const roles = { owner: "Owner", admin: "Administrator", member: "Member", restricted: "Restricted", banned: "Banned" } as const;
@@ -49,7 +49,7 @@ export function ChatMembers({ chatId, load, ban, unban, moderate, setTag, saveAd
   const [feedback, setFeedback] = useState("");
 
   /** `refused` is given only where "unavailable" proves nothing was changed. */
-  async function applyModeration(action: () => Promise<"removed" | "messagesDeleted" | "banned" | "communityBanned" | "communityUnbanned" | "unbanned" | "lifted" | "restricted" | "demoted" | "administratorSaved" | "tagSaved" | "changed" | "unavailable">, refused: string = "Could not confirm. Check the member list before retrying.") {
+  async function applyModeration(action: () => Promise<"removed" | "messagesDeleted" | "banned" | "communityBanned" | "communityUnbanned" | "unbanned" | "lifted" | "restricted" | "demoted" | "administratorSaved" | "tagSaved" | "changed" | "unavailable" | "unknown">, refused: string = "Could not confirm. Check the member list before retrying.") {
     if (savingModeration) return;
     setSavingModeration(true);
     setFeedback("");
@@ -59,7 +59,8 @@ export function ChatMembers({ chatId, load, ban, unban, moderate, setTag, saveAd
         : result === "removed" ? "Member removed." : result === "messagesDeleted" ? "Member messages deleted."
         : result === "lifted" ? "Restrictions lifted." : result === "restricted" ? "Member restrictions saved."
         : result === "demoted" ? "Administrator rights removed." : result === "administratorSaved" ? "Administrator rights saved."
-        : result === "tagSaved" ? "Member tag saved." : result === "changed" ? "Member status or group permissions changed. The list has been refreshed." : refused);
+        : result === "tagSaved" ? "Member tag saved." : result === "changed" ? "Member status or group permissions changed. The list has been refreshed."
+        : result === "unknown" ? "Could not confirm. Check the member list before retrying." : refused);
     } catch {
       setFeedback("Could not confirm. Check the member list before retrying.");
     } finally {

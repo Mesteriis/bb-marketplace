@@ -3,7 +3,7 @@ import { createContext, useContext, useState } from "react";
 import type { Message } from "../core/demo.ts";
 
 export type BanMessageChatSender = (chatId: string, messageId: string, senderChatId: string)
-  => Promise<"banned" | "changed" | "unavailable">;
+  => Promise<"banned" | "changed" | "unavailable" | "unknown">;
 
 export const ChatSenderBan = createContext<{ chatId: string; chatName: string; ban: BanMessageChatSender } | undefined>(undefined);
 
@@ -18,7 +18,7 @@ export function MessageChatSenderBan({ chatId, message }: { chatId: string; mess
 
 function ChatSenderBanControl({ name, chatName, ban }: { name: string; chatName: string; ban: () => ReturnType<BanMessageChatSender> }) {
   const { t: tr } = useTelegramLocale();
-  const [status, setStatus] = useState<"review" | "pending" | "banned" | "changed" | "unavailable" | "lost">();
+  const [status, setStatus] = useState<"review" | "pending" | "banned" | "changed" | "unavailable" | "unknown" | "lost">();
 
   async function confirm() {
     if (status !== "review") return;

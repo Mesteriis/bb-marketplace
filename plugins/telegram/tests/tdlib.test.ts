@@ -9268,6 +9268,7 @@ test("reviews community ban impact and checks chat-list rights before applying i
     affected = [-42];
     await expect(session.banCommunityMember(change)).resolves.toBe("changed");
     expect(request.mock.calls.some(([query]) => query["@type"] === "toggleCommunityMemberIsBanned")).toBe(false);
+    await expectUnconfirmed(request, "toggleCommunityMemberIsBanned", "unavailable", () => session.banCommunityMember({ ...change, joined: ["-42"] }));
     await expect(session.banCommunityMember({ ...change, joined: ["-42"] })).resolves.toBe("communityBanned");
     expect(request).toHaveBeenCalledWith({ "@type": "toggleCommunityMemberIsBanned", community_id: 7, member_id: member, is_banned: true });
   } finally { await session.close(); }
@@ -10142,6 +10143,7 @@ test("rechecks moderation rights and the exact community ban before an unban", a
     await expect(session.communityBannedMembers("8", 3)).resolves.toMatchObject({ canUnban: true });
     expiration = 2000000000;
     await expect(session.unbanFromCommunityList(subject)).resolves.toBe("changed");
+    await expectUnconfirmed(request, "toggleCommunityMemberIsBanned", "unavailable", () => session.unbanFromCommunityList({ ...subject, bannedUntil: expiration }));
     await expect(session.unbanFromCommunityList({ ...subject, bannedUntil: expiration })).resolves.toBe("communityUnbanned");
     expect(request.mock.calls.flatMap(([query]) => query["@type"] === "toggleCommunityMemberIsBanned" ? [query] : []))
       .toEqual([{ "@type": "toggleCommunityMemberIsBanned", community_id: 8, member_id: member, is_banned: false }]);
@@ -14351,11 +14353,13 @@ test("changes only the reviewed member status when the account retains moderatio
     await expect(session.unbanChatMember("-42", "43", 1900000000)).resolves.toBe("unavailable");
     mayRestrict = true;
     await expect(session.unbanChatMember("-42", "43", 0)).resolves.toBe("changed");
+    await expectUnconfirmed(request, "setChatMemberStatus", "unavailable", () => session.unbanChatMember("-42", "43", 1900000000));
     await expect(session.unbanChatMember("-42", "43", 1900000000)).resolves.toBe("unbanned");
     await expect(session.unbanChatMember("-42", "43", 1900000000)).resolves.toBe("changed");
     memberStatus = { "@type": "chatMemberStatusAdministrator" };
     await expect(session.banChatMember("-42", "43", "member", 0)).resolves.toBe("changed");
     memberStatus = { "@type": "chatMemberStatusMember" };
+    await expectUnconfirmed(request, "banChatMember", "unavailable", () => session.banChatMember("-42", "43", "member", 86400));
     await expect(session.banChatMember("-42", "43", "member", 86400)).resolves.toBe("banned");
     expect(request.mock.calls.filter(([query]) => query["@type"] === "banChatMember")).toEqual([[
       { "@type": "banChatMember", chat_id: -42, member_id: member, banned_until_date: expect.any(Number), revoke_messages: true },
@@ -14426,6 +14430,7 @@ test.each(["basic group", "supergroup", "channel"] as const)(
       member = { "@type": "chatMemberStatusAdministrator" };
       await expect(session.moderateChatMember({ ...remove, joinedAt })).resolves.toBe("changed");
       member = { "@type": "chatMemberStatusMember" };
+      await expectUnconfirmed(request, "setChatMemberStatus", "unavailable", () => session.moderateChatMember({ ...remove, joinedAt }));
       await expect(session.moderateChatMember({ ...remove, joinedAt })).resolves.toBe("removed");
       await expect(session.moderateChatMember({ ...remove, joinedAt })).resolves.toBe("changed");
       expect(actions()).toEqual([
@@ -14514,6 +14519,7 @@ test("bans a chat sender only from the reviewed incoming message and with curren
     raw = { ...raw, is_outgoing: false, sender_id: { "@type": "messageSenderUser", user_id: 7 } };
     await expect(session.banMessageChatSender("-42", "8", senderId)).resolves.toBe("changed");
     raw.sender_id = sender;
+    await expectUnconfirmed(request, "banChatMember", "unavailable", () => session.banMessageChatSender("-42", "8", senderId));
     await expect(session.banMessageChatSender("-42", "8", senderId)).resolves.toBe("banned");
     expect(request.mock.calls.filter(([query]) => query["@type"] === "banChatMember")).toEqual([[
       { "@type": "banChatMember", chat_id: -42, member_id: sender, banned_until_date: 0, revoke_messages: true },
@@ -14546,6 +14552,7 @@ test("only demotes an editable administrator when the actor can promote members"
     canPromote = true;
     await expect(session.demoteChatAdministrator("-42", "43")).resolves.toBe("changed");
     canEdit = true;
+    await expectUnconfirmed(request, "setChatMemberStatus", "unavailable", () => session.demoteChatAdministrator("-42", "43"));
     await expect(session.demoteChatAdministrator("-42", "43")).resolves.toBe("demoted");
     expect(request.mock.calls.filter(([query]) => query["@type"] === "setChatMemberStatus")).toEqual([[
       { "@type": "setChatMemberStatus", chat_id: -42, member_id, status: { "@type": "chatMemberStatusMember", member_until_date: 0 } },
@@ -14691,6 +14698,7 @@ test("delegates only reviewed administrator rights and preserves rights outside 
     status = { "@type": "chatMemberStatusAdministrator", can_be_edited: true,
       rights: { "@type": "chatAdministratorRights", can_delete_messages: true, can_manage_video_chats: true } };
     await expect(session.saveChatAdministrator("-42", "43", [...available], ["can_promote_members"], [])).resolves.toBe("changed");
+    await expectUnconfirmed(request, "setChatMemberStatus", "unavailable", () => session.saveChatAdministrator("-42", "43", [...available], ["can_promote_members"], ["can_delete_messages"]));
     await expect(session.saveChatAdministrator("-42", "43", [...available], ["can_promote_members"], ["can_delete_messages"])).resolves.toBe("administratorSaved");
     const writes = request.mock.calls.filter(([query]) => query["@type"] === "setChatMemberStatus");
     expect(writes).toHaveLength(2);
@@ -14733,10 +14741,12 @@ test("applies and lifts individual restrictions without changing group membershi
     await expect(session.liftChatMemberRestrictions("-42", "43", 0, true)).resolves.toBe("changed");
     await expect(session.liftChatMemberRestrictions("-42", "43", 0, false)).resolves.toBe("lifted");
     status.is_member = true;
+    await expectUnconfirmed(request, "setChatMemberStatus", "unavailable", () => session.liftChatMemberRestrictions("-42", "43", 0, true));
     await expect(session.liftChatMemberRestrictions("-42", "43", 0, true)).resolves.toBe("lifted");
     currentStatus = { "@type": "chatMemberStatusMember" };
     await expect(session.restrictChatMember("-42", "43", 0, { ...defaults, can_send_photos: false }, ["can_send_basic_messages"])).resolves.toBe("changed");
     await expect(session.restrictChatMember("-42", "43", 0, defaults, ["can_invite_users"])).resolves.toBe("unavailable");
+    await expectUnconfirmed(request, "setChatMemberStatus", "unavailable", () => session.restrictChatMember("-42", "43", 0, defaults, ["can_send_photos"]));
     await expect(session.restrictChatMember("-42", "43", 0, defaults, ["can_send_photos"])).resolves.toBe("restricted");
     const values = { ...defaults, can_send_photos: false };
     const expiry = Math.floor(Date.now() / 1000) + 86400;
@@ -18638,6 +18648,7 @@ test("blocks and unblocks private peers only against the expected Telegram block
     await expect(session.senderBlockState("71")).resolves.toBe("none");
     await expect(session.setSenderBlockState("71", "none", "stories")).resolves.toBe(true);
     await expect(session.senderBlockState("71")).resolves.toBe("stories");
+    await expectUnconfirmed(request, "setMessageSenderBlockList", false, () => session.setSenderBlockState("71", "stories", "none"));
     await expect(session.setSenderBlockState("71", "stories", "none")).resolves.toBe(true);
     await expect(session.senderBlockState("71")).resolves.toBe("none");
     expect(request.mock.calls.filter(([query]) => query["@type"] === "setMessageSenderBlockList")).toEqual([
@@ -18695,6 +18706,7 @@ test("lists blocked users and chats and only unblocks senders still on the main 
     await expect(session.unblockListedSender(user, "stories")).resolves.toBe(false);
     userBlockList = "blockListStories";
     await expect(session.unblockListedSender(user, "stories")).resolves.toBe(true);
+    await expectUnconfirmed(request, "setMessageSenderBlockList", false, () => session.unblockListedSender(chat, "main"));
     await expect(session.unblockListedSender(chat, "main")).resolves.toBe(true);
     expect(request.mock.calls.filter(([query]) => query["@type"] === "setMessageSenderBlockList")).toEqual([
       [{ "@type": "setMessageSenderBlockList", sender_id: { "@type": "messageSenderUser", user_id: 71 }, block_list: null }],
@@ -24445,6 +24457,7 @@ test.each([9, -1000000000043])("lifts a community ban only for the reviewed comm
     await expect(session.unbanCommunityMember(change)).resolves.toBe("unavailable");
     expect(request.mock.calls.filter(([query]) => query["@type"] === "toggleCommunityMemberIsBanned")).toHaveLength(0);
     memberId = id;
+    await expectUnconfirmed(request, "toggleCommunityMemberIsBanned", "unavailable", () => session.unbanCommunityMember(change));
     await expect(session.unbanCommunityMember(change)).resolves.toBe("communityUnbanned");
     expect(request).toHaveBeenLastCalledWith({ "@type": "toggleCommunityMemberIsBanned", community_id: 7,
       member_id: sender(id), is_banned: false });
@@ -26038,3 +26051,19 @@ test("keeps the letter case of an invitation code", async () => {
   expect(joiner.telegram.payments).toBe(2);
   await joiner.session.close();
 });
+
+// Only a 400/403/429 answer proves Telegram refused the sent request; the fixture is restored afterwards.
+async function expectUnconfirmed(request: ReturnType<typeof harness>["request"], write: string, refused: unknown, call: () => Promise<unknown>) {
+  const answer = request.getMockImplementation()!;
+  const sent = request.mock.calls.length;
+  for (const [error, outcome] of deletionFailures()) {
+    request.mockImplementation(((query: TdObject, ...rest: []) => {
+      if (query["@type"] === write) throw error;
+      return answer(query, ...rest);
+    }) as typeof answer);
+    await expect(call()).resolves.toBe(outcome === "refused" ? refused : "unknown");
+  }
+  request.mockImplementation(answer);
+  // These attempts are not part of the calls the surrounding test counts.
+  request.mock.calls.splice(sent);
+}

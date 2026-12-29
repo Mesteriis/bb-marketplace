@@ -7226,15 +7226,15 @@ export function createTelegram(
     return { "@type": list === "main" ? "blockListMain" : "blockListStories" };
   }
 
-  async function writeSenderBlockList(sender: MessageSender, next: SenderBlockState): Promise<boolean> {
+  async function writeSenderBlockList(sender: MessageSender, next: SenderBlockState): Promise<boolean | "unknown"> {
     const id = Number(sender.id);
     const sender_id = sender.kind === "user" ? { "@type": "messageSenderUser", user_id: id }
       : { "@type": "messageSenderChat", chat_id: id };
-    const result = await request({ "@type": "setMessageSenderBlockList", sender_id,
+    const sent = await dispatch({ "@type": "setMessageSenderBlockList", sender_id,
       block_list: next === "none" ? null : tdBlockList(next) });
-    if (result["@type"] !== "ok") return false;
+    if (sent === "refused") return false;
     notifyChatChanged();
-    return true;
+    return sent === "done" ? true : "unknown";
   }
 
   async function senderBlockSource(chatId: string): Promise<{ user_id: number; state: SenderBlockState } | undefined> {
@@ -7658,6 +7658,10 @@ export function createTelegram(
     } catch (error) {
       return rejectedByTelegram(error) ? "refused" : "unknown";
     }
+  }
+
+  function changeOutcome<T>(sent: "done" | "refused" | "unknown", done: T): T | "unavailable" | "unknown" {
+    return sent === "done" ? done : sent === "refused" ? "unavailable" : "unknown";
   }
 
   async function applyAvatarChange(query: TdObject): Promise<SaveAvatarResult> {
@@ -13527,10 +13531,9 @@ export function createTelegram(
           && row.bannedUntil === bannedUntil)) return "changed" as const;
         const member_id = sender.kind === "user" ? { "@type": "messageSenderUser", user_id: Number(sender.id) }
           : { "@type": "messageSenderChat", chat_id: Number(sender.id) };
-        const result = await request({ "@type": "toggleCommunityMemberIsBanned", community_id, member_id, is_banned: false });
-        if (state !== initial || result["@type"] !== "ok") return "unavailable" as const;
-        options.notifyCommunityChanged?.();
-        return "communityUnbanned" as const;
+        const sent = await dispatch({ "@type": "toggleCommunityMemberIsBanned", community_id, member_id, is_banned: false });
+        if (sent !== "refused") options.notifyCommunityChanged?.();
+        return changeOutcome(sent, "communityUnbanned" as const);
       } finally { changingCommunity = false; }
     },
     async communityBannedMembers(id: string, offset: number): Promise<CommunityBannedMembers | null> {
@@ -14329,7 +14332,7 @@ export function createTelegram(
       if (!chat) throw new Error("Telegram conversation is unavailable.");
       return chat;
     },
-    async unblockListedSender(sender: MessageSender, list: SenderBlockList): Promise<boolean> {
+    async unblockListedSender(sender: MessageSender, list: SenderBlockList): Promise<boolean | "unknown"> {
       requireReady();
       const source = await request(sender.kind === "user" ? { "@type": "getUserFullInfo", user_id: Number(sender.id) }
         : { "@type": "getChat", chat_id: Number(sender.id) });
@@ -14340,7 +14343,7 @@ export function createTelegram(
     async senderBlockState(chatId: string): Promise<SenderBlockState | null> {
       return (await senderBlockSource(chatId))?.state ?? null;
     },
-    async setSenderBlockState(chatId: string, expected: SenderBlockState, next: SenderBlockState): Promise<boolean> {
+    async setSenderBlockState(chatId: string, expected: SenderBlockState, next: SenderBlockState): Promise<boolean | "unknown"> {
       const source = await senderBlockSource(chatId);
       if (!source || source.state !== expected) return false;
       if (next === expected) return true;
@@ -18796,18 +18799,18 @@ export function createTelegram(
       const rights: TdObject = { "@type": "chatAdministratorRights", ...(expected ? existing : undefined) };
       for (const key of grantable) rights[key] = selected.includes(key);
       if (!Object.values(rights).includes(true)) return "unavailable" as const;
-      const result = await request({ "@type": "setChatMemberStatus", chat_id, member_id,
+      const sent = await dispatch({ "@type": "setChatMemberStatus", chat_id, member_id,
         status: { "@type": "chatMemberStatusAdministrator", rights } });
-      return result["@type"] === "ok" ? "administratorSaved" as const : "unavailable" as const;
+      return changeOutcome(sent, "administratorSaved" as const);
     },
     async demoteChatAdministrator(chatId: string, userId: string) {
       const target = await memberModerationTarget(chatId, userId, canPromoteMembers);
       if (!target || state.state !== "ready") return "unavailable" as const;
       const { chat_id, member_id, status } = target;
       if (status?.["@type"] !== "chatMemberStatusAdministrator" || status.can_be_edited !== true) return "changed" as const;
-      const result = await request({ "@type": "setChatMemberStatus", chat_id, member_id,
+      const sent = await dispatch({ "@type": "setChatMemberStatus", chat_id, member_id,
         status: { "@type": "chatMemberStatusMember", member_until_date: 0 } });
-      return result["@type"] === "ok" ? "demoted" as const : "unavailable" as const;
+      return changeOutcome(sent, "demoted" as const);
     },
     async restrictChatMember(chatId: string, userId: string, duration: MemberBanDuration | undefined,
       expected: GroupPermissionsView["values"], denied: GroupPermission[], previous?: EditableMemberRestriction) {
@@ -18837,9 +18840,9 @@ export function createTelegram(
       const restricted_until_date = duration === undefined ? previous?.until : duration === 0 ? 0 : now + duration;
       if (restricted_until_date === undefined || restricted_until_date > 2147483647) return "unavailable" as const;
       if (restricted_until_date !== 0 && restricted_until_date <= now + 30) return "changed" as const;
-      const result = await request({ "@type": "setChatMemberStatus", chat_id: target.chat_id, member_id: target.member_id,
+      const sent = await dispatch({ "@type": "setChatMemberStatus", chat_id: target.chat_id, member_id: target.member_id,
         status: { "@type": "chatMemberStatusRestricted", is_member: previous?.isMember ?? true, restricted_until_date, permissions } });
-      return result["@type"] === "ok" ? "restricted" as const : "unavailable" as const;
+      return changeOutcome(sent, "restricted" as const);
     },
     async liftChatMemberRestrictions(chatId: string, userId: string, until: number, isMember: boolean) {
       const target = await memberModerationTarget(chatId, userId);
@@ -18847,9 +18850,9 @@ export function createTelegram(
       const { chat_id, member_id, status } = target;
       if (status?.["@type"] !== "chatMemberStatusRestricted" || status.is_member !== isMember
         || status.restricted_until_date !== until) return "changed" as const;
-      const result = await request({ "@type": "setChatMemberStatus", chat_id, member_id,
+      const sent = await dispatch({ "@type": "setChatMemberStatus", chat_id, member_id,
         status: { "@type": isMember ? "chatMemberStatusMember" : "chatMemberStatusLeft" } });
-      return result["@type"] === "ok" ? "lifted" as const : "unavailable" as const;
+      return changeOutcome(sent, "lifted" as const);
     },
     async previewCommunityBan(id: string, userId: string): Promise<CommunityBanImpact | null> {
       const impact = await readCommunityBanImpact(id, userId);
@@ -18870,11 +18873,10 @@ export function createTelegram(
         const target = await readCommunityUnbanTarget(change.id, change.memberId, change.bannedUntil);
         if (!target) return "unavailable" as const;
         if (target.community.id !== change.communityId) return "changed" as const;
-        const result = await request({ "@type": "toggleCommunityMemberIsBanned", community_id: target.community_id,
+        const sent = await dispatch({ "@type": "toggleCommunityMemberIsBanned", community_id: target.community_id,
           member_id: target.member_id, is_banned: false });
-        if (result["@type"] !== "ok") return "unavailable" as const;
-        notifyChatChanged();
-        return "communityUnbanned" as const;
+        if (sent !== "refused") notifyChatChanged();
+        return changeOutcome(sent, "communityUnbanned" as const);
       } finally { changingCommunity = false; }
     },
     async banCommunityMember(change: CommunityBanChange) {
@@ -18887,11 +18889,10 @@ export function createTelegram(
           ids.length === expected.length && new Set(expected).size === expected.length && ids.every((id) => expected.includes(id));
         if (impact.community.id !== change.communityId || !matches(impact.owned, change.owned)
           || !matches(impact.joined, change.joined)) return "changed" as const;
-        const result = await request({ "@type": "toggleCommunityMemberIsBanned", community_id: impact.community_id,
+        const sent = await dispatch({ "@type": "toggleCommunityMemberIsBanned", community_id: impact.community_id,
           member_id: impact.member_id, is_banned: true });
-        if (result["@type"] !== "ok") return "unavailable" as const;
-        notifyChatChanged();
-        return "communityBanned" as const;
+        if (sent !== "refused") notifyChatChanged();
+        return changeOutcome(sent, "communityBanned" as const);
       } finally { changingCommunity = false; }
     },
     async banChatMember(chatId: string, userId: string, expectedRole: "member" | "restricted", duration: MemberBanDuration) {
@@ -18901,8 +18902,8 @@ export function createTelegram(
       if (currentMemberRole(status) !== expectedRole) return "changed" as const;
       const banned_until_date = duration === 0 ? 0 : Math.floor(Date.now() / 1000) + duration;
       if (banned_until_date > 2147483647) return "unavailable" as const;
-      const result = await request({ "@type": "banChatMember", chat_id, member_id, banned_until_date, revoke_messages: true });
-      return result["@type"] === "ok" ? "banned" as const : "unavailable" as const;
+      const sent = await dispatch({ "@type": "banChatMember", chat_id, member_id, banned_until_date, revoke_messages: true });
+      return changeOutcome(sent, "banned" as const);
     },
     async moderateChatMember({ id, userId, role, joinedAt, action }: ChatMemberAction) {
       const initial = state;
@@ -18917,12 +18918,11 @@ export function createTelegram(
           || !remove && target.isChannel) return "unavailable" as const;
         if (currentMemberRole(target.status) !== role || target.joinedAt !== joinedAt) return "changed" as const;
         const { chat_id, member_id } = target;
-        const result = await request(remove
+        const sent = await dispatch(remove
           ? { "@type": "setChatMemberStatus", chat_id, member_id, status: { "@type": "chatMemberStatusLeft" } }
           : { "@type": "deleteChatMessagesBySender", chat_id, sender_id: member_id });
-        if (result["@type"] !== "ok" || initial !== state) return "unavailable" as const;
-        notifyChatChanged();
-        return remove ? "removed" as const : "messagesDeleted" as const;
+        if (sent !== "refused") notifyChatChanged();
+        return changeOutcome(sent, remove ? "removed" as const : "messagesDeleted" as const);
       } finally { changingMemberActions.delete(key); }
     },
     async banMessageChatSender(chatId: string, messageId: string, senderChatId: string) {
@@ -18937,8 +18937,8 @@ export function createTelegram(
       if (raw["@type"] !== "message" || raw.chat_id !== chat_id || raw.id !== message_id
         || raw.is_outgoing === true || raw.sending_state || sender?.kind !== "chat" || sender.id !== senderChatId) return "changed" as const;
       if (state.state !== "ready") return "unavailable" as const;
-      const result = await request({ "@type": "banChatMember", chat_id, member_id, banned_until_date: 0, revoke_messages: true });
-      return result["@type"] === "ok" ? "banned" as const : "unavailable" as const;
+      const sent = await dispatch({ "@type": "banChatMember", chat_id, member_id, banned_until_date: 0, revoke_messages: true });
+      return changeOutcome(sent, "banned" as const);
     },
     async unbanChatMember(chatId: string, memberId: string | Extract<MessageSender, { kind: "chat" }>, expectedExpiry: number) {
       const target = await memberModerationTarget(chatId, memberId);
@@ -18946,8 +18946,8 @@ export function createTelegram(
       const { chat_id, member_id, status } = target;
       if (status?.["@type"] !== "chatMemberStatusBanned" || status.banned_until_date !== expectedExpiry) return "changed" as const;
       if (state.state !== "ready") return "unavailable" as const;
-      const result = await request({ "@type": "setChatMemberStatus", chat_id, member_id, status: { "@type": "chatMemberStatusLeft" } });
-      return result["@type"] === "ok" ? "unbanned" as const : "unavailable" as const;
+      const sent = await dispatch({ "@type": "setChatMemberStatus", chat_id, member_id, status: { "@type": "chatMemberStatusLeft" } });
+      return changeOutcome(sent, "unbanned" as const);
     },
     canScheduleWhenOnline,
     async scheduledMessages(chatId: string, topicId?: number): Promise<ScheduledMessage[]> {
