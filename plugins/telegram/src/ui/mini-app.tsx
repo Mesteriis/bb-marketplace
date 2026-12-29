@@ -974,6 +974,10 @@ export function MiniAppDialog({ target, launch, close, closeSession, sendData, h
     try {
       const reply = await invoke(token, input.method, input.parameters);
       if (!active.current || session.current !== token) return;
+      if (reply === "unknown") {
+        post("custom_method_invoked", { req_id: requestId, error: "Mini App request unconfirmed." });
+        return;
+      }
       if (!reply) throw new Error("Mini App request unavailable.");
       const outcome = "error" in reply ? { error: reply.error } : { result: JSON.parse(reply.result) as unknown };
       post("custom_method_invoked", { req_id: requestId, ...outcome });

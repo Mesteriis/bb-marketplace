@@ -3260,7 +3260,7 @@ export const schemas = {
     output: z.object({ bot: z.string().min(1).max(256) }).nullable() },
   invokeMiniAppCustomMethod: { input: z.object({ session: z.uuid(), method: z.string().min(1).max(128), parameters: z.string().max(32 * 1024) }),
     output: z.union([z.object({ result: z.string().max(64 * 1024) }),
-      z.object({ error: z.string().regex(/^[A-Z][A-Z0-9_]{1,127}$/) })]).nullable() },
+      z.object({ error: z.string().regex(/^[A-Z][A-Z0-9_]{1,127}$/) }), z.literal("unknown")]).nullable() },
   pressInlineBotButton: { input: z.object({ id: chatId, messageId: messageReference.shape.messageId,
     row: inlineBotRow, column: inlineBotColumn, revision: inlineBotRevision }), output: botButtonAnswer },
   inlineBotProfile: { input: z.object({ id: chatId, messageId: messageReference.shape.messageId,

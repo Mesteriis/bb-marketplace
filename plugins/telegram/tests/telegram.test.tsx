@@ -3217,7 +3217,8 @@ test("routes Mini App custom method results by request ID", async () => {
   const original = Object.getOwnPropertyDescriptor(prototype, "showModal");
   Object.defineProperty(prototype, "showModal", { configurable: true, value(this: HTMLDialogElement) { this.open = true; } });
   const invokeCustomMethod = vi.fn(async (_session: string, _method: string, parameters: string) =>
-    parameters === '{"reject":true}' ? { error: "BOT_METHOD_INVALID" } : { result: '{"ok":true}' });
+    parameters === '{"reject":true}' ? { error: "BOT_METHOD_INVALID" }
+      : parameters === '{"lost":true}' ? "unknown" as const : { result: '{"ok":true}' });
   try {
     render(<MiniAppSessionActions.Provider value={{ close: async () => true, writeAccess: async () => "unavailable", invokeCustomMethod }}>
       <MiniAppDialog target={{ label: "Fixture app" }}
@@ -3242,6 +3243,10 @@ test("routes Mini App custom method results by request ID", async () => {
     emit("request-2", { reject: true });
     await waitFor(() => expect(JSON.parse(String(post.mock.lastCall?.[0]))).toEqual({
       eventType: "custom_method_invoked", eventData: { req_id: "request-2", error: "BOT_METHOD_INVALID" },
+    }));
+    emit("request-3", { lost: true });
+    await waitFor(() => expect(JSON.parse(String(post.mock.lastCall?.[0]))).toEqual({
+      eventType: "custom_method_invoked", eventData: { req_id: "request-3", error: "Mini App request unconfirmed." },
     }));
   } finally {
     if (original) Object.defineProperty(prototype, "showModal", original);

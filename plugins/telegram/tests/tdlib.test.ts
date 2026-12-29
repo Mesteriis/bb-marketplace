@@ -374,6 +374,7 @@ test("retries a failed quick reply only while it still belongs to the reviewed s
     cooldown = 5;
     await expect(session.retryQuickReplyMessage(2, "fixture", 31, revision)).resolves.toBe("unavailable");
     cooldown = 0;
+    await expectUnconfirmed(request, "readdQuickReplyShortcutMessages", "unavailable", () => session.retryQuickReplyMessage(2, "fixture", 31, revision));
     await expect(session.retryQuickReplyMessage(2, "fixture", 31, revision)).resolves.toBe("submitted");
     expect(request.mock.calls.flatMap(([query]) => query["@type"] === "readdQuickReplyShortcutMessages" ? [query] : [])).toEqual([
       { "@type": "readdQuickReplyShortcutMessages", shortcut_name: "fixture", message_ids: [31] },
@@ -590,6 +591,7 @@ test("reads business quick replies in Telegram order without including unordered
     await expect(session.sendQuickReply("42", 2, "hours", 2, "Fixture [Spoiler]")).resolves.toBe("incomplete");
     expect(request.mock.calls.some(([query]) => query["@type"] === "sendQuickReplyShortcutMessages")).toBe(false);
     pendingShortcut = false;
+    await expectLocalSendFailure(request, "sendQuickReplyShortcutMessages", "throws", "throws", () => session.sendQuickReply("42", 2, "hours", 2, "Fixture [Spoiler]"));
     await expect(session.sendQuickReply("42", 2, "hours", 2, "Fixture [Spoiler]")).resolves.toBe("submitted");
     expect(request.mock.calls.flatMap(([query]) => query["@type"] === "sendQuickReplyShortcutMessages" ? [query] : []))
       .toEqual([{ "@type": "sendQuickReplyShortcutMessages", chat_id: 42, shortcut_id: 2, sending_id: 0 }]);
@@ -1293,6 +1295,18 @@ test("returns bounded reply Mini App data only to the bot bound to the launch", 
     await expect(session.sendReplyMiniAppData(opened!.session, "🧪".repeat(1100))).resolves.toBe("failed");
     await expect(session.sendReplyMiniAppData(opened!.session, "fixture")).resolves.toBe("sent");
     await expect(session.sendReplyMiniAppData(opened!.session, "replay")).resolves.toBe("failed");
+    const sentData = request.mock.calls.length;
+    for (const [error, outcome] of deletionFailures()) {
+      const again = await session.launchReplyMiniApp("42", "51", 0, 0, keyboard!.revision);
+      const answer = request.getMockImplementation()!;
+      request.mockImplementation((async (query: TdObject) => {
+        if (query["@type"] === "sendWebAppData") throw error;
+        return answer(query);
+      }) as typeof answer);
+      await expect(session.sendReplyMiniAppData(again!.session, "fixture")).resolves.toBe(outcome === "refused" ? "failed" : "unknown");
+      request.mockImplementation(answer);
+    }
+    request.mock.calls.splice(sentData);
     expect(request.mock.calls.map(([query]) => query).filter((query) => query["@type"] === "sendWebAppData")).toEqual([
       { "@type": "sendWebAppData", bot_user_id: 42, button_text: "Fixture app", data: "fixture" },
     ]);
@@ -1756,9 +1770,11 @@ test.each([false, true])("launches validated Mini App links without granting mes
     await expect(session.invokeMiniAppCustomMethod(launch!.session, "fixture", "[]")).resolves.toBeNull();
     await expect(session.invokeMiniAppCustomMethod(launch!.session, "fixture", '{"number":3}')).resolves.toEqual({ result: '{"ok":true}' });
     expect(request).toHaveBeenCalledWith({ "@type": "sendWebAppCustomRequest", bot_user_id: 54, method: "fixture", parameters: '{"number":3}' });
-    await expect(session.invokeMiniAppCustomMethod(launch!.session, "invalid", "{}")).resolves.toBeNull();
+    // Sent and accepted, but the reply cannot be read: not a proven failure.
+    await expect(session.invokeMiniAppCustomMethod(launch!.session, "invalid", "{}")).resolves.toBe("unknown");
     await expect(session.invokeMiniAppCustomMethod(launch!.session, "rejected", "{}")).resolves.toEqual({ error: "BOT_METHOD_INVALID" });
     await expect(session.invokeMiniAppCustomMethod(launch!.session, "localError", "{}")).resolves.toBeNull();
+    await expectUnconfirmed(request, "sendWebAppCustomRequest", null, () => session.invokeMiniAppCustomMethod(launch!.session, "fixture", "{}"));
     const invoice = await session.previewMiniAppInvoice(launch!.session, "fixture");
     expect(invoice).toEqual({
       title: "Fixture invoice", description: "Fixture product", stars: 12, confirmation: expect.any(String),
@@ -3029,6 +3045,7 @@ test("maps Telegram's story report stages and binds them to the reviewed story",
     await expect(session.reportStory("42", 8, { action: "choose", option: "YQ==" })).resolves.toEqual({
       state: "details", id: "Yg==", optional: false,
     });
+    await expectUnconfirmed(request, "reportStory", "unavailable", () => session.reportStory("42", 8, { action: "start" }).then(({ state }) => state));
     await expect(session.reportStory("42", 8, { action: "details", option: "Yg==", text: "Fixture context" })).resolves.toEqual({ state: "sent" });
     await expect(session.reportStory("42", 9, { action: "start" })).resolves.toEqual({ state: "unavailable" });
     expect(request.mock.calls.map(([query]) => query).filter(({ "@type": type }) => type === "reportStory")).toEqual([
@@ -6519,6 +6536,7 @@ test("rejects a channel subscriber and permits an administrator with publishing 
   status = { "@type": "chatMemberStatusAdministrator", rights: {
     "@type": "chatAdministratorRights", can_post_messages: true,
   } };
+  await expectLocalSendFailure(request, "sendMessage", { state: "failed" }, { state: "unknown" }, () => session.sendText("-42", "Fixture"));
   await expect(session.sendText("-42", "Fixture")).resolves.toMatchObject({ state: "sent" });
   expect(request.mock.calls.filter(([query]) => query["@type"] === "sendMessage")).toHaveLength(1);
 });
@@ -8462,6 +8480,8 @@ test("appends one task with a fresh ID only to the reviewed checklist", async ()
   await expect(session.addChecklistTask("42", "25", "New fixture", [1, 3])).resolves.toEqual({ state: "unavailable" });
   permitted = true;
   await expect(session.addChecklistTask("42", "25", "New fixture", [1, 2])).resolves.toEqual({ state: "changed" });
+  await expectUnconfirmed(request, "addChecklistTasks", "unavailable",
+    () => session.addChecklistTask("42", "25", "New fixture", [1, 3]).then(({ state }) => state));
   await expect(session.addChecklistTask("42", "25", "New fixture", [1, 3])).resolves.toMatchObject({
     state: "updated", checklist: { tasks: [{ id: 1 }, { id: 3 }, { id: 2, label: { text: "New fixture" }, done: false }] },
   });
@@ -12648,6 +12668,7 @@ test("forwards a Telegram message with attribution only to the verified destinat
   await expect(session.forwardMessage("-42", "12", target)).resolves.toBe("refused");
   expect(writes()).toHaveLength(0);
   destinationName = target.name;
+  await expectLocalSendFailure(request, "forwardMessages", "refused", "unknown", () => session.forwardMessage("-42", "12", target));
   await expect(session.forwardMessage("-42", "12", target)).resolves.toBe("sent");
   expect(writes()).toEqual([[{ "@type": "forwardMessages", chat_id: -43, from_chat_id: -42,
     message_ids: [12], send_copy: false, remove_caption: false, only_preview: false }]]);
@@ -16091,6 +16112,7 @@ test("binds birthday suggestions to a free contact and accepts only a verified i
     paid = true;
     await expect(session.suggestContactBirthday("42", "42", birthday)).resolves.toBe("unavailable");
     paid = false;
+    await expectUnconfirmed(request, "suggestUserBirthdate", "unavailable", () => session.suggestContactBirthday("42", "42", birthday));
     await expect(session.suggestContactBirthday("42", "42", birthday)).resolves.toBe("sent");
     expect(request.mock.calls.filter(([query]) => query["@type"] === "suggestUserBirthdate")).toEqual([[
       { "@type": "suggestUserBirthdate", user_id: 42, birthdate: { "@type": "birthdate", ...birthday } },
@@ -18486,6 +18508,7 @@ test("sends a suggested photo to the reviewed contact and applies only the exact
     paid = true;
     await expect(session.suggestContactProfilePhoto("42", "42", jpeg.toString("base64"))).resolves.toBe("unavailable");
     paid = false;
+    await expectUnconfirmed(request, "suggestUserProfilePhoto", "unavailable", () => session.suggestContactProfilePhoto("42", "42", jpeg.toString("base64")));
     await expect(session.suggestContactProfilePhoto("42", "42", jpeg.toString("base64"))).resolves.toBe("sent");
     expect(request.mock.calls.filter(([query]) => query["@type"] === "suggestUserProfilePhoto")).toHaveLength(1);
     await expect(session.acceptSuggestedProfilePhoto("43", "9", photoId, null)).resolves.toBe("unavailable");
@@ -22691,6 +22714,7 @@ test("sends all photos in one album under spoilers with one caption", async () =
       ],
     }));
     secondAlbumId = "100";
+    await expectLocalSendFailure(request, "sendMessageAlbum", "failed", "unknown", () => session.sendPhotoAlbum("42", "", [jpeg, jpeg]));
     await expect(session.sendPhotoAlbum("42", "", [jpeg, jpeg])).resolves.toBe("unknown");
     secondAlbumId = "99";
     secondMessageId = 7;
@@ -23151,6 +23175,7 @@ test("checks every selected message again before proceeding with a Telegram repo
     blocked = 0;
     ephemeral = 9;
     await expect(session.reportChat("-42", "Fixture group", next, ids)).resolves.toEqual({ state: "unavailable" });
+    await expectUnconfirmed(request, "reportChat", "unavailable", () => session.reportChat("-42", "Fixture group", next, ["9"]).then(({ state }) => state));
     await expect(session.reportChat("-42", "Fixture group", next, ["9"])).resolves.toEqual({ state: "sent" });
     expect(request.mock.calls.filter(([query]) => query["@type"] === "reportChat").map(([query]) => query)).toEqual([
       { "@type": "reportChat", chat_id: -42, message_ids: [7, 9], option_id: "", text: "" },
@@ -23213,6 +23238,8 @@ test("maps supported inline bot buttons and dispatches only the currently review
     data = "Yg==";
     await expect(session.pressInlineBotButton("42", "9", button.row, button.column, button.revision)).resolves.toEqual({ state: "changed" });
     data = "YQ==";
+    await expectUnconfirmed(request, "getCallbackQueryAnswer", "unavailable",
+      () => session.pressInlineBotButton("42", "9", button.row, button.column, button.revision).then(({ state }) => state));
     await expect(session.pressInlineBotButton("42", "9", button.row, button.column, button.revision)).resolves.toEqual({
       state: "answered", text: "Fixture answer", alert: true, url: "https://t.me/+fixture_invite",
     });
@@ -23507,6 +23534,7 @@ test("starts a linked bot only if the resolved username still belongs to the rev
     bot = false;
     await expect(session.startLinkedBot(url, "42", "Fixture Bot")).resolves.toBe("changed");
     bot = true;
+    await expectUnconfirmed(request, "sendBotStartMessage", "failed", () => session.startLinkedBot("https://t.me/FixtureBot?start=Fixture_42-alpha", "42", "Fixture Bot"));
     await expect(session.startLinkedBot("https://t.me/FixtureBot?start=Fixture_42-alpha", "42", "Fixture Bot")).resolves.toBe("sent");
     expect(request.mock.calls.filter(([query]) => query["@type"] === "sendBotStartMessage")).toEqual([
       [{ "@type": "sendBotStartMessage", bot_user_id: 42, chat_id: 42, parameter: "Fixture_42-alpha" }],
@@ -23643,6 +23671,17 @@ test("creates a managed bot once for a reviewed Mini App request and distinguish
     const fresh = await preview("managed-2");
     await expect(session.createMiniAppManagedBot(token, fresh.confirmation, { ...draft, username: "second_bot" })).resolves.toBe("createdAndShared");
     expect(creates()).toHaveLength(2);
+    for (const [index, [error, outcome]] of deletionFailures().entries()) {
+      const again = await preview(`managed-${index + 3}`);
+      const answer = request.getMockImplementation()!;
+      request.mockImplementation((async (query: TdObject) => {
+        if (query["@type"] === "createBot") throw error;
+        return answer(query);
+      }) as typeof answer);
+      await expect(session.createMiniAppManagedBot(token, again.confirmation, { ...draft, username: `next_${index}_bot` }))
+        .resolves.toBe(outcome === "refused" ? "failed" : "unknown");
+      request.mockImplementation(answer);
+    }
   } finally { await session.close(); }
 });
 
@@ -23710,6 +23749,20 @@ test("shares only reviewed Mini App chat selections, using the launch bot and th
     await session.findMiniAppRequestedChats(token, current.confirmation, "");
     await expect(session.shareMiniAppRequestedChats(token, current.confirmation, selections)).resolves.toBe("sent");
     await expect(session.shareMiniAppRequestedChats(token, current.confirmation, selections)).resolves.toBe("failed");
+    const sharedBefore = request.mock.calls.length;
+    for (const [error, outcome] of deletionFailures()) {
+      const again = await preview("users");
+      await session.findMiniAppRequestedChats(token, again.confirmation, "");
+      const answer = request.getMockImplementation()!;
+      request.mockImplementation((async (query: TdObject) => {
+        if (query["@type"] === "shareUsersWithBot" && query.only_check === false) throw error;
+        return answer(query);
+      }) as typeof answer);
+      await expect(session.shareMiniAppRequestedChats(token, again.confirmation, selections))
+        .resolves.toBe(outcome === "refused" ? "failed" : "unknown");
+      request.mockImplementation(answer);
+    }
+    request.mock.calls.splice(sharedBefore);
     const channel = await preview("channel");
     const channels = await session.findMiniAppRequestedChats(token, channel.confirmation, "");
     expect(channels.map(({ id }) => id)).toEqual(["-100"]);
@@ -24188,6 +24241,7 @@ test("only retries a current failed outgoing message with no changed sender, quo
     failure = { ...failure, required_paid_message_star_count: "0", need_drop_reply: true };
     await expect(session.retryFailedMessage("42", "9")).resolves.toBe("unavailable");
     failure = { ...failure, need_drop_reply: false };
+    await expectLocalSendFailure(request, "resendMessages", "unavailable", "unknown", () => session.retryFailedMessage("42", "9"));
     await expect(session.retryFailedMessage("42", "9")).resolves.toBe("sent");
     expect(request.mock.calls.filter(([query]) => query["@type"] === "resendMessages")).toEqual([[
       { "@type": "resendMessages", chat_id: 42, message_ids: [9], paid_message_star_count: 0 },
@@ -25030,6 +25084,7 @@ test("checks live option identity and permission before changing a published pol
     text = "Changed";
     await expect(session.removePollOption("-42", "9", "b", "Proposed")).resolves.toBe("unavailable");
     await expect(session.removePollOption("-42", "9", "b", text)).resolves.toBe("updated");
+    await expectUnconfirmed(request, "addPollOption", "unavailable", () => session.addPollOption("-42", "9", " New answer "));
     await expect(session.addPollOption("-42", "9", " New answer ")).resolves.toBe("updated");
     open = false;
     await expect(session.addPollOption("-42", "9", "Another answer")).resolves.toBe("unavailable");
@@ -26106,5 +26161,24 @@ async function expectUnconfirmed(request: ReturnType<typeof harness>["request"],
   }
   request.mockImplementation(answer);
   // These attempts are not part of the calls the surrounding test counts.
+  request.mock.calls.splice(sent);
+}
+
+// Local-first sends: TDLib returns the queued message, so an error from the call itself means nothing was queued.
+// A lost answer stays unknown. Only sendMessage is documented so; the others are inferred from their return type.
+async function expectLocalSendFailure(request: ReturnType<typeof harness>["request"], write: string,
+  notQueued: unknown, lost: unknown, call: () => Promise<unknown>) {
+  const answer = request.getMockImplementation()!;
+  const sent = request.mock.calls.length;
+  for (const [error, expected] of [[new TdError(400), notQueued], [new TdError(500), notQueued], [new TdTimeoutError(), lost]] as const) {
+    request.mockImplementation(((query: TdObject) => {
+      if (query["@type"] === write) throw error;
+      return answer(query);
+    }) as typeof answer);
+    const reached = request.mock.calls.length;
+    await expect(call().catch(() => "throws")).resolves.toEqual(expected);
+    expect(request.mock.calls.slice(reached).some(([query]) => query["@type"] === write)).toBe(true);
+  }
+  request.mockImplementation(answer);
   request.mock.calls.splice(sent);
 }
