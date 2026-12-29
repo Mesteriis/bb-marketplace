@@ -9,8 +9,10 @@ export function ManagedBotCreation({ review, busy, submit, cancel }: {
   const [name, setName] = useState(review.suggestedName ?? "");
   const [username, setUsername] = useState(review.suggestedUsername ?? "");
   const draft = managedBotDraft.safeParse({ name, username }).data;
+  // Фраза целиком в словаре; имя бота встаёт на место {0} отдельным узлом.
+  const [before, after] = tr("Telegram will create a bot on your account and let {0} manage it.").split("{0}");
   return <section aria-label={tr("Create a managed Telegram bot")}>
-    <p>{tr("Telegram will create a bot on your account and let ")}<bdi>{review.bot}</bdi>{tr(" manage it.")}</p>
+    <p>{before}<bdi>{review.bot}</bdi>{after}</p>
     <form onSubmit={(event) => {
       event.preventDefault();
       if (draft && !busy) submit(draft);
