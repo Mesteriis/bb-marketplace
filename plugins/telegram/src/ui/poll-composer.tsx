@@ -227,7 +227,7 @@ export function PollComposer(props: {
       }} /></label>
       {selected && <div><bdi>{selected.file.name}</bdi> <button type="button" className="mtg-action"
         onClick={() => setFiles((previous) => ({ ...previous, [slot]: undefined }))}>{tr("Remove file")}</button></div>}
-      {fileErrors[slot] && <p role="alert">{fileErrors[slot]}</p>}
+      {fileErrors[slot] && <p role="alert">{tr(fileErrors[slot])}</p>}
     </fieldset>;
   }
 
@@ -341,27 +341,27 @@ export function PollComposer(props: {
       </details>
       <details>
         <summary>{tr("Locations for this poll")}</summary>
-        {placeFields("question", "Question location")}
-        {options.map((_, index) => <div key={index}>{placeFields(index, `Location for option ${index + 1}`)}</div>)}
-        {quiz && placeFields("explanation", "Explanation location")}
+        {placeFields("question", tr("Question location"))}
+        {options.map((_, index) => <div key={index}>{placeFields(index, tr("Location for option {0}", [index + 1]))}</div>)}
+        {quiz && placeFields("explanation", tr("Explanation location"))}
       </details>
       <details>
         <summary>{tr("Photos for this poll")}</summary>
-        {photoField("question", "Question photo")}
-        {options.map((_, index) => <div key={index}>{photoField(index, `Photo for option ${index + 1}`)}</div>)}
-        {quiz && photoField("explanation", "Explanation photo")}
+        {photoField("question", tr("Question photo"))}
+        {options.map((_, index) => <div key={index}>{photoField(index, tr("Photo for option {0}", [index + 1]))}</div>)}
+        {quiz && photoField("explanation", tr("Explanation photo"))}
       </details>
       {submitFiles && <details>
         <summary>{tr("Files for this poll")}</summary>
-        {fileField("question", "Question file")}
-        {options.map((_, index) => <div key={index}>{fileField(index, `File for option ${index + 1}`)}</div>)}
-        {quiz && fileField("explanation", "Explanation file")}
+        {fileField("question", tr("Question file"))}
+        {options.map((_, index) => <div key={index}>{fileField(index, tr("File for option {0}", [index + 1]))}</div>)}
+        {quiz && fileField("explanation", tr("Explanation file"))}
       </details>}
       {submitFiles && <details>
         <summary>{tr("Live photos for this poll")}</summary>
-        {livePhotoField("question", "Question live photo")}
-        {options.map((_, index) => <div key={index}>{livePhotoField(index, `Live photo for option ${index + 1}`)}</div>)}
-        {quiz && livePhotoField("explanation", "Explanation live photo")}
+        {livePhotoField("question", tr("Question live photo"))}
+        {options.map((_, index) => <div key={index}>{livePhotoField(index, tr("Live photo for option {0}", [index + 1]))}</div>)}
+        {quiz && livePhotoField("explanation", tr("Explanation live photo"))}
       </details>}
       {stickerActions && <details>
         <summary>{tr("Stickers for answer options")}</summary>

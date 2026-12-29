@@ -21,7 +21,7 @@ export function ChatExport({ title = "Export chat history", save, account }: {
     until: end ? end.getTime() / 1000 : undefined } : undefined;
   const options = chatExportOptions.safeParse({ format, media, ...(range && { range }), ...(account && profileMusic && { profileMusic: true }) });
   return <details>
-    <summary>{title}</summary>
+    <summary>{tr(title)}</summary>
     <form onSubmit={async (event) => {
       event.preventDefault();
       if (busy || !options.success) return;

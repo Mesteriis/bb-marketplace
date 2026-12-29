@@ -47,7 +47,7 @@ export function ChatPreview({ chat, load, loadPhoto, close, open }: {
       {page.messages.map((message) => {
         const photo = message.hasPhoto && !message.oneView && !message.retained && loadPhoto;
         const caption = message.photoCaption ?? message.document?.caption;
-        const text = message.oneView ? message.oneView === "photo" ? "One-view photo" : "One-view video"
+        const text = message.oneView ? tr(message.oneView === "photo" ? "One-view photo" : "One-view video")
           : caption ? maskSpoilers(caption, message.styles, tr("[Spoiler]")) : photo ? undefined : displayMessagePreview(message, tr);
         return <li key={message.id} className="mtg-chat-preview-message">
           <div><strong><bdi>{message.author}</bdi></strong><time>{message.time}</time></div>

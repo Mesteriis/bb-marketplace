@@ -277,12 +277,12 @@ export function MessageForward({ chatId, messageId, actions, album, hasCaption, 
       : options ? [album, presentation, options] : presentation ? [album, presentation] : album ? [album] : [];
     const result = await actions.forwardMessage(chatId, messageId, { ...target, ...(topic ? { topic: { id: topic.id, name: topic.name } } : {}) }, ...args).catch(() => "unknown" as const);
     setAllowed(false);
-    const confirmedComment = scheduled ? "Comment scheduled." : "Comment sent.";
     const partialStatus: Partial<Record<ForwardResult, string>> = {
       commentRefused: "Telegram refused the comment. Forwarding was skipped.",
       commentUnknown: "Telegram did not confirm the comment. Check the destination before retrying.",
-      forwardRefusedAfterComment: `${confirmedComment} Telegram refused the forward.`,
-      forwardUnknownAfterComment: `${confirmedComment} Telegram did not confirm the forward. Check the destination before retrying.`,
+      forwardRefusedAfterComment: scheduled ? "Comment scheduled. Telegram refused the forward." : "Comment sent. Telegram refused the forward.",
+      forwardUnknownAfterComment: scheduled ? "Comment scheduled. Telegram did not confirm the forward. Check the destination before retrying."
+        : "Comment sent. Telegram did not confirm the forward. Check the destination before retrying.",
     };
     setNotice(partialStatus[result] ?? (result === "sent" ? scheduled ? "Forward scheduled."
       : selectionCount ? "Selected messages forwarded." : album ? "Album forwarded." : game ? "Game forwarded." : "Message forwarded."

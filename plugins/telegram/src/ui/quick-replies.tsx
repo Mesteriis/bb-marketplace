@@ -890,7 +890,7 @@ function QuickReplyMessages({ id, panelId, load, loadPhoto, loadPlayback, loadSt
         : message.poll ? <ShortcutPoll poll={message.poll} shortcutId={id} messageId={message.id}
           loadPhoto={message.delivery ? undefined : loadPhoto} play={message.delivery ? undefined : loadPlayback}
           save={message.delivery ? undefined : saveDocument} loadSticker={message.delivery ? undefined : loadPollSticker} />
-        : message.mediaLabel && <small>{message.mediaLabel}</small>}
+        : message.mediaLabel && <small>{tr(message.mediaLabel)}</small>}
       {!message.captionAboveMedia && text}
       {message.delivery === "pending" && <small>{tr("Adding to shortcut…")}</small>}
       {message.delivery === "failed" && <small>{tr("Could not add this message.")}</small>}

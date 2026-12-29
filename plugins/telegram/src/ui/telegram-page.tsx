@@ -2017,7 +2017,7 @@ export function TelegramPage({ live, boundChat, draftStorage, navigation, connec
     }
     const message: Message = {
       id: `local-${messages.length}`,
-      author: "You",
+      author: tr("You"),
       time: new Intl.DateTimeFormat(undefined, { hour: "2-digit", minute: "2-digit" }).format(new Date()),
       text: value,
       outgoing: true,
@@ -2591,7 +2591,7 @@ export function TelegramPage({ live, boundChat, draftStorage, navigation, connec
             pinning={live?.pinStatus && live.setMessagePinned ? { pinStatus: live.pinStatus, setMessagePinned: live.setMessagePinned } : undefined} loadPhoto={live?.loadPhoto} loadMedia={live?.loadMedia} loadVideoStream={live?.loadVideoStream} transcribeVoice={live?.transcribeVoice} saveDocument={live?.saveDocument}
             mediaCollection={live?.mediaCollection} saveSelectedAttachments={live?.saveSelectedAttachments} messageViewers={live?.messageViewers} chatReportActions={chatList === "saved" ? undefined : live?.chatReportActions} forwardActions={forwardActions} reactionActions={live?.reactionActions} stopPoll={live?.stopPoll} voteInPoll={live?.voteInPoll} deletedIds={deletedIds}
             backLabel={searchView?.returnToGlobalResult ? tr("Back to search results")
-              : searchView?.returnToReference?.label ?? (searchView?.returnToSavedSource ? tr("Back to saved source")
+              : searchView?.returnToReference ? tr(searchView.returnToReference.label) : (searchView?.returnToSavedSource ? tr("Back to saved source")
                 : containingTopic ? tr("Open containing topic") : undefined)}
             openContainingTopic={searchView?.returnToGlobalResult && containingTopic ? () => {
               setSearchView(undefined);

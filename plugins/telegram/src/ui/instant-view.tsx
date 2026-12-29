@@ -259,14 +259,15 @@ function ArticleCode({ block, path, renderLink }: {
   renderLink: NonNullable<ComponentProps<typeof MessageText>["renderLink"]>;
 }) {
   const { text, styles, language } = block;
+  const { t: tr } = useTelegramLocale();
   const [reveal, setReveal] = useState<{ text: string; ranges: Set<string> }>();
   const hidden = spoilerRanges(text, styles).some(({ start, end }) =>
     reveal?.text !== text || !reveal.ranges.has(`${start}:${end}`));
   return <div data-article-block={path} tabIndex={-1} className="mtg-instant-view-code">
     <div className="mtg-instant-view-actions">
       {language && <span><bdi>{language}</bdi></span>}
-      <CopyTextAction button={{ label: "Copy code", text }}
-        disabledReason={hidden ? "Reveal all spoilers to copy the code." : undefined} />
+      <CopyTextAction button={{ label: tr("Copy code"), text }}
+        disabledReason={hidden ? tr("Reveal all spoilers to copy the code.") : undefined} />
     </div>
     <pre dir="ltr"><code><ArticleText {...block} renderLink={renderLink} onRevealSpoiler={({ start, end }) => {
       setReveal((previous) => ({ text, ranges: new Set([...(previous?.text === text ? previous.ranges : []), `${start}:${end}`]) }));
@@ -1041,7 +1042,7 @@ export function InstantViewDialog({ url: initialUrl, load, close: onClose, conti
         blocks.map((child, index) => renderBlock(child, path + "." + itemIndex + "." + index))} />
     </div>;
     if (block.kind === "table") return <div key={path}>
-      <CopyTextAction button={{ label: "Copy table", text: () => tabSeparatedTableText(block.rows) }} />
+      <CopyTextAction button={{ label: tr("Copy table"), text: () => tabSeparatedTableText(block.rows) }} />
       <div data-article-block={path} tabIndex={0}
         role="region" aria-labelledby={text ? `${regionId}-table-${path}` : undefined}
         aria-label={text ? undefined : tr("Article table")} className="mtg-instant-view-table-scroll">

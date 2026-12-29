@@ -139,7 +139,7 @@ export function ComposerActionMenu({ allowed, disabled, topic, pickFiles, pickFi
         if (files.length) pickFiles(files);
       }} />}
     {visibleTypes.map(({ kind, input, topicInput, accept }) => <input key={kind} type="file" hidden accept={accept}
-      aria-label={topic ? topicInput : input} disabled={disabled}
+      aria-label={tr(topic ? topicInput : input)} disabled={disabled}
       ref={(element) => { if (element) typed.current[kind] = element; else delete typed.current[kind]; }}
       onChange={(event) => {
         const file = event.currentTarget.files?.[0];
@@ -167,7 +167,7 @@ export function ComposerActionMenu({ allowed, disabled, topic, pickFiles, pickFi
         <summary>{tr("All actions")}</summary>
         {visibleTypes.map(({ kind, action, topicAction, Icon }) => <button key={kind} type="button" className="mtg-composer-menu-row"
           disabled={disabled} onClick={() => { typed.current[kind]?.click(); close(true); }}>
-          <Icon size={16} aria-hidden="true" /> {topic ? topicAction : action}
+          <Icon size={16} aria-hidden="true" /> {tr(topic ? topicAction : action)}
         </button>)}
         <div ref={slot?.registerMore} className="mtg-composer-menu-entries" data-composer-entries />
       </details>
