@@ -168,7 +168,7 @@ export function ChatDetails({ chatId, name, avatar, subtitle, load, change, brow
         {cacheStatus === "busy" && <p role="status">{tr("Clearing this chat’s media cache…")}</p>}
         {cacheStatus === "done" && <p role="status">{tr("Media cache cleanup finished for this chat.")}</p>}
         {cacheStatus === "deferred" && <p role="status">{tr("Retry cache cleanup after the active media transfer finishes.")}</p>}
-        {cacheStatus === "failed" && <p role="alert">{tr("Could not clear this chat’s media cache.")}</p>}
+        {cacheStatus === "failed" && <p role="alert">{tr("Could not confirm.")}</p>}
       </details>}
       {visible && (children || recentActions) && <div className="mtg-chat-detail-actions">
         {children}

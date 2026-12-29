@@ -388,6 +388,7 @@ test("reads business quick replies in Telegram order without including unordered
       content: { "@type": "messageText", text: { "@type": "formattedText", text: "Fixture preview",
         entities: [{ "@type": "textEntity", offset: 8, length: 7, type: { "@type": "textEntityTypeSpoiler" } }] } } },
   } });
+  let failure: Error | undefined;
   const { session, request } = harness((query) => {
     switch (query["@type"]) {
       case "getAuthorizationState": return { "@type": "authorizationStateReady" };
@@ -408,10 +409,10 @@ test("reads business quick replies in Telegram order without including unordered
         return { "@type": "ok" };
       case "setQuickReplyShortcutName": return { "@type": "ok" };
       case "editQuickReplyMessage": return { "@type": "ok" };
-      case "deleteQuickReplyShortcutMessages": return { "@type": "ok" };
+      case "deleteQuickReplyShortcutMessages": if (failure) throw failure; return { "@type": "ok" };
       case "addQuickReplyShortcutMessage": return { "@type": "quickReplyMessage", id: 42,
         ...(query.shortcut_name === "rejected" && { sending_state: { "@type": "messageSendingStateFailed" } }) };
-      case "deleteQuickReplyShortcut": return { "@type": "ok" };
+      case "deleteQuickReplyShortcut": if (failure) throw failure; return { "@type": "ok" };
       case "reorderQuickReplyShortcuts": return { "@type": "ok" };
       case "getCurrentState": return { "@type": "updates", updates: [
         row(1, "greeting"), row(2, "hours"), row(3, "unordered"),
@@ -510,6 +511,12 @@ test("reads business quick replies in Telegram order without including unordered
     await expect(session.deleteQuickReplyMessage(2, 20, deleteRevision, 2)).resolves.toBe("deleted");
     expect(request.mock.calls.flatMap(([query]) => query["@type"] === "deleteQuickReplyShortcutMessages" ? [query] : []))
       .toEqual([{ "@type": "deleteQuickReplyShortcutMessages", shortcut_id: 2, message_ids: [20] }]);
+    for (const [error, outcome] of deletionFailures()) {
+      failure = error;
+      if (outcome === "refused") await expect(session.deleteQuickReplyMessage(2, 20, deleteRevision, 2)).rejects.toThrow("Could not delete");
+      else await expect(session.deleteQuickReplyMessage(2, 20, deleteRevision, 2)).resolves.toBe("unknown");
+    }
+    failure = undefined;
     await expect(session.editQuickReplyText(2, 10, "0".repeat(64), "Stale fixture")).resolves.toBe("changed");
     await expect(session.editQuickReplyText(2, 10, revision, "Second updated", [{ offset: 0, length: 6, style: "bold" }]))
       .resolves.toBe("updated");
@@ -592,6 +599,11 @@ test("reads business quick replies in Telegram order without including unordered
     await expect(session.deleteQuickReply(2, "hours", 2)).resolves.toBe("deleted");
     expect(request.mock.calls.flatMap(([query]) => query["@type"] === "deleteQuickReplyShortcut" ? [query] : []))
       .toEqual([{ "@type": "deleteQuickReplyShortcut", shortcut_id: 2 }]);
+    for (const [error, outcome] of deletionFailures()) {
+      failure = error;
+      if (outcome === "refused") await expect(session.deleteQuickReply(2, "hours", 2)).rejects.toThrow("Could not delete");
+      else await expect(session.deleteQuickReply(2, "hours", 2)).resolves.toBe("unknown");
+    }
     await expect(session.reorderQuickReplies([1, 1], [2, 1])).resolves.toBe("invalid");
     await expect(session.reorderQuickReplies([2, 1], [1, 2])).resolves.toBe("changed");
     await expect(session.reorderQuickReplies([1, 2], [2, 1])).resolves.toBe("updated");
@@ -3108,13 +3120,14 @@ test("lists live stories without viewing them and reports viewing for the exact 
 });
 
 test("checks exact story permissions again before changing visibility or deleting", async () => {
+  let failure: Error | undefined;
   const { session, request } = harness((query) => {
     switch (query["@type"]) {
       case "getAuthorizationState": return { "@type": "authorizationStateReady" };
       case "getStory": return { "@type": "story", id: query.story_id, poster_chat_id: 42,
         can_be_deleted: query.story_id === 8, can_toggle_is_posted_to_chat_page: query.story_id === 8,
         is_posted_to_chat_page: true };
-      case "deleteStory": case "toggleStoryIsPostedToChatPage": return { "@type": "ok" };
+      case "deleteStory": case "toggleStoryIsPostedToChatPage": if (failure) throw failure; return { "@type": "ok" };
       default: throw new Error("Unexpected test query");
     }
   });
@@ -3130,6 +3143,11 @@ test("checks exact story permissions again before changing visibility or deletin
     { "@type": "toggleStoryIsPostedToChatPage", story_poster_chat_id: 42, story_id: 8, is_posted_to_chat_page: false },
     { "@type": "deleteStory", story_poster_chat_id: 42, story_id: 8 },
   ]);
+  for (const [error, outcome] of deletionFailures()) {
+    failure = error;
+    await expect(session.manageStory("42", 8, "delete")).resolves.toBe(outcome === "refused" ? false : "unknown");
+    await expect(session.manageStory("42", 8, "hideFromProfile")).resolves.toBe(outcome === "refused" ? false : "unknown");
+  }
 });
 
 test("sends a story reply only to its eligible author and verifies the delivered reference", async () => {
@@ -9757,6 +9775,7 @@ test("changes community notification mode without overwriting unrelated preferen
 
 test("deletes a community only for its owner after validating the confirmed name", async () => {
   let owner = false;
+  let failure: Error | undefined;
   const { session, request } = harness((query) => {
     switch (query["@type"]) {
       case "getAuthorizationState": return { "@type": "authorizationStateReady" };
@@ -9765,7 +9784,7 @@ test("deletes a community only for its owner after validating the confirmed name
           status: { "@type": owner ? "communityMemberStatusCreator" : "communityMemberStatusAdministrator",
             rights: { "@type": "communityAdministratorRights", can_change_info: true, can_edit_chat_list: true } } } },
       ] };
-      case "deleteCommunity": return { "@type": "ok" };
+      case "deleteCommunity": if (failure) throw failure; return { "@type": "ok" };
       default: throw new Error("Unexpected community request");
     }
   });
@@ -9778,6 +9797,10 @@ test("deletes a community only for its owner after validating the confirmed name
     expect(request.mock.calls.flatMap(([query]) => query["@type"] === "deleteCommunity" ? [query] : [])).toEqual([
       { "@type": "deleteCommunity", community_id: 7 },
     ]);
+    for (const [error, outcome] of deletionFailures()) {
+      failure = error;
+      await expect(session.deleteCommunity({ id: "7", expected: "Fixture" })).resolves.toBe(outcome === "refused" ? "unavailable" : "unknown");
+    }
   } finally { await session.close(); }
 });
 
@@ -11789,13 +11812,14 @@ test("reads and changes incoming calls only for the current Telegram session", a
 test("updates session inactivity and terminates only the reviewed set of other devices", async () => {
   let days = 90;
   const device = (id: string, is_current: boolean) => ({ "@type": "session", id, is_current });
+  let failure: Error | undefined;
   const { session, request } = harness((query) => {
     switch (query["@type"]) {
       case "getAuthorizationState": return { "@type": "authorizationStateReady" };
       case "getActiveSessions": return { "@type": "sessions", inactive_session_ttl_days: days,
         sessions: [device("0", true), device("100", false), device("200", false)] };
       case "setInactiveSessionTtl": days = Number(query.inactive_session_ttl_days); return { "@type": "ok" };
-      case "terminateAllOtherSessions": return { "@type": "ok" };
+      case "terminateAllOtherSessions": if (failure) throw failure; return { "@type": "ok" };
       default: throw new Error("Unexpected fixture call");
     }
   });
@@ -11813,6 +11837,10 @@ test("updates session inactivity and terminates only the reviewed set of other d
   await expect(session.terminateOtherDevices(["200", "100"])).resolves.toBe("terminated");
   expect(request.mock.calls.filter(([query]) => query["@type"] === "terminateAllOtherSessions"))
     .toEqual([[{ "@type": "terminateAllOtherSessions" }]]);
+  for (const [error, outcome] of deletionFailures()) {
+    failure = error;
+    await expect(session.terminateOtherDevices(["200", "100"])).resolves.toBe(outcome === "refused" ? "unavailable" : "unknown");
+  }
 });
 
 test("queues the requested file and manages TDLib downloads without deleting cache", async () => {
@@ -11820,6 +11848,7 @@ test("queues the requested file and manages TDLib downloads without deleting cac
   const raw = { "@type": "message", chat_id: 42, id: 19, content: { "@type": "messageDocument", document: {
     "@type": "document", file_name: "Fixture.bin", document: { "@type": "file", id: 71, size: 4096 },
   } } };
+  let failure: Error | undefined;
   const { session, request } = harness((query) => {
     switch (query["@type"]) {
       case "getAuthorizationState": return { "@type": "authorizationStateReady" };
@@ -11834,7 +11863,7 @@ test("queues the requested file and manages TDLib downloads without deleting cac
         downloaded_size: 2048, is_downloading_active: true } };
       case "toggleDownloadIsPaused":
       case "toggleAllDownloadsArePaused":
-      case "removeAllFilesFromDownloads":
+      case "removeAllFilesFromDownloads": if (failure) throw failure;
       case "removeFileFromDownloads": return { "@type": "ok" };
       default: throw new Error("Unexpected fixture call");
     }
@@ -11864,6 +11893,10 @@ test("queues the requested file and manages TDLib downloads without deleting cac
   await expect(session.clearCompletedDownloads()).resolves.toBe(true);
   expect(request).toHaveBeenCalledWith({ "@type": "removeAllFilesFromDownloads",
     only_active: false, only_completed: true, delete_from_cache: false });
+  for (const [error, outcome] of deletionFailures()) {
+    failure = error;
+    await expect(session.clearCompletedDownloads()).resolves.toBe(outcome === "refused" ? false : "unknown");
+  }
 });
 
 test("returns known shared-content counts for the exact chat and leaves unknown categories unset", async () => {
@@ -13899,6 +13932,7 @@ test("uses Telegram scheduling and silent delivery, and guards cancellation agai
     content: { "@type": "messageText", text: { "@type": "formattedText", text: "Synthetic reminder" } },
   };
   let available = true;
+  let failure: Error | undefined;
   const { session, request } = harness((query) => {
     switch (query["@type"]) {
       case "getAuthorizationState": return { "@type": "authorizationStateReady" };
@@ -13906,7 +13940,7 @@ test("uses Telegram scheduling and silent delivery, and guards cancellation agai
       case "sendMessage": return row;
       case "getChatScheduledMessages": return { "@type": "messages", messages: available ? [row] : [] };
       case "getMessage": return available ? row : { ...row, scheduling_state: null };
-      case "deleteMessages": available = false; return { "@type": "ok" };
+      case "deleteMessages": if (failure) throw failure; available = false; return { "@type": "ok" };
       default: throw new Error("Unexpected fixture query");
     }
   });
@@ -13923,6 +13957,11 @@ test("uses Telegram scheduling and silent delivery, and guards cancellation agai
     await expect(session.cancelScheduledMessage("42", "22")).resolves.toBe(true);
     await expect(session.cancelScheduledMessage("42", "22")).resolves.toBe(false);
     await expect(session.scheduledMessages("42")).resolves.toEqual([]);
+    for (const [error, outcome] of deletionFailures()) {
+      failure = error;
+      available = true;
+      await expect(session.cancelScheduledMessage("42", "22")).resolves.toBe(outcome === "refused" ? false : "unknown");
+    }
   } finally { await session.close(); }
 });
 
@@ -14771,6 +14810,7 @@ test("manages only invite links owned by the active account for the selected cha
   let creator = 5;
   let subscription = false;
   let revoked = false;
+  let failure: Error | undefined;
   const { session, request } = harness((query) => {
     switch (query["@type"]) {
       case "getAuthorizationState": return { "@type": "authorizationStateReady" };
@@ -14784,7 +14824,7 @@ test("manages only invite links owned by the active account for the selected cha
         ...(subscription ? { subscription_pricing: { "@type": "starSubscriptionPricing" } } : {}) };
       case "editChatInviteLink": return { ...own, name: query.name, expiration_date: query.expiration_date,
         member_limit: query.member_limit, creates_join_request: query.creates_join_request };
-      case "deleteRevokedChatInviteLink": return { "@type": "ok" };
+      case "deleteRevokedChatInviteLink": if (failure) throw failure; return { "@type": "ok" };
       case "revokeChatInviteLink": return { "@type": "chatInviteLinks", invite_links: [{ ...own, is_revoked: true }] };
       default: throw new Error("Unexpected fixture query");
     }
@@ -14821,6 +14861,10 @@ test("manages only invite links owned by the active account for the selected cha
     expect(request.mock.calls.filter(([query]) => query["@type"] === "deleteRevokedChatInviteLink")).toEqual([[
       { "@type": "deleteRevokedChatInviteLink", chat_id: -42, invite_link: link },
     ]]);
+    for (const [error, outcome] of deletionFailures()) {
+      failure = error;
+      await expect(session.deleteRevokedManagedInvite("-42", link)).resolves.toBe(outcome === "refused" ? false : "unknown");
+    }
     expect(request.mock.calls.filter(([query]) => query["@type"] === "revokeChatInviteLink")).toEqual([[
       { "@type": "revokeChatInviteLink", chat_id: -42, invite_link: link },
     ]]);
@@ -15914,6 +15958,7 @@ test("edits the contact in the selected private conversation and preserves its n
   const note = { "@type": "formattedText", text: "Synthetic note", entities: [] };
   let saved = true;
   let first = "Fixture";
+  let failure: Error | undefined;
   const { session, request } = harness((query) => {
     switch (query["@type"]) {
       case "getAuthorizationState": return { "@type": "authorizationStateReady" };
@@ -15923,7 +15968,7 @@ test("edits the contact in the selected private conversation and preserves its n
       case "getUserFullInfo": return { "@type": "userFullInfo", note };
       case "getOption": return { "@type": "optionValueString", value: "1.8.70" };
       case "addContact": first = String((query.contact as TdObject).first_name); return { "@type": "ok" };
-      case "removeContacts": saved = false; return { "@type": "ok" };
+      case "removeContacts": if (failure) throw failure; saved = false; return { "@type": "ok" };
       default: throw new Error("Unexpected fixture query");
     }
   });
@@ -15941,6 +15986,11 @@ test("edits the contact in the selected private conversation and preserves its n
     expect(request.mock.calls.filter(([query]) => query["@type"] === "removeContacts")).toEqual([[
       { "@type": "removeContacts", user_ids: [42] },
     ]]);
+    for (const [error, outcome] of deletionFailures()) {
+      failure = error;
+      saved = true;
+      await expect(session.removeContact("42", "42", { ...expected, first: "Renamed" })).resolves.toBe(outcome === "refused" ? false : "unknown");
+    }
   } finally { await session.close(); }
 });
 
@@ -16030,6 +16080,7 @@ test("binds birthday suggestions to a free contact and accepts only a verified i
 test("checks the exact int64 device ID and cannot terminate the current session", async () => {
   const current = "0";
   const other = "-9007199254741022";
+  let failure: Error | undefined;
   const { session, request } = harness((query) => {
     switch (query["@type"]) {
       case "getAuthorizationState": return { "@type": "authorizationStateReady" };
@@ -16037,7 +16088,7 @@ test("checks the exact int64 device ID and cannot terminate the current session"
         { "@type": "session", id: other, is_current: false, application_name: "Fixture", device_model: "Other", ip: "private fixture" },
         { "@type": "session", id: current, is_current: true, application_name: "BB", device_model: "Local" },
       ] };
-      case "terminateSession": return { "@type": "ok" };
+      case "terminateSession": if (failure) throw failure; return { "@type": "ok" };
       default: throw new Error("Unexpected test query");
     }
   });
@@ -16053,6 +16104,10 @@ test("checks the exact int64 device ID and cannot terminate the current session"
     expect(request.mock.calls.filter(([query]) => query["@type"] === "terminateSession")).toEqual([[
       { "@type": "terminateSession", session_id: other },
     ]]);
+    for (const [error, outcome] of deletionFailures()) {
+      failure = error;
+      await expect(session.terminateDevice(other, "Fixture", "Other")).resolves.toBe(outcome === "refused" ? false : "unknown");
+    }
   } finally { await session.close(); }
 });
 
@@ -18306,6 +18361,7 @@ test("updates a chat photo only with unchanged photo identity and Telegram permi
   const jpeg = Buffer.from([0xff, 0xd8, 0xff, 0xc0, 0, 8, 8, 0, 1, 0, 1, 1, 0xff, 0xd9]);
   let photoId = 0;
   let allowed = false;
+  let failure: Error | undefined;
   const { session, request } = harness((query) => {
     switch (query["@type"]) {
       case "getAuthorizationState": return { "@type": "authorizationStateReady" };
@@ -18315,7 +18371,7 @@ test("updates a chat photo only with unchanged photo identity and Telegram permi
       case "getSupergroup": return { "@type": "supergroup", id: 17, is_channel: true,
         status: { "@type": "chatMemberStatusAdministrator", rights: { "@type": "chatAdministratorRights", can_change_info: allowed } } };
       case "getSupergroupFullInfo": return { "@type": "supergroupFullInfo", description: "" };
-      case "setChatPhoto": photoId = query.photo === null ? 0 : 2; return { "@type": "ok" };
+      case "setChatPhoto": if (failure && query.photo === null) throw failure; photoId = query.photo === null ? 0 : 2; return { "@type": "ok" };
       default: throw new Error("Unexpected test query");
     }
   }, undefined, directory);
@@ -18344,6 +18400,13 @@ test("updates a chat photo only with unchanged photo identity and Telegram permi
     expect(request.mock.calls.filter(([query]) => query["@type"] === "setChatPhoto").slice(1)).toEqual([
       [{ "@type": "setChatPhoto", chat_id: -42, photo: null }],
     ]);
+    for (const [error, outcome] of deletionFailures()) {
+      failure = error;
+      photoId = 2;
+      await expect(session.removeChatPhoto("-42", (await session.chatInfo("-42"))!.photoVersion!)).resolves.toBe(outcome === "refused" ? "unavailable" : "unknown");
+    }
+    failure = undefined;
+    photoId = 0;
     expect((await session.chatInfo("-42"))?.photoVersion).toBeNull();
   } finally {
     await session.close();
@@ -18501,6 +18564,7 @@ test("updates the main account photo without changing the public fallback or ove
   let photo = 1;
   const mainPhotoId = "9007199254740993";
   let mainPhoto = mainPhotoId;
+  let failure: Error | undefined;
   const { session, request } = harness((query) => {
     switch (query["@type"]) {
       case "getAuthorizationState": return { "@type": "authorizationStateReady" };
@@ -18508,7 +18572,7 @@ test("updates the main account photo without changing the public fallback or ove
         "@type": "profilePhoto", id: mainPhotoId, small: { "@type": "file", id: photo },
       } };
       case "getUserFullInfo": return { "@type": "userFullInfo", photo: { "@type": "chatPhoto", id: mainPhoto }, public_photo: { "@type": "chatPhoto", id: "12" } };
-      case "deleteProfilePhoto": return { "@type": "ok" };
+      case "deleteProfilePhoto": if (failure) throw failure; return { "@type": "ok" };
       case "getOption": return { "@type": "optionValueInteger", value: "70" };
       case "setProfilePhoto": photo++; return { "@type": "ok" };
       default: throw new Error("Unexpected test query");
@@ -18535,6 +18599,10 @@ test("updates the main account photo without changing the public fallback or ove
     expect(request.mock.calls.filter(([query]) => query["@type"] === "deleteProfilePhoto")).toEqual([
       [{ "@type": "deleteProfilePhoto", profile_photo_id: mainPhotoId }],
     ]);
+    for (const [error, outcome] of deletionFailures()) {
+      failure = error;
+      await expect(session.removeProfilePhoto(current)).resolves.toBe(outcome === "refused" ? "unavailable" : "unknown");
+    }
   } finally {
     await session.close();
     await rm(directory, { recursive: true, force: true });
@@ -20412,6 +20480,7 @@ test("restores and deletes only previous photos in the current account gallery",
   let file = 51;
   let mainId = "50";
   const photoId = "9007199254740999";
+  let failure: Error | undefined;
   const { session, request } = harness((query) => {
     switch (query["@type"]) {
       case "getAuthorizationState": return { "@type": "authorizationStateReady" };
@@ -20425,7 +20494,7 @@ test("restores and deletes only previous photos in the current account gallery",
         ] },
       ] };
       case "setProfilePhoto":
-      case "deleteProfilePhoto": return { "@type": "ok" };
+      case "deleteProfilePhoto": if (failure) throw failure; return { "@type": "ok" };
       default: throw new Error("Unexpected fixture request");
     }
   });
@@ -20448,6 +20517,10 @@ test("restores and deletes only previous photos in the current account gallery",
     expect(request.mock.calls.filter(([query]) => query["@type"] === "deleteProfilePhoto")).toEqual([[
       { "@type": "deleteProfilePhoto", profile_photo_id: photoId },
     ]]);
+    for (const [error, outcome] of deletionFailures()) {
+      failure = error;
+      await expect(session.removePreviousProfilePhoto(0, photoId, version)).resolves.toBe(outcome === "refused" ? "unavailable" : "unknown");
+    }
     expect(request.mock.calls.filter(([query]) => query["@type"] === "setProfilePhoto")).toEqual([[
       { "@type": "setProfilePhoto", is_public: false, photo: { "@type": "inputChatPhotoPrevious", chat_photo_id: photoId } },
     ]]);
@@ -25807,4 +25880,20 @@ test("never calls an accepted message deletion refused when the local cleanup fa
     await vi.waitFor(() => expect(session.status().state).toBe("ready"));
     await expect(session.deleteMessage("42", "9", "everyone")).resolves.toBe("unknown");
   } finally { await session.close(); db.close(); }
+});
+
+test("leaves a deletion unconfirmed when the session changed before Telegram answered", async () => {
+  let lose: (() => void) | undefined;
+  const { session, update } = harness((query) => {
+    switch (query["@type"]) {
+      case "getAuthorizationState": return { "@type": "authorizationStateReady" };
+      case "removeAllFilesFromDownloads": lose?.(); return { "@type": "ok" };
+      default: throw new Error("Unexpected fixture query");
+    }
+  });
+  lose = () => update({ "@type": "updateAuthorizationState", authorization_state: { "@type": "authorizationStateLoggingOut" } });
+  try {
+    await vi.waitFor(() => expect(session.status().state).toBe("ready"));
+    await expect(session.clearCompletedDownloads()).resolves.toBe("unknown");
+  } finally { await session.close(); }
 });

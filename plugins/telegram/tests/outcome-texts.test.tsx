@@ -82,7 +82,8 @@ test("reads the contact card again after a lost removal", async () => {
   open("Contact");
   fireEvent.click(await screen.findByRole("button", { name: "Remove contact" }));
   fireEvent.click(screen.getByRole("button", { name: "Confirm removal" }));
-  await screen.findByText("Could not confirm. Check your contacts before retrying.");
+  // The card read again has no saved contact: that answer is the fact, and the advice goes away.
+  await screen.findByText("Contact removed.");
   await waitFor(() => expect(screen.queryByRole("button", { name: "Remove contact" })).toBeNull());
 });
 

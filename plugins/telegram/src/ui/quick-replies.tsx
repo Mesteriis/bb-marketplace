@@ -326,6 +326,10 @@ export function QuickReplySettings({ review, load, loadMessages, loadPhoto, load
         setDeleteError("This shortcut changed in Telegram. Refresh quick replies before deleting it.");
         return;
       }
+      if (result === "unknown") {
+        setDeleteError("Could not confirm. Check your quick replies before retrying.");
+        return;
+      }
       setReplies((current) => current?.filter((reply) => reply.id !== id));
       setSelected((current) => current === id ? undefined : current);
       setDeleting(undefined);
@@ -851,6 +855,10 @@ function QuickReplyMessages({ id, panelId, load, loadPhoto, loadPlayback, loadSt
       const result = await remove({ id, messageId, revision, messageCount: messages.length });
       if (result === "changed") {
         setDeleteError("This shortcut changed in Telegram.");
+        return;
+      }
+      if (result === "unknown") {
+        setDeleteError("Could not confirm. Check the quick reply before retrying.");
         return;
       }
       const remaining = messages.filter((message) => message.id !== messageId);

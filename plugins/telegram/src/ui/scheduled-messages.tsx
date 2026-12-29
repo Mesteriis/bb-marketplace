@@ -34,7 +34,7 @@ export function ScheduledMessages({ chatId, topicId, loadGroupEmoji, draft, canS
   load: (id: string, topicId?: number) => Promise<ScheduledMessage[]>;
   checkRepeat?: () => Promise<boolean>;
   checkOnline?: (id: string) => Promise<boolean>;
-  cancel: (id: string, messageId: string, topicId?: number, album?: ScheduledAlbumCancellation) => Promise<boolean>;
+  cancel: (id: string, messageId: string, topicId?: number, album?: ScheduledAlbumCancellation) => Promise<boolean | "unknown">;
   change?: (id: string, row: ScheduledMessage, at: number | null, topicId?: number) => Promise<"updated" | "changed" | "unavailable">;
   accepted: (text: string, result: Extract<SendResult, { state: "sent" }>, scheduled: boolean) => void;
 }) {
@@ -202,7 +202,7 @@ export function ScheduledMessages({ chatId, topicId, loadGroupEmoji, draft, canS
     try {
       const cancelled = await (album ? cancel(chatId, id, topicId, album)
         : topicId === undefined ? cancel(chatId, id) : cancel(chatId, id, topicId));
-      if (cancelled) {
+      if (cancelled === true) {
         setRows((previous) => previous?.filter((row) => album ? !album.members.includes(row.id) : row.id !== id));
         setStatus(album ? "Scheduled album cancelled." : "Scheduled message cancelled.");
       } else setStatus("Could not confirm. Check the scheduled messages before retrying.");

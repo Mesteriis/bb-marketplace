@@ -1,5 +1,5 @@
 import { useTelegramLocale } from "./i18n/index.tsx";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { SuggestProfilePhoto, type SuggestContactPhoto } from "./contact-photo-suggestion.tsx";
 import { SecondaryAvatarEditor } from "./secondary-avatar-editor.tsx";
 import { ContactBirthdaySuggestion, type SuggestBirthday } from "./contact-birthday-suggestion.tsx";
@@ -9,7 +9,7 @@ import { maxContactNoteLength, type ContactDetails, type ContactNote, type Secon
 export type ContactEditorActions = {
   load: (id: string) => Promise<ContactDetails | null>;
   save: (id: string, expected: ContactDetails, names: Pick<ContactDetails, "first" | "last">) => Promise<boolean>;
-  remove: (id: string, expected: ContactDetails) => Promise<boolean>;
+  remove: (id: string, expected: ContactDetails) => Promise<boolean | "unknown">;
   personalPhoto?: {
     load: (id: string, userId: string) => Promise<SecondaryAvatarPhoto | null>;
     save: (id: string, userId: string, base64: string, expected: string | null) => Promise<SaveAvatarResult>;
@@ -32,6 +32,7 @@ export function ContactEditor({ chatId, actions }: { chatId: string; actions: Co
   const [status, setStatus] = useState("");
   const [error, setError] = useState("");
   const [revision, setRevision] = useState(0);
+  const verifyRemoval = useRef(false);
   useEffect(() => {
     if (!open) return;
     let active = true;
@@ -42,12 +43,16 @@ export function ContactEditor({ chatId, actions }: { chatId: string; actions: Co
       setValue(result);
       setFirst(result?.first ?? "");
       setLast(result?.last ?? "");
+      // A card read again after an unconfirmed removal that has no saved contact proves the removal.
+      if (verifyRemoval.current && result && !result.saved) setStatus("Contact removed.");
+      verifyRemoval.current = false;
     }, () => { if (active) setError("Could not load the contact."); });
     return () => { active = false; };
   }, [actions, chatId, open, revision]);
 
   // The removal may have happened: show the card as Telegram has it now.
   function unconfirmedRemoval() {
+    verifyRemoval.current = true;
     setRevision((current) => current + 1);
     setStatus("Could not confirm. Check your contacts before retrying.");
   }
@@ -59,7 +64,7 @@ export function ContactEditor({ chatId, actions }: { chatId: string; actions: Co
     setStatus("");
     try {
       const applied = remove ? await actions.remove(chatId, value) : await actions.save(chatId, value, { first, last });
-      if (!applied) {
+      if (applied !== true) {
         if (remove) unconfirmedRemoval();
         else setError("The contact changed or is unavailable. Reload before retrying.");
         return;

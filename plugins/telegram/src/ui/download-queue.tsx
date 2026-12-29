@@ -32,7 +32,7 @@ export type DownloadQueueActions = {
   change: (fileId: number, action: DownloadQueueAction) => Promise<boolean>;
   save: (id: string, messageId: string) => Promise<boolean>;
   pauseAll?: (paused: boolean) => Promise<boolean>;
-  clearCompleted?: () => Promise<boolean>;
+  clearCompleted?: () => Promise<boolean | "unknown">;
 };
 
 const labels = { waiting: "Waiting", downloading: "Downloading", paused: "Paused", completed: "Completed" };
@@ -123,12 +123,16 @@ export function DownloadQueue({ actions, openSource, expanded, changed }: {
     setBusyFile("all");
     setNotice("");
     try {
-      if (await actions.clearCompleted()) {
+      const cleared = await actions.clearCompleted();
+      if (cleared === true) {
         setOffsets([""]);
         setPage(undefined);
         setRevision((value) => value + 1);
         setNotice("Completed downloads removed from the list.");
         refreshButton.current?.focus();
+      } else if (cleared === "unknown") {
+        setNotice("Could not confirm.");
+        setRevision((value) => value + 1);
       } else setNotice("Not done: completed downloads were not cleared.");
     } catch {
       setNotice("Could not confirm.");

@@ -7645,15 +7645,23 @@ export function createTelegram(
     return { chat_id, permissions, editable, administrator, group, supergroupId: basic ? undefined : groupId };
   }
 
-  async function applyAvatarChange(query: TdObject): Promise<SaveAvatarResult> {
+  // After a request is sent only a 400/403/429 answer proves Telegram refused it; anything else may have happened.
+  async function dispatch(query: TdObject): Promise<"done" | "refused" | "unknown"> {
+    const initial = state;
     try {
       const result = await request(query);
-      if (result["@type"] !== "ok") return "unknown";
-      notifyChatChanged();
-      return "saved";
+      return result["@type"] === "ok" && state === initial ? "done" : "unknown";
     } catch (error) {
-      return error instanceof TdError && error.code >= 400 && error.code < 500 ? "unavailable" : "unknown";
+      return rejectedByTelegram(error) ? "refused" : "unknown";
     }
+  }
+
+  async function applyAvatarChange(query: TdObject): Promise<SaveAvatarResult> {
+    const sent = await dispatch(query);
+    if (sent === "refused") return "unavailable";
+    if (sent === "unknown") return "unknown";
+    notifyChatChanged();
+    return "saved";
   }
 
   const changingAvatars = new Set<string | undefined>();
@@ -13611,7 +13619,7 @@ export function createTelegram(
         return result["@type"] === "ok" ? "saved" : "unavailable";
       } finally { changingCommunity = false; }
     },
-    async deleteCommunity(input: CommunityDeletion): Promise<"deleted" | "changed" | "unavailable"> {
+    async deleteCommunity(input: CommunityDeletion): Promise<"deleted" | "changed" | "unavailable" | "unknown"> {
       const parsed = communityDeletion.safeParse(input);
       if (!parsed.success || state.state !== "ready" || changingCommunity) return "unavailable";
       const community_id = Number(parsed.data.id);
@@ -13621,8 +13629,8 @@ export function createTelegram(
         const current = (await communitySummaries(new Set([community_id])))?.get(community_id);
         if (!current?.canDelete || state.state !== "ready") return "unavailable";
         if (current.name !== parsed.data.expected) return "changed";
-        const result = await request({ "@type": "deleteCommunity", community_id });
-        return result["@type"] === "ok" ? "deleted" : "unavailable";
+        const sent = await dispatch({ "@type": "deleteCommunity", community_id });
+        return sent === "done" ? "deleted" : sent === "refused" ? "unavailable" : "unknown";
       } finally { changingCommunity = false; }
     },
     async changeCommunityPermissions(input: CommunityPermissionChange): Promise<"saved" | "changed" | "unavailable"> {
@@ -14515,11 +14523,11 @@ export function createTelegram(
       try {
         const source = await contactSource(chatId);
         if (!source?.view.saved || !matchesContact(source.view, expected, userId)) return false;
-        const result = await request({ "@type": "removeContacts", user_ids: [source.user_id] });
-        if (result["@type"] !== "ok") return false;
+        const sent = await dispatch({ "@type": "removeContacts", user_ids: [source.user_id] });
+        if (sent === "refused") return false;
         contactIndex = undefined;
         notifyChatChanged();
-        return true;
+        return sent === "done" ? true : "unknown";
       } finally {
         writingContacts.delete(chatId);
       }
@@ -18534,8 +18542,8 @@ export function createTelegram(
       const owner = Number(await archiveAccount());
       const raw = await request({ "@type": "getChatInviteLink", chat_id, invite_link: link });
       if (managedInvite(raw, owner, true)?.link !== link || state.state !== "ready") return false;
-      const result = await request({ "@type": "deleteRevokedChatInviteLink", chat_id, invite_link: link });
-      return result["@type"] === "ok";
+      const sent = await dispatch({ "@type": "deleteRevokedChatInviteLink", chat_id, invite_link: link });
+      return sent === "unknown" ? "unknown" : sent === "done";
     },
     async revokeManagedInvite(chatId: string, link: string) {
       if (!isTelegramInviteLink(link)) return false;
@@ -18993,10 +19001,10 @@ export function createTelegram(
         if (!matches(current) || current.id !== message_id) return false;
       }
       if (state.state !== "ready") return false;
-      const result = await request({ "@type": "deleteMessages", chat_id, message_ids, revoke: true });
-      if (result["@type"] !== "ok") return false;
+      const sent = await dispatch({ "@type": "deleteMessages", chat_id, message_ids, revoke: true });
+      if (sent === "refused") return false;
       notifyChatChanged();
-      return true;
+      return sent === "done" ? true : "unknown";
     },
     async mediaCollectionState(chatId: string, messageId: string, kind: MediaCollectionKind) {
       const source = await collectionSource(chatId, messageId, kind);
@@ -20171,16 +20179,16 @@ export function createTelegram(
         || state.state !== "ready") return "unavailable" as const;
       const otherIds = devices.filter(({ current }) => !current).map(({ id }) => id).sort();
       if (!expected.length || JSON.stringify(otherIds) !== JSON.stringify([...expected].sort())) return "changed" as const;
-      const terminated = await request({ "@type": "terminateAllOtherSessions" });
-      if (terminated["@type"] === "ok") options.notifyDeviceSignInsChanged?.();
-      return terminated["@type"] === "ok" ? "terminated" as const : "unavailable" as const;
+      const sent = await dispatch({ "@type": "terminateAllOtherSessions" });
+      if (sent === "done") options.notifyDeviceSignInsChanged?.();
+      return sent === "done" ? "terminated" as const : sent === "refused" ? "unavailable" as const : "unknown" as const;
     },
     async terminateDevice(id: string, application: string, device: string) {
       const match = (await activeDevices()).find((entry) => entry.id === id);
       if (!match || match.current || match.application !== application || match.device !== device) return false;
-      const result = await request({ "@type": "terminateSession", session_id: id });
-      if (result["@type"] === "ok") options.notifyDeviceSignInsChanged?.();
-      return result["@type"] === "ok";
+      const sent = await dispatch({ "@type": "terminateSession", session_id: id });
+      if (sent === "done") options.notifyDeviceSignInsChanged?.();
+      return sent === "unknown" ? "unknown" : sent === "done";
     },
     async proxies(): Promise<TelegramProxy[]> {
       return (await proxyRecords()).records.map(({ view }) => view);
@@ -20540,16 +20548,16 @@ export function createTelegram(
       const { raw, reference } = await fetchStory(id, story);
       if (action === "delete") {
         if (raw.can_be_deleted !== true) return false;
-        const result = await request({ "@type": "deleteStory", ...reference });
-        if (result["@type"] !== "ok") return false;
+        const sent = await dispatch({ "@type": "deleteStory", ...reference });
+        if (sent !== "done") return sent === "refused" ? false : "unknown";
         removeActiveStory(reference.story_poster_chat_id, story);
         return true;
       }
       if (raw.can_toggle_is_posted_to_chat_page !== true) return false;
       const is_posted_to_chat_page = action === "showOnProfile";
       if (raw.is_posted_to_chat_page === is_posted_to_chat_page) return true;
-      const result = await request({ "@type": "toggleStoryIsPostedToChatPage", ...reference, is_posted_to_chat_page });
-      return result["@type"] === "ok";
+      const sent = await dispatch({ "@type": "toggleStoryIsPostedToChatPage", ...reference, is_posted_to_chat_page });
+      return sent === "unknown" ? "unknown" : sent === "done";
     },
     async setStorySuggestedReaction(id: string, story: number, reaction: SelectableReaction, remove: boolean) {
       const { raw, reference } = await fetchStory(id, story);
@@ -21478,11 +21486,11 @@ export function createTelegram(
         return false;
       }
     },
-    async clearCompletedDownloads(): Promise<boolean> {
+    async clearCompletedDownloads(): Promise<boolean | "unknown"> {
       requireReady();
-      const result = await request({ "@type": "removeAllFilesFromDownloads",
+      const sent = await dispatch({ "@type": "removeAllFilesFromDownloads",
         only_active: false, only_completed: true, delete_from_cache: false });
-      return result["@type"] === "ok";
+      return sent === "unknown" ? "unknown" : sent === "done";
     },
     async manageDownload(fileId: number, action: DownloadQueueAction): Promise<boolean> {
       requireReady();
@@ -21786,9 +21794,9 @@ export function createTelegram(
       const current = (await readQuickReplies()).find((shortcut) => shortcut.id === id);
       if (current?.name !== name || current.messageCount !== messageCount) return "changed" as const;
       requireReady();
-      const result = await request({ "@type": "deleteQuickReplyShortcut", shortcut_id: id });
-      if (result["@type"] !== "ok") throw new Error("Could not delete the quick reply.");
-      return "deleted" as const;
+      const sent = await dispatch({ "@type": "deleteQuickReplyShortcut", shortcut_id: id });
+      if (sent === "refused") throw new Error("Could not delete the quick reply.");
+      return sent === "done" ? "deleted" as const : "unknown" as const;
     },
     async renameQuickReply(id: number, expected: string, name: string) {
       requireReady();
@@ -22148,9 +22156,9 @@ export function createTelegram(
       const raw = messages.map(object).find((message) => message?.["@type"] === "quickReplyMessage" && message.id === messageId);
       if (messages.length !== messageCount || !raw || raw.sending_state || quickReplyMessageRevision(raw) !== revision) return "changed" as const;
       requireReady();
-      const result = await request({ "@type": "deleteQuickReplyShortcutMessages", shortcut_id: shortcutId, message_ids: [messageId] });
-      if (result["@type"] !== "ok") throw new Error("Could not delete the quick reply message.");
-      return "deleted" as const;
+      const sent = await dispatch({ "@type": "deleteQuickReplyShortcutMessages", shortcut_id: shortcutId, message_ids: [messageId] });
+      if (sent === "refused") throw new Error("Could not delete the quick reply message.");
+      return sent === "done" ? "deleted" as const : "unknown" as const;
     },
     async retryQuickReplyMessage(shortcutId: number, name: string, messageId: number, revision: string) {
       const shortcut = (await readQuickReplies()).find(({ id }) => id === shortcutId);

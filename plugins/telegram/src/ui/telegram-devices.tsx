@@ -11,9 +11,9 @@ type DeviceReview = { kind: "confirm" | "signOut"; id: string } | { kind: "signO
 
 export function TelegramDevices({ load, terminate, approve, terminateOthers, inactivity, initialOpen = false }: {
   load: () => Promise<TelegramDevice[]>;
-  terminate: (device: TelegramDevice) => Promise<boolean>;
+  terminate: (device: TelegramDevice) => Promise<boolean | "unknown">;
   approve?: (id: string, revision: string) => Promise<"confirmed" | "changed" | "unavailable">;
-  terminateOthers?: (expected: string[]) => Promise<"terminated" | "changed" | "unavailable">;
+  terminateOthers?: (expected: string[]) => Promise<"terminated" | "changed" | "unavailable" | "unknown">;
   inactivity?: SessionInactivityActions;
   initialOpen?: boolean;
 }) {
@@ -26,6 +26,8 @@ export function TelegramDevices({ load, terminate, approve, terminateOthers, ina
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState("");
   const [error, setError] = useState("");
+  // Sessions an unconfirmed sign-out targeted; the list read again tells whether they are gone.
+  const verifying = useRef<{ ids: string[]; done: string }>(undefined);
 
   useLayoutEffect(() => {
     if (initialOpen) summary.current?.focus();
@@ -35,13 +37,20 @@ export function TelegramDevices({ load, terminate, approve, terminateOthers, ina
     if (!open) return;
     let current = true;
     setError("");
-    void load().then((result) => { if (current) setDevices(result); },
+    void load().then((result) => {
+      if (!current) return;
+      setDevices(result);
+      const expected = verifying.current;
+      verifying.current = undefined;
+      if (expected && !result.some(({ id }) => expected.ids.includes(id))) setNotice(expected.done);
+    },
       () => { if (current) setError("Could not load Telegram devices."); });
     return () => { current = false; };
   }, [open, load, revision]);
 
   // "false" also means the session is already gone, so the list is read again instead of claiming an outcome.
-  function unconfirmedSignOut() {
+  function unconfirmedSignOut(ids: string[], done: string) {
+    verifying.current = { ids, done };
     setRevision((value) => value + 1);
     setNotice("Could not confirm. Check the device list before retrying.");
   }
@@ -52,13 +61,13 @@ export function TelegramDevices({ load, terminate, approve, terminateOthers, ina
     setError("");
     setNotice("");
     try {
-      if (!await terminate(device)) {
-        unconfirmedSignOut();
+      if (await terminate(device) !== true) {
+        unconfirmedSignOut([device.id], "Session terminated.");
         return;
       }
       setDevices((previous) => previous?.filter(({ id }) => id !== device.id));
       setNotice("Session terminated.");
-    } catch { unconfirmedSignOut(); }
+    } catch { unconfirmedSignOut([device.id], "Session terminated."); }
     finally { setBusy(false); setReview(undefined); }
   }
 
@@ -95,9 +104,10 @@ export function TelegramDevices({ load, terminate, approve, terminateOthers, ina
         setDevices(undefined);
         setRevision((value) => value + 1);
         setNotice("The device list changed. Review it before signing out.");
-      } else setError("Not done: other sessions were not terminated.");
+      } else if (result === "unavailable") setError("Not done: other sessions were not terminated.");
+      else unconfirmedSignOut(others, "Other Telegram sessions signed out.");
     } catch {
-      setError("Could not confirm. Check the device list before retrying.");
+      unconfirmedSignOut(others, "Other Telegram sessions signed out.");
     } finally {
       setBusy(false);
       setReview(undefined);

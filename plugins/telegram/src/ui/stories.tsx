@@ -26,7 +26,7 @@ export type StoryActions = {
   interactions?: (id: string, story: number, offset?: string, filter?: StoryActivityFilter) => Promise<StoryInteractionPage>;
   changeAudience?: (id: string, story: number, expected: StoryAudience, audience: StoryAudience) => Promise<"saved" | "changed" | "unavailable">;
   editCaption?: (id: string, story: number, expected: string, caption: string) => Promise<"saved" | "changed" | "unavailable">;
-  manage?: (id: string, story: number, action: StoryManagement) => Promise<boolean>;
+  manage?: (id: string, story: number, action: StoryManagement) => Promise<boolean | "unknown">;
   ownArchive?: (id: string, before?: number) => Promise<ProfileStoryPage>;
   profile?: (id: string, before?: number) => Promise<ProfileStoryPage>;
   report?: (id: string, story: number, step: ChatReportStep) => Promise<ChatReportResult>;
@@ -1219,7 +1219,7 @@ function StoryPlayer({ id, story, actions, viewed, managed, next }: {
     setManaging(true);
     setManageFailed("");
     try {
-      if (!await actions.manage(id, story, action)) {
+      if (await actions.manage(id, story, action) !== true) {
         setManageFailed("Could not confirm. Check the story before retrying.");
         return;
       }

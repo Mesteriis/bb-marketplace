@@ -26,7 +26,7 @@ export type CommunityActions = {
   candidates?: () => Promise<CommunitySourceChat[] | null>;
   create?: (input: CommunityCreation) => Promise<CommunitySummary | null>;
   rename?: (input: CommunityRename) => Promise<"saved" | "changed" | "unavailable">;
-  remove?: (input: CommunityDeletion) => Promise<"deleted" | "changed" | "unavailable">;
+  remove?: (input: CommunityDeletion) => Promise<"deleted" | "changed" | "unavailable" | "unknown">;
   changePermissions?: (input: CommunityPermissionChange) => Promise<"saved" | "changed" | "unavailable">;
   photos?: {
     read: (id: string) => Promise<{ version: string | null; avatarJpeg?: string; avatarFileId?: number; hasAvatarVideo?: true } | null>;

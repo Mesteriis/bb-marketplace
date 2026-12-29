@@ -14,7 +14,7 @@ export type ChatInviteActions = {
   members?: (id: string, link: string, cursor?: NonNullable<InviteMembersPage["next"]>, expired?: true) => Promise<InviteMembersPage | null>;
   edit?: (id: string, link: string, expected: InviteEditExpected, draft: InviteDraft) => Promise<InviteEditResult>;
   revoke: (id: string, link: string) => Promise<boolean>;
-  deleteRevoked?: (id: string, link: string) => Promise<boolean>;
+  deleteRevoked?: (id: string, link: string) => Promise<boolean | "unknown">;
 };
 
 const emptyDraft = { name: "", expiry: "", limit: "", approval: false };
@@ -51,13 +51,23 @@ export function ChatInvites({ chatId, actions }: { chatId: string; actions: Chat
     if (editing?.original.link) nameInput.current?.focus();
   }, [editing?.original.link]);
   const [confirm, setConfirm] = useState<string>();
+  const verifyDeletion = useRef<string>(undefined);
 
   useEffect(() => {
     if (!open) return;
     let active = true;
     setFailed(false);
     void (revoked ? actions.load(chatId, undefined, true) : actions.load(chatId)).then(
-      (result) => { if (active) setPage(result); },
+      (result) => {
+        if (!active) return;
+        setPage(result);
+        // Only a full revoked list without the link proves an unconfirmed deletion.
+        const link = revoked ? verifyDeletion.current : undefined;
+        if (link && result) {
+          verifyDeletion.current = undefined;
+          if (!result.next && !result.links.some((row) => row.link === link)) setStatus("Revoked invitation deleted.");
+        }
+      },
       () => { if (active) setFailed(true); },
     );
     return () => { active = false; };
@@ -110,21 +120,30 @@ export function ChatInvites({ chatId, actions }: { chatId: string; actions: Chat
     finally { setBusy(false); }
   }
 
+  function unconfirmedDeletion(link: string) {
+    verifyDeletion.current = link;
+    setStatus("Could not confirm. Check the invite links before retrying.");
+    setRevision((value) => value + 1);
+  }
+
   async function removeLink(link: string) {
     const action = revoked ? actions.deleteRevoked : actions.revoke;
     if (busy || !action) return;
     setBusy(true);
     try {
-      if (!await action(chatId, link)) {
+      if (await action(chatId, link) !== true) {
         if (!revoked) throw new Error("Invite change was not confirmed.");
-        setStatus("Could not confirm. Check the invite links before retrying.");
+        unconfirmedDeletion(link);
         return;
       }
       setPage((previous) => previous && { ...previous, links: previous.links.filter((row) => row.link !== link) });
       setEditing((previous) => previous?.original.link === link ? undefined : previous);
       setRevision((value) => value + 1);
       setStatus(revoked ? "Revoked invitation deleted." : "Invite revoked.");
-    } catch { setStatus(revoked ? "Could not confirm. Check the invite links before retrying." : "Telegram could not revoke this invite."); }
+    } catch {
+      if (revoked) unconfirmedDeletion(link);
+      else setStatus("Telegram could not revoke this invite.");
+    }
     finally { setBusy(false); setConfirm(undefined); }
   }
 
