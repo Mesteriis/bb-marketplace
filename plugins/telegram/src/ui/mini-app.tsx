@@ -1979,12 +1979,12 @@ export function MiniAppDialog({ target, launch, close, closeSession, sendData, h
     {chatRequest && chatRequest.kind !== "managedBot" && !confirmClose && <section aria-label={tr("Share Telegram chats with bot")}>
       <p><bdi>{chatRequest.bot}</bdi>{tr(" requests ")}{chatRequest.kind === "users"
         ? chatRequest.max === 1 ? tr("a user or bot") : plural(chatRequest.max, "up to {0} users or bots", "up to {0} users or bots", [chatRequest.max]) : tr(chatRequest.kind === "group" ? "a group" : "a channel")}.</p>
-      <p>{tr("Telegram will share the selected IDs")}{chatRequest.fields.length > 0 && tr(" and the requested fields ({0})", [chatRequest.fields.join(", ")])}.</p>
+      <p>{tr("Telegram will share the selected IDs")}{chatRequest.fields.length > 0 && tr(" and the requested fields ({0})", [chatRequest.fields.map((field) => tr(field)).join(", ")])}.</p>
       {chatRequest.botAccess?.kind === "member" && <p>{tr("Telegram may add ")}<bdi>{chatRequest.bot}</bdi>{tr(" to the selected chat.")}</p>}
       {chatRequest.botAccess?.kind === "administrator" && <>
         <p>{tr("Telegram may add ")}<bdi>{chatRequest.bot}</bdi>{tr(" to the selected chat and grant it administrator access.")}</p>
         {!!chatRequest.botAccess.rights.length && <ul aria-label={tr("Requested administrator rights")}>
-          {chatRequest.botAccess.rights.map((right) => <li key={right}>{miniAppAdministratorRightLabels[right]}</li>)}
+          {chatRequest.botAccess.rights.map((right) => <li key={right}>{tr(miniAppAdministratorRightLabels[right])}</li>)}
         </ul>}
       </>}
       {chatRequest.creation && sessionActions?.createRequestedChat && <NewRequestedChat

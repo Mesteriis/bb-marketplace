@@ -931,7 +931,7 @@ function StoryReactionCatalog({ load, choose, current, disabled, pause }: {
   </>;
 }
 
-function StoryAudienceEditor({ audience, save }: {
+export function StoryAudienceEditor({ audience, save }: {
   audience: StoryAudience;
   save: (value: StoryAudience) => Promise<"saved" | "changed" | "unavailable">;
 }) {
@@ -951,7 +951,7 @@ function StoryAudienceEditor({ audience, save }: {
       if (value.success) setTarget(value.data);
       setStatus(undefined);
     }}>
-      {storyAudience.options.map((value) => <option key={value} value={value}>{storyAudienceLabels[value]}</option>)}
+      {storyAudience.options.map((value) => <option key={value} value={value}>{tr(storyAudienceLabels[value])}</option>)}
     </select></label>
     <button type="submit" className="mtg-action" disabled={target === audience || status === "pending" || status === "changed"}>{tr("Save story audience")}</button>
     {status === "saved" && <span role="status">{tr("Story audience updated.")}</span>}
