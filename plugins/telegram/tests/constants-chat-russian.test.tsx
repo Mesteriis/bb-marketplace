@@ -50,7 +50,7 @@ test.each([[1, "Пожаловаться на 1 выбранное сообще�
 test("counts queued attachments in both languages", () => {
   const ru = makeTelegramPlural("ru"), en = makeTelegramPlural("en");
   expect([1, 2, 5].map((count) => ru(count, "Queue {0} attachment", "Queue {0} attachments", [count])))
-    .toEqual(["Поставить в загрузки 1 вложение", "Поставить в загрузки 2 вложения", "Поставить в загрузки 5 вложений"]);
+    .toEqual(["В очередь: 1 вложение", "В очередь: 2 вложения", "В очередь: 5 вложений"]);
   expect([1, 2].map((count) => en(count, "Queue {0} attachment", "Queue {0} attachments", [count]))).toEqual(["Queue 1 attachment", "Queue 2 attachments"]);
 });
 
