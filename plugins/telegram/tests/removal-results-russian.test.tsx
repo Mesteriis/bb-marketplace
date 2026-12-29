@@ -27,7 +27,7 @@ test.each([
 
 test.each([
   ["deleted", "Сообщение удалено."],
-  ["refused", "Telegram не разрешил это удаление."],
+  ["refused", "Не удалось подтвердить. Проверьте чат перед повтором."],
 ] as const)("reports a message deletion that was %s in Russian", async (result, expected) => {
   show("ru", <MessageDeletion chatId="-42" messageId="5" deletionOptions={async () => ["self"]} deleteMessage={async () => result} />);
   fireEvent.click(screen.getByRole("button", { name: "Удалить сообщение" }));
@@ -37,8 +37,8 @@ test.each([
 
 test.each([
   ["deleted", "Telegram подтвердил очистку истории за выбранные даты."],
-  ["refused", "Не удалось очистить историю за выбранные даты."],
-  ["unknown", "Telegram не подтвердил результат. Перед повтором проверьте чат."],
+  ["refused", "Не удалось подтвердить. Проверьте чат перед повтором."],
+  ["unknown", "Не удалось подтвердить. Проверьте чат перед повтором."],
   ["localUnconfirmed", "Telegram очистил историю. BB не смог подтвердить очистку локальных копий."],
 ] as const)("reports a history clearing that ended %s in Russian", async (result, expected) => {
   show("ru", <ClearChatHistoryByDate name="Анна" clearInbox={async () => result} />);
