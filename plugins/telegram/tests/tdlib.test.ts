@@ -25415,18 +25415,22 @@ test("does not send a gift again after a lost answer without the repeat confirma
     expect(sent()).toBe(1);
     // The block belongs to this gift and this recipient only.
     expect(await quote("44")).not.toHaveProperty("unconfirmed");
-    // An unknown repeat keeps the record; a definite answer to a repeat removes it.
-    await expect(send(true)).resolves.toBe("unknown");
-    expect(await quote()).toMatchObject({ unconfirmed: true });
-    answer = () => { throw new TdError(400); };
-    await expect(send(true)).resolves.toBe("unavailable");
-    expect(await quote()).not.toHaveProperty("unconfirmed");
-    answer = () => { throw new TdError(500); };
-    await expect(send()).resolves.toBe("unknown");
+    // A refused repeat says nothing about the first attempt: only a successful one removes the record.
+    let count = 1;
+    for (const error of [new TdTimeoutError(), new TdError(400), new TdError(429)]) {
+      answer = () => { throw error; };
+      await send(true);
+      expect(await quote()).toMatchObject({ unconfirmed: true });
+      await expect(send()).resolves.toBe("unconfirmed");
+      expect(sent()).toBe(++count);
+    }
     answer = () => ({ "@type": "ok" });
     await expect(send(true)).resolves.toBe("sent");
     expect(await quote()).not.toHaveProperty("unconfirmed");
-    expect(sent()).toBe(5);
+    // A refused first attempt leaves nothing behind.
+    answer = () => { throw new TdError(400); };
+    await expect(send()).resolves.toBe("unavailable");
+    expect(await quote()).not.toHaveProperty("unconfirmed");
   } finally { await session.close(); }
 });
 

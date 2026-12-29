@@ -12978,11 +12978,12 @@ export function createTelegram(
       const account = attempts && await accountId().catch(() => null);
       if (account === null) return "unavailable";
       const key = JSON.stringify([account, id, giftId]);
-      if (sendingGifts.has(key) || account && !repeatUnconfirmed && attempts!.has(account, id, giftId)) return "unconfirmed";
+      const earlierUnknown = !!account && attempts!.has(account, id, giftId);
+      if (sendingGifts.has(key) || earlierUnknown && !repeatUnconfirmed) return "unconfirmed";
       sendingGifts.add(key);
       try {
         // Written before the request: a restart during the send leaves the outcome unknown, not forgotten.
-        if (account) attempts!.record(account, id, giftId, pending.stars + (upgrade ? pending.upgradeStars ?? 0 : 0), Date.now());
+        if (account && !earlierUnknown) attempts!.record(account, id, giftId, pending.stars + (upgrade ? pending.upgradeStars ?? 0 : 0), Date.now());
         let outcome: GiftSendResult;
         try {
           const result = await request({
@@ -12993,7 +12994,8 @@ export function createTelegram(
         } catch (error) {
           outcome = refusedGiftOutcome(error);
         }
-        if (account && outcome !== "unknown") attempts!.clear(account, id, giftId);
+        // A refused repeat says nothing about the earlier attempt, so its record stays.
+        if (account && (outcome === "sent" || outcome === "unavailable" && !earlierUnknown)) attempts!.clear(account, id, giftId);
         return outcome;
       } finally {
         sendingGifts.delete(key);

@@ -291,9 +291,9 @@ function GiftAuctionDetails({ id, recipient, giftId, auctionId, load, actions }:
         setAmount("");
         await refresh();
       } else if (result === "changed") setBidNotice("The auction changed. Refresh it and review your bid again.");
-      else if (result === "unknown") setBidNotice("Telegram did not confirm the bid. Check your Stars balance and the gift before retrying.");
+      else if (result === "unknown") setBidNotice("Telegram did not confirm the bid. Check your Stars balance and the auction before retrying.");
       else setBidNotice("The bid could not be placed.");
-    } catch { setBidNotice("Telegram did not confirm the bid. Check your Stars balance and the gift before retrying."); }
+    } catch { setBidNotice("Telegram did not confirm the bid. Check your Stars balance and the auction before retrying."); }
     finally { setBidBusy(false); }
   }
 
