@@ -15,7 +15,7 @@ export function BusinessGreetingSettings({ read, save, loadShortcuts, findRecipi
   findRecipients: (query: string) => Promise<BusinessRecipientChat[]>;
   knownChats: readonly BusinessRecipientChat[];
 }) {
-  const { t: tr } = useTelegramLocale();
+  const { t: tr, plural } = useTelegramLocale();
   const pending = useRef(false);
   const [view, setView] = useState<View>();
   const [shortcuts, setShortcuts] = useState<Shortcut[]>([]);
@@ -90,7 +90,7 @@ export function BusinessGreetingSettings({ read, save, loadShortcuts, findRecipi
           </select></label>
           <label>{tr("Send again after inactivity ")}<select value={inactivity}
             onChange={(event) => setInactivity(Number(event.target.value) as BusinessGreeting["inactivity"])}>
-            {([7, 14, 21, 28] as const).map((days) => <option key={days} value={days}>{days}{tr(" days")}</option>)}
+            {([7, 14, 21, 28] as const).map((days) => <option key={days} value={days}>{days} {plural(days, "day", "days")}</option>)}
           </select></label>
           <BusinessRecipientEditor label={tr("Greeting recipients")} recipients={recipients} knownChats={knownChats}
             findRecipients={findRecipients} setRecipients={setRecipients} />

@@ -97,8 +97,8 @@ export function BusinessHoursSettings({ read, save }: {
         </select></label>
         {draft.map(({ id, start, end }, index) => <fieldset key={id}>
           <legend>{tr("Opening period ")}{index + 1}</legend>
-          <BusinessHoursBoundary label={tr("Opens")} value={start} change={(value) => updateBoundary(id, "start", value)} />
-          <BusinessHoursBoundary label={tr("Closes")} value={end} end change={(value) => updateBoundary(id, "end", value)} />
+          <BusinessHoursBoundary value={start} change={(value) => updateBoundary(id, "start", value)} />
+          <BusinessHoursBoundary value={end} end change={(value) => updateBoundary(id, "end", value)} />
           <button type="button" className="mtg-action" onClick={() => setDraft((previous) => previous.filter((row) => row.id !== id))}>{tr("Remove period ")}{index + 1}
           </button>
         </fieldset>)}
@@ -118,12 +118,12 @@ export function BusinessHoursSettings({ read, save }: {
   </>;
 }
 
-function BusinessHoursBoundary({ label, value, end, change }: {
-  label: string; value: Boundary; end?: boolean; change: (value: Boundary) => void;
+function BusinessHoursBoundary({ value, end, change }: {
+  value: Boundary; end?: boolean; change: (value: Boundary) => void;
 }) {
   const { t: tr } = useTelegramLocale();
   return <>
-    <label>{label}{tr(" day ")}<select value={value.day} onChange={(event) => {
+    <label>{tr(end ? "Closes day" : "Opens day")}{" "}<select value={value.day} onChange={(event) => {
       const day = Number(event.target.value);
       change({ day, time: day === (end ? 8 : 7) ? "00:00" : value.time });
     }}>
@@ -131,7 +131,7 @@ function BusinessHoursBoundary({ label, value, end, change }: {
       <option value={7}>{tr("Next Monday")}</option>
       {end && <option value={8}>{tr("Next Tuesday at midnight")}</option>}
     </select></label>
-    <label>{label}{tr(" time ")}<input type="time" disabled={value.day === (end ? 8 : 7)} value={value.time}
+    <label>{tr(end ? "Closes time" : "Opens time")}{" "}<input type="time" disabled={value.day === (end ? 8 : 7)} value={value.time}
       onChange={(event) => change({ ...value, time: event.target.value })} /></label>
   </>;
 }

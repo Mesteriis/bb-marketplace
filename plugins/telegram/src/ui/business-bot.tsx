@@ -1,3 +1,4 @@
+import { fill } from "./fill.tsx";
 import { useTelegramLocale } from "./i18n/index.tsx";
 import { useRef, useState, type FormEvent } from "react";
 import type { z } from "zod";
@@ -142,7 +143,7 @@ export function BusinessBotSettings({ read, find, save, approve, findRecipients,
         onClick={() => setReview("remove")}>{tr("Disconnect bot")}</button>}
       {review && <div role="group" aria-label={tr("Confirm Business bot access")}>
         <p>{review === "save" ? tr("Allow this bot to access the selected chats with the permissions above?")
-          : review === "approve" ? <>{tr("Confirm the connection for ")}<bdi>{view.identity?.name ?? tr("bot {0}", [view.connection?.botId])}</bdi>{tr(" with the access shown above?")}</>
+          : review === "approve" ? <>{fill(tr("Confirm the connection for {0} with the access shown above?"), [<bdi key="bot">{view.identity?.name ?? tr("bot {0}", [view.connection?.botId])}</bdi>])}</>
           : tr("Disconnect the Business bot from your account?")}</p>
         <button type="button" className="mtg-action" onClick={confirm}>
           {review === "save" ? tr("Save bot access") : review === "approve" ? tr("Confirm connection") : tr("Confirm disconnect")}

@@ -14,7 +14,7 @@ const russian = (node: ReactElement) => render(<TelegramLocaleProvider preferenc
 
 test("names the days of the Business hours in Russian", async () => {
   russian(<BusinessHoursSettings read={async () => ({ hours: null, revision: "a".repeat(64), zones: [{ id: "Europe/Madrid", name: "Madrid" }] })} save={async () => "saved"} />);
-  fireEvent.click(screen.getByRole("button", { name: "Загрузка часов" }));
+  fireEvent.click(screen.getByRole("button", { name: "Загрузить часы" }));
   fireEvent.click(await screen.findByRole("button", { name: "Добавить период открытия" }));
   const day = document.querySelector('option[value="0"]')!.parentElement!;
   expect(Array.from(day.children, (option) => option.textContent).slice(0, 7))

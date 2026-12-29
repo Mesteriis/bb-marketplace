@@ -93,7 +93,7 @@ export function BusinessStartPageSettings({ read, save, listPacks, loadPack }: {
         }} />}
       </>}
       {!view.editable && <p>{tr("This start page cannot be edited in BB.")}</p>}
-      {tooLong && <p role="alert">{tr("Use up to ")}{view.titleLimit}{tr(" characters for the title and ")}{view.messageLimit}{tr(" for the message.")}</p>}
+      {tooLong && <p role="alert">{tr("Use up to {0} characters for the title and {1} for the message.", [view.titleLimit, view.messageLimit])}</p>}
       <button type="submit" className="mtg-action" disabled={busy || stale || !view.editable || tooLong
         || unchanged}>{tr("Save start page")}</button>
     </form>}
