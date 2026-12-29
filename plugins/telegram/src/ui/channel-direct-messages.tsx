@@ -433,7 +433,7 @@ function ChannelInboxThread({ channelId, inboxId, topic, load, loadMessage, edit
   moderation?: ReactNode;
 }) {
   const { t: tr, plural } = useTelegramLocale();
-  const [request, setRequest] = useState<{ before?: string; after?: string }>({});
+  const [request, setRequest] = useState<{ before?: string; after?: string; verifyClear?: true }>({});
   const [messages, setMessages] = useState<Message[]>([]);
   const [before, setBefore] = useState<string | null>(null);
   const [after, setAfter] = useState<string>();
@@ -485,7 +485,7 @@ function ChannelInboxThread({ channelId, inboxId, topic, load, loadMessage, edit
   const [composerPanel, setComposerPanel] = useState<InboxNoteRecording["kind"] | MediaChoiceSelection["kind"]>();
   const noteKind = composerPanel === "voice" || composerPanel === "video" ? composerPanel : undefined;
   const pickerKind = composerPanel === "sticker" || composerPanel === "gif" ? composerPanel : undefined;
-  const [clearState, setClearState] = useState<"idle" | "review" | "clearing" | "refused" | "unknown">("idle");
+  const [clearState, setClearState] = useState<"idle" | "review" | "clearing" | "refused" | "unknown" | "cleared">("idle");
   const clearing = clearState === "clearing";
   const markRead = useCallback<MarkHistoryRead>(async (_, messageId, _topicId, clearUnreadMark) => {
     if (!markVisible) return false;
@@ -635,6 +635,8 @@ function ChannelInboxThread({ channelId, inboxId, topic, load, loadMessage, edit
       else rememberScroll(request.before ? "prepend" : request.after ? "keep" : "reset");
       setMessages((previous) => mergeMessages([...page.messages, ...(paginating ? previous : []), ...visibleTail]));
       if (!request.after) setBefore(page.before);
+      // Only the reread answer itself proves a clear: rows removed from the screen later say nothing about earlier ones.
+      if (request.verifyClear && !page.messages.length && !page.before && !page.after) setClearState("cleared");
       const readInbox = page.readInbox;
       if (readInbox !== undefined) setLoadedReadInbox((previous) => Math.max(previous ?? 0, readInbox));
       loadingPage.current = false;
@@ -819,7 +821,7 @@ function ChannelInboxThread({ channelId, inboxId, topic, load, loadMessage, edit
     setClearState(outcome);
     if (outcome === "unknown") {
       setStatus("loading");
-      setRequest({});
+      setRequest({ verifyClear: true });
     }
   }
   const replyId = typeof draft.replyTo === "string" ? draft.replyTo : draft.replyTo?.messageId;
@@ -869,9 +871,8 @@ function ChannelInboxThread({ channelId, inboxId, topic, load, loadMessage, edit
         {clearing && <p role="status">{tr("Clearing conversation…")}</p>}
       </> : <button type="button" className="mtg-action" disabled={sending || status !== "ready"}
         onClick={() => setClearState("review")}>{tr("Clear all messages")}</button>}
-      {/* The history read again after a lost answer shows the fact when nothing is left. */}
-      {clearState === "unknown" && status === "ready" && messages.length === 0 ? <p role="status">{tr("Conversation cleared.")}</p>
-        : (clearState === "refused" || clearState === "unknown") && <p role="status">{tr("Could not confirm. Check the chat before retrying.")}</p>}
+      {clearState === "cleared" && <p role="status">{tr("Conversation cleared.")}</p>}
+      {(clearState === "refused" || clearState === "unknown") && <p role="status">{tr("Could not confirm. Check the chat before retrying.")}</p>}
     </section>}
     {clearByDate && <ClearChatHistoryByDate name={topic.name} disabled={clearing} clearInbox={async (range) => {
       const outcome = await clearByDate(channelId, inboxId, topic.id, range).catch(() => "unknown" as const);

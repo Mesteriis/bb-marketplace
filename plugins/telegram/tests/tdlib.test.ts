@@ -25787,3 +25787,24 @@ test.each([
     await expect(call()).resolves.toBe("unknown");
   } finally { await session.close(); }
 });
+
+test("never calls an accepted message deletion refused when the local cleanup fails", async () => {
+  const db = new Database(":memory:");
+  db.exec(privateHistoryMigration);
+  db.exec(privateMediaMigration);
+  let accepted = false;
+  const { session } = harness((query) => {
+    switch (query["@type"]) {
+      case "getAuthorizationState": return { "@type": "authorizationStateReady" };
+      case "getMe": if (accepted) throw new TdError(429); return { "@type": "user", id: 7 };
+      case "getMessage": return { "@type": "message", id: query.message_id, chat_id: query.chat_id,
+        can_be_deleted_only_for_self: true, can_be_deleted_for_all_users: true };
+      case "deleteMessages": accepted = true; return { "@type": "ok" };
+      default: throw new Error("Unexpected fixture query");
+    }
+  }, undefined, undefined, undefined, undefined, createPrivateHistory(db, Buffer.alloc(32, 7).toString("base64")));
+  try {
+    await vi.waitFor(() => expect(session.status().state).toBe("ready"));
+    await expect(session.deleteMessage("42", "9", "everyone")).resolves.toBe("unknown");
+  } finally { await session.close(); db.close(); }
+});

@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 // Две формы сообщения о неизвестном исходе: безвредное действие и действие с последствиями; отказ самого вызова говорит прямо,
 // только если он не может значить «уже сделано» или «такую же операцию сейчас выполняет другой вызов».
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, expect, test, vi } from "vitest";
 import ru from "../src/ui/i18n/ru.json";
 import { TelegramLocaleProvider } from "../src/ui/i18n/index.tsx";
@@ -151,4 +151,31 @@ test.each([["nothing left", [], "Conversation cleared."], ["message still there"
   fireEvent.click(screen.getByRole("button", { name: "Clear all messages" }));
   fireEvent.click(screen.getByRole("button", { name: "Confirm clearing all messages" }));
   expect(await screen.findByText(text)).toBeTruthy();
+});
+
+// An empty list on screen is not an empty history: only the reread answer itself, with nothing earlier, proves it.
+test.each([["an empty page with earlier messages left", []], ["the one loaded message deleted afterwards",
+  [{ id: "15", text: "Kept", time: "", author: "Fixture" }]]] as const)("does not call a channel cleared for %s", async (_, left) => {
+  const loadHistory = vi.fn().mockResolvedValueOnce({ before: null, messages: [{ id: "15", text: "Kept", time: "", author: "Fixture" }] })
+    .mockResolvedValue({ before: "10", messages: left });
+  let remove: (event: { id: string; messageIds: string[] }) => void = () => {};
+  render(<ChannelDirectMessages id="-42" channelName="Fixture channel" open={() => {}}
+    load={async () => ({ id: "-43", name: "Fixture inbox", initials: "FI", color: "#246dbd", subtitle: "Channel inbox", messages: [] })}
+    inboxActions={{ loadTopics: async () => ({ topics: [{ id: "8", name: "Correspondent", unread: 0, markedUnread: false }], next: null }),
+      loadHistory, sendText: async () => ({ state: "failed" }), clearConversation: lost as never,
+      subscribeToDeletions: (listener) => { remove = listener; return () => {}; } }} />);
+  fireEvent.click(await screen.findByRole("button", { name: "Open channel inbox" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Correspondent" }));
+  await screen.findByText("Kept");
+  fireEvent.click(screen.getByRole("button", { name: "Clear all messages" }));
+  fireEvent.click(screen.getByRole("button", { name: "Confirm clearing all messages" }));
+  await screen.findByText("Could not confirm. Check the chat before retrying.");
+  await waitFor(() => expect(loadHistory).toHaveBeenCalledTimes(2));
+  if (left.length) {
+    await screen.findByText("Kept");
+    act(() => remove({ id: "-43", messageIds: ["15"] }));
+  }
+  await waitFor(() => expect(screen.queryByText("Kept")).toBeNull());
+  expect(screen.queryByText("Conversation cleared.")).toBeNull();
+  expect(screen.getByText("Could not confirm. Check the chat before retrying.")).toBeTruthy();
 });

@@ -9193,11 +9193,13 @@ export function createTelegram(
       return "refused";
     }
     const initial = state;
+    let accepted = false;
     try {
       const result = await request({
         "@type": "deleteMessages", chat_id: Number(id), message_ids: ids.map(Number), revoke: scope === "everyone",
       });
       if (result["@type"] !== "ok") return "unknown";
+      accepted = true;
       if (options.privateHistory && Number(id) > 0) {
         await queueRetention(async () => {
           const account = await archiveAccount();
@@ -9208,7 +9210,8 @@ export function createTelegram(
       notifyChatChanged();
       return state === initial ? "deleted" : "unknown";
     } catch (error) {
-      return rejectedByTelegram(error) ? "refused" : "unknown";
+      // A failure after Telegram accepted the deletion is local cleanup, not a refusal.
+      return !accepted && rejectedByTelegram(error) ? "refused" : "unknown";
     }
   }
 
