@@ -3,6 +3,7 @@ import { fireEvent, waitFor } from "@testing-library/react";
 import { loadPluginApp, renderSlot } from "@get-bb/plugin-sdk/testing/app";
 import { localMigrations } from "../src/adapters/bb/local-store.ts";
 import { unconfirmedGiftSendMigrations } from "../src/adapters/bb/unconfirmed-gift-sends.ts";
+import { unconfirmedInvitePaymentMigrations } from "../src/adapters/bb/unconfirmed-invite-payments.ts";
 import { embedMigration } from "../src/adapters/bb/embed-resources.ts";
 import { miniAppDeviceStorageMigration, miniAppLocationAccessMigration } from "../src/adapters/bb/mini-app-device-storage.ts";
 import { createFakePluginHost } from "@get-bb/plugin-sdk/testing";
@@ -31,7 +32,7 @@ test.runIf(process.platform === "darwin")("counts chat switches made in the pane
   const actual = telegram.createTelegram;
   const ids = Array.from({ length: 10 }, (_, i) => i + 1);
   try {
-    for (const sql of [...channelPostReceiptMigrations, privateHistoryMigration, privateMediaMigration, miniAppDeviceStorageMigration, miniAppLocationAccessMigration, embedMigration, ...localMigrations, ...unconfirmedGiftSendMigrations]) database.exec(sql);
+    for (const sql of [...channelPostReceiptMigrations, privateHistoryMigration, privateMediaMigration, miniAppDeviceStorageMigration, miniAppLocationAccessMigration, embedMigration, ...localMigrations, ...unconfirmedGiftSendMigrations, ...unconfirmedInvitePaymentMigrations]) database.exec(sql);
     vi.spyOn(bb.storage, "database").mockReturnValue(database);
     vi.spyOn(bb.storage, "migrate").mockImplementation(() => {});
     vi.spyOn(tdjson, "findTdjsonLibrary").mockReturnValue("fixture");

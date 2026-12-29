@@ -921,7 +921,8 @@ function TelegramPanel({ subPath }: PluginNavPanelProps) {
     rpc.call("importFolderInvite", { url, token, ids }), [rpc]);
   const previewInvite = useCallback((url: string) => rpc.call("previewInvite", { url }), [rpc]);
   const previewWebLink = useCallback((url: string) => rpc.call("previewWebLink", { url }), [rpc]);
-  const joinInvite = useCallback((url: string, expected: InviteTarget) => rpc.call("joinInvite", { url, expected }), [rpc]);
+  const joinInvite = useCallback((url: string, expected: InviteTarget, repeatPayment?: true) =>
+    rpc.call("joinInvite", { url, expected, ...(repeatPayment ? { repeatPayment } : {}) }), [rpc]);
   const joinChat = useCallback((id: string, name: string) => rpc.call("joinChat", { id, name }), [rpc]);
   const createPrivateChat = useCallback((title: string, kind: "Group" | "Channel") =>
     rpc.call("createPrivateChatSpace", { title, kind }), [rpc]);

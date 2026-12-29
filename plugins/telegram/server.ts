@@ -37,6 +37,7 @@ import { findTdjsonLibrary } from "./src/adapters/bb/tdjson.ts";
 import { createTelegram } from "./src/adapters/bb/telegram.ts";
 import { createLocalStore, localMigrations } from "./src/adapters/bb/local-store.ts";
 import { createUnconfirmedGiftSends, unconfirmedGiftSendMigrations } from "./src/adapters/bb/unconfirmed-gift-sends.ts";
+import { createUnconfirmedInvitePayments, unconfirmedInvitePaymentMigrations } from "./src/adapters/bb/unconfirmed-invite-payments.ts";
 import { createPrivateHistory, privateHistoryMigration, privateMediaMigration } from "./src/adapters/bb/private-history.ts";
 
 export const rpcContract = defineRpcContract(schemas);
@@ -237,7 +238,7 @@ export default async function activate(bb: BbPluginApi) {
       const key = selected === "primary" ? sessionKey : createHmac("sha256", Buffer.from(sessionKey, "base64"))
         .update(`makosh-telegram/tdlib/${selected}`).digest("base64");
       // Migrations are matched by position: add new ones only at the very end, never inside localMigrations or earlier.
-      bb.storage.migrate(database, [...channelPostReceiptMigrations, privateHistoryMigration, privateMediaMigration, miniAppDeviceStorageMigration, miniAppLocationAccessMigration, embedMigration, ...localMigrations, ...unconfirmedGiftSendMigrations]);
+      bb.storage.migrate(database, [...channelPostReceiptMigrations, privateHistoryMigration, privateMediaMigration, miniAppDeviceStorageMigration, miniAppLocationAccessMigration, embedMigration, ...localMigrations, ...unconfirmedGiftSendMigrations, ...unconfirmedInvitePaymentMigrations]);
       const channelPosts = createChannelPostReceipts(database, sessionKey);
       const privateHistory = createPrivateHistory(database, sessionKey);
       const miniAppStorage = createMiniAppDeviceStorage(database);
@@ -254,7 +255,7 @@ export default async function activate(bb: BbPluginApi) {
         }
         pendingProgress = undefined;
       };
-      session = createTelegram({ ...credentials, library, directory, key, localStore: createLocalStore(database, key), perf, channelPosts, giftAttempts: createUnconfirmedGiftSends(database), privateHistory, miniAppStorage, miniAppSecureStorage,
+      session = createTelegram({ ...credentials, library, directory, key, localStore: createLocalStore(database, key), perf, channelPosts, giftAttempts: createUnconfirmedGiftSends(database), invitePayments: createUnconfirmedInvitePayments(database), privateHistory, miniAppStorage, miniAppSecureStorage,
         callsPython: privateCallPython(), notifyPrivateCallChanged: () => {
           if (!disposed && generation === attempt) bb.realtime.publish(privateCallChangedChannel, {});
         },
@@ -2301,7 +2302,7 @@ export default async function activate(bb: BbPluginApi) {
     archiveChat: ({ id, archived }, context) => { guard(context); return safe(connected().archiveChat(id, archived), "Could not move this chat."); },
     previewInvite: ({ url }, context) => { guard(context); return safe(connected().previewInvite(url), "Could not check this Telegram invite."); },
     previewWebLink: ({ url }, context) => { guard(context); return safe(connected().previewWebLink(url), "Could not load the link preview."); },
-    joinInvite: ({ url, expected }, context) => { guard(context); return connected().joinInvite(url, expected); },
+    joinInvite: ({ url, expected, repeatPayment }, context) => { guard(context); return connected().joinInvite(url, expected, repeatPayment); },
     joinChat: ({ id, name }, context) => { guard(context); return connected().joinChat(id, name); },
     chatLeaveOptions: ({ id, name }, context) => {
       guard(context); return safe(connected().chatLeaveOptions(id, name), "Could not check whether you can leave this chat.");

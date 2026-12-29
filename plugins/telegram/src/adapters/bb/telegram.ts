@@ -49,12 +49,13 @@ import { canonicalTelegramStoryAlbumLink, canonicalTelegramBoostLink, decodeTele
 import { forumTopicColors, savedTag, type ChatEventActor, type ChatEventFilter, type GroupEntrySetting, type SavedTag, type SavedTagType } from "../../core/contract.ts";
 import { type InviteMembersPage, type InviteEditExpected, type InviteEditResult, type ChatBackgroundView, type ChatThemeView, type EmojiTheme, type ProfilePhotoPage, administratorRightLabels, type AdministratorRight, type EditableMemberRestriction, type ChatMemberFilter, type MemberBanDuration, chatMutePeriod, notificationSound, messageLocation, locationPoint, quickReplyVenue, type QuickReplyVenue, type ArticleMapPoint, contactDraft, type ContactDraft, maxMapPreviewBytes, type LocationPoint, type SharedContact, translationLanguage, type TranslationLanguage, proxyDraft, type ProxyDraft, type TelegramProxy, type MessageTranslation, maxNotificationSoundBytes, type ChatMutePeriod, type MediaDelivery, type AttachmentSendDelivery, type AttachmentReply, autoMediaScopes, type AutoMediaPolicy, maxPaidAlbumStars, type MediaReply, canRefreshMessageNotification, type MessageNotification, type MessageNotificationEvent, type ChatActivity, type PeerPresenceEvent, type GroupOnlineEvent, type UserPresence, type RecordingActivity, type TelegramUploadProgress, type MediaCollectionKind, type ChatNotificationState, type ChatNotificationOverride, type ChatNotificationField, type NotificationScope, type ScopeNotifications, type ScopeNotificationOptions, type ReactionNotifications, type ReactionNotificationOptions, type ReactionNotificationAudience, folderIconNames, type FolderIcon, type FolderTagsState, type FolderInvite, type FolderShareChat, type ManagedFolderInvite, type FolderInviteEditor } from "../../core/contract.ts";
 import { createHash, randomUUID } from "node:crypto";
+import { memoryInvitePayments, type UnconfirmedInvitePayments } from "../../core/unconfirmed-invite-payments.ts";
 import { execFile } from "node:child_process";
 import { existsSync } from "node:fs";
 import { open as openFile, readFile, stat } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { promisify } from "node:util";
-import type { Checklist, ChecklistChange, ChecklistAvailability, ChecklistDraft, ChecklistEdit, AlbumUpload, AttachmentSendOptions, CaptionFormat, CaptionPlacement, EditCustomEmoji, EditLinks, ScheduledEdit, GifSendOptions, MediaSendOptions, ChatJoinResult, ChatNotificationMode, DeletionScope, ForwardResult, ForwardTarget, ForumTopic, ForumTopicTarget, MessagesDeleted, Auth, ChatList, HistoryPage, InvitePreview, InviteTarget, PhotoSize, PostingPermissions, SendResult, RuntimeInfo, MessageReactions, PollChoice, PollDraft, PollSendResult, PollInfo, MessageSearchFilter, MessageSearchPage, MessageStyle, StyledRange, TelegramFolder, TelegramPhoto, UploadRejection } from "../../core/contract.ts";
+import type { Checklist, ChecklistChange, ChecklistAvailability, ChecklistDraft, ChecklistEdit, AlbumUpload, AttachmentSendOptions, CaptionFormat, CaptionPlacement, EditCustomEmoji, EditLinks, ScheduledEdit, GifSendOptions, MediaSendOptions, ChatJoinResult, InviteJoinResult, ChatNotificationMode, DeletionScope, ForwardResult, ForwardTarget, ForumTopic, ForumTopicTarget, MessagesDeleted, Auth, ChatList, HistoryPage, InvitePreview, InviteTarget, PhotoSize, PostingPermissions, SendResult, RuntimeInfo, MessageReactions, PollChoice, PollDraft, PollSendResult, PollInfo, MessageSearchFilter, MessageSearchPage, MessageStyle, StyledRange, TelegramFolder, TelegramPhoto, UploadRejection } from "../../core/contract.ts";
 import { initialMessageContextLimit, maxChatEventSnapshotHtml, telegramSearchTag, telegramSearchTagPrefix, telegramSearchTagKind, type TelegramSearchTagKind, checklistDraft, checklistEdit, type StoryAudience, storyStealthTimes, defaultStoryActivityFilter, messageSearchDateRange, type MessageSearchDateRange, globalSearchScope, type GlobalSearchScope, type BotButtonAnswer, type InlineBotPage, type BotStartResult, type ReplyBotKeyboard, type ReplyBotResult, type BotStartTarget, type LinkedGame, type BotCommand, type InlineBotButton, type ChatReportResult, type ChatReportStep, type DraftPreview, type SyncedDraft, type ChatExportOptions, isVideoAttachmentName, groupPermissionLabels, folderRuleLabels, chatAvatarSchema, documentDeliveryTimeoutMs, maxDocumentBytes, maxDocumentUploadBytes, maxStandardTelegramUploadBytes, maxTelegramUploadBytes, maxAvatarVideoBytes, maxAvatarVideoSourceBytes, avatarVideoTrim, type AvatarVideoTrim, maxPhotoBytes, maxPhotoEdge, maxPlaybackBytes, maxVoiceBytes, maxVideoNoteBytes, playbackMime, readAudioPlaybackMime, pollDraft, telegramBirthdate, privacyAudiences, messageSender, searchRequiresEmptyQuery, scheduleRepeatPeriods, slowModeDelays } from "../../core/contract.ts";
 import type { SavedSourcePage, ForwardAlbum, ForwardPresentation, ScheduledAlbumCancellation, ChatDiscoveryCursor, GlobalSearchMode, GlobalSearchPage, TextDelivery, ScheduledMessage, FolderDraft, FolderEditor, RecommendedFolder, ForumTopicAction, ForumTopicPage, ChatMemberPage, InviteDraft, InvitePage, ManagedInvite, JoinRequestPage, GroupPermission, GroupPermissionChange, GroupPermissionsView, ChatEventPage, DiscussionPage, ContactPage, ContactDirectoryPage, ContactDetails, TelegramDevice, TelegramPrivacyKey, TelegramPrivacyAudience, TelegramPrivacyView, TelegramProfile, ProfileChange, UsernameCheck, MessageReadTime, MessageViewer, MessagePinMode, NetworkUsage, UnreadListCount, StoryFeed, StoryList, StoryStealthTimes, StoryStealthStatus, StoryStealthActivation, StoryManagement, StoryOrderResult, StoryAlbumChange, StoryAlbumChangeResult, StoryActivityFilter, StoryInteractionPage, StoryReference, ChannelSignatures, ChannelSignatureView, ContextDirection, MessageSender, UnreadActivityFilter, ReplyQuote, SlowModeDelay, SlowModeView, ChatInfo, ChatInfoChange, SaveAvatarResult, SenderBlockState, BlockedSenderPage, SenderBlockList, ArchiveSettings, ArchiveSettingsView, ChatAutoDelete, TopicDraft } from "../../core/contract.ts";
 import { chatMemberInviteLimit, type ChatMemberInviteOutcome, type NewChatAudience, type NewChatPrivacy } from "../../core/contract.ts";
@@ -321,6 +322,7 @@ type ObserveDocumentUpload = (read: () => Promise<TelegramUploadProgress | null>
 type DocumentUploadLifecycle = { onPendingUpload: ObserveDocumentUpload; onDispatch: () => void; signal: AbortSignal };
 type Transport = ReturnType<typeof connectTdJson>;
 type Options = { library: string; directory: string; key: string; apiId: number; apiHash: string; channelPosts?: ChannelPostReceipts; giftAttempts?: UnconfirmedGiftSends;
+  invitePayments?: UnconfirmedInvitePayments;
   dolbyVisionTool?: string;
   hdr10PlusTool?: string;
   localStore?: LocalStore;
@@ -2553,6 +2555,8 @@ export function createTelegram(
   const miniAppInvoiceReviews = new Map<string, { confirmation: string; expires: number; slug: string; formId: string }>();
   const editingStarSubscriptions = new Set<string>();
   const purchasingPaidMedia = new Set<string>();
+  // Without the plugin database the records live as long as this session.
+  const invitePayments = options.invitePayments ?? memoryInvitePayments();
   const payingSubscriptionInvites = new Set<string>();
   const pendingPaidReactions = new Set<string>();
   const replyMiniApps = new Map<string, { chatId: number; botId: number; buttonText: string; messageId: number; oneTime: boolean }>();
@@ -12351,7 +12355,7 @@ export function createTelegram(
       requireReady();
       const account = options.privateHistory ? await archiveAccount() : undefined;
       const historyStore = local ? await local.account() : undefined;
-      const giftAccount = options.giftAttempts ? await accountId().catch(() => undefined) : undefined;
+      const signedOutAccount = options.giftAttempts || options.invitePayments ? await accountId().catch(() => undefined) : undefined;
       state = { state: "disconnecting" };
       pendingGifts.clear();
       managedProfileGiftOwners.clear();
@@ -12379,7 +12383,10 @@ export function createTelegram(
         local?.close();
         historyStore?.purge();
         if (account) await queueRetention(async () => { options.privateHistory?.purge(account); });
-        if (giftAccount) options.giftAttempts!.clearAccount(giftAccount);
+        if (signedOutAccount) {
+          options.giftAttempts?.clearAccount(signedOutAccount);
+          invitePayments.clearAccount(signedOutAccount);
+        }
       } catch (error) {
         if (current === "authorizationStateReady" && error instanceof TdError) state = { state: "ready" };
         else fail("Telegram did not confirm sign-out. Reconnect to check your session.");
@@ -15902,43 +15909,63 @@ export function createTelegram(
     composerPostingPermissions: (id: string) => postingPermissions(id, undefined, undefined, true),
     previewInvite,
     previewWebLink,
-    async joinInvite(url: string, expected: InviteTarget): Promise<ChatJoinResult> {
+    async joinInvite(url: string, expected: InviteTarget, repeatPayment?: true): Promise<InviteJoinResult> {
+      let dispatched = false;
       try {
         const invite_link = canonicalTelegramInviteLink(url);
         const read = invite_link ? await readInvite(invite_link) : null;
         const current = read?.view;
-        if (!invite_link || !current || current.title !== expected.title
-          || current.kind !== expected.kind || current.mode !== expected.mode || current.chatId !== expected.chatId
+        if (!invite_link || !current || current.title !== expected.title || current.kind !== expected.kind
           || state.state !== "ready") return "refused";
-        if (current.mode === "subscription") {
-          const terms = current.subscription, reviewed = expected.subscription;
-          if (!terms || !reviewed || terms.stars !== reviewed.stars || terms.period !== reviewed.period
-            || terms.reusable !== reviewed.reusable || terms.payable !== reviewed.payable) return "refused";
-          if (!terms.reusable) {
-            if (!terms.payable || !read?.formId) return "refused";
-            if (payingSubscriptionInvites.has(invite_link)) return "unknown";
-            payingSubscriptionInvites.add(invite_link);
-            try {
-              const result = await request({ "@type": "sendPaymentForm", payment_form_id: read.formId,
-                input_invoice: { "@type": "inputInvoiceTelegram", purpose: { "@type": "telegramPaymentPurposeJoinChat", invite_link } },
-                order_info_id: "", shipping_option_id: "", credentials: null, tip_amount: 0 });
-              if (result["@type"] !== "paymentResult" || result.success !== true) return "unknown";
-              payingSubscriptionInvites.delete(invite_link);
-              notifyChatChanged();
-              return "subscribed";
-            } catch (error) {
-              if (rejectedByTelegram(error)) {
-                payingSubscriptionInvites.delete(invite_link);
+        const subscribing = expected.mode === "subscription";
+        // The in-memory records of a session without a database belong to its one account.
+        const account = subscribing && options.invitePayments ? await accountId() : "";
+        const inviteHash = createHash("sha256").update(invite_link).digest("hex");
+        const unconfirmed = subscribing ? invitePayments.find(account, inviteHash) : undefined;
+        // The invite read again may show that the unconfirmed payment went through: joining then costs nothing.
+        const alreadyPaid = !!unconfirmed && (current.subscription?.reusable === true
+          || current.mode === "join" && current.chatId !== undefined);
+        if (!alreadyPaid) {
+          if (current.mode !== expected.mode || current.chatId !== expected.chatId) return "refused";
+          if (current.mode === "subscription") {
+            const terms = current.subscription, reviewed = expected.subscription;
+            if (!terms || !reviewed || terms.stars !== reviewed.stars || terms.period !== reviewed.period
+              || terms.reusable !== reviewed.reusable || terms.payable !== reviewed.payable) return "refused";
+            if (!terms.reusable) {
+              if (!terms.payable || !read?.formId) return "refused";
+              if (payingSubscriptionInvites.has(invite_link)) return "unknown";
+              if (unconfirmed && !repeatPayment) return "confirm_repeat";
+              payingSubscriptionInvites.add(invite_link);
+              try {
+                // Stored before the Stars can leave, so a restart cannot forget the attempt.
+                if (!unconfirmed) invitePayments.save(account, { inviteHash, stars: terms.stars, createdAt: Date.now() });
+                dispatched = true;
+                const result = await request({ "@type": "sendPaymentForm", payment_form_id: read.formId,
+                  input_invoice: { "@type": "inputInvoiceTelegram", purpose: { "@type": "telegramPaymentPurposeJoinChat", invite_link } },
+                  order_info_id: "", shipping_option_id: "", credentials: null, tip_amount: 0 });
+                if (result["@type"] !== "paymentResult" || result.success !== true) return "unknown";
+                invitePayments.clear(account, inviteHash);
+                notifyChatChanged();
+                return "subscribed";
+              } catch (error) {
+                if (!dispatched) return "refused";
+                if (!rejectedByTelegram(error)) return "unknown";
+                // A refused repeat says nothing about the earlier unconfirmed payment.
+                if (!unconfirmed) invitePayments.clear(account, inviteHash);
                 return "refused";
+              } finally {
+                payingSubscriptionInvites.delete(invite_link);
               }
-              return "unknown";
             }
           }
         }
+        dispatched = true;
         const result = await request({ "@type": "joinChatByInviteLink", invite_link });
-        return joinResult(result, current.chatId === undefined ? undefined : Number(current.chatId));
+        const joined = joinResult(result, current.chatId === undefined ? undefined : Number(current.chatId));
+        if (joined === "joined" && unconfirmed) invitePayments.clear(account, inviteHash);
+        return joined;
       } catch (error) {
-        return error instanceof TdError ? "refused" : "unknown";
+        return (dispatched ? rejectedByTelegram(error) : error instanceof TdError) ? "refused" : "unknown";
       }
     },
     async joinChat(chatId: string, title: string): Promise<ChatJoinResult> {

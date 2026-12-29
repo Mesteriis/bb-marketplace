@@ -16,6 +16,7 @@ import { channelPostReceiptMigrations, createChannelPostReceipts, type ChannelPo
 import { agentFindChatsTool, agentHistoryTool, agentSearchMessagesTool, registerAgentHistory } from "../src/adapters/bb/agent-read.ts";
 import { agentSendTool, registerAgentSend } from "../src/adapters/bb/agent-send.ts";
 import { createReplyTokens } from "../src/adapters/bb/reply-tokens.ts";
+import { createUnconfirmedInvitePayments, unconfirmedInvitePaymentMigrations } from "../src/adapters/bb/unconfirmed-invite-payments.ts";
 import { createUnconfirmedGiftSends, unconfirmedGiftSendMigrations } from "../src/adapters/bb/unconfirmed-gift-sends.ts";
 import { createPrivateHistory, privateHistoryMigration, privateMediaMigration } from "../src/adapters/bb/private-history.ts";
 import { videoNoteAudio } from "../src/adapters/bb/local-transcription.ts";
@@ -29,7 +30,7 @@ import { registerDocumentDownloads } from "../src/adapters/bb/document-downloads
 import { decodeVoiceWaveform } from "../src/adapters/bb/voice-waveform.ts";
 
 function harness(respond: (query: TdObject) => TdObject | Promise<TdObject>, onDelete = vi.fn(),
-  storage: string | Pick<Parameters<typeof createTelegram>[0], "directory" | "withMediaCacheTransfer" | "dolbyVisionTool" | "hdr10PlusTool" | "notifyHistoryMessageChanged" | "giftAttempts"> = "fixture", onChatChanged = vi.fn(),
+  storage: string | Pick<Parameters<typeof createTelegram>[0], "directory" | "withMediaCacheTransfer" | "dolbyVisionTool" | "hdr10PlusTool" | "notifyHistoryMessageChanged" | "giftAttempts" | "invitePayments"> = "fixture", onChatChanged = vi.fn(),
   channelPosts?: ChannelPostReceipts, privateHistory?: ReturnType<typeof createPrivateHistory>, notifyMessage?: Parameters<typeof createTelegram>[4],
   notifyActivity?: Parameters<typeof createTelegram>[6], notifyPresence?: Parameters<typeof createTelegram>[7], miniAppStorage?: ReturnType<typeof createMiniAppDeviceStorage>, miniAppSecureStorage?: ReturnType<typeof createMiniAppSecureStorage>,
   notifyMiniAppClosed?: (session: string) => void) {
@@ -12409,7 +12410,7 @@ test.each([[new TdError(400), "refused"], [new TdError(403), "refused"], [new Td
     await vi.waitFor(() => expect(session.status().state).toBe("ready"));
     const review = await session.previewInvite(url);
     await expect(session.joinInvite(url, review!)).resolves.toBe(outcome);
-    await expect(session.joinInvite(url, review!)).resolves.toBe(outcome);
+    await expect(session.joinInvite(url, review!)).resolves.toBe(outcome === "refused" ? "refused" : "confirm_repeat");
     expect(payments()).toBe(outcome === "refused" ? 2 : 1);
   } finally { await session.close(); }
 });
@@ -25896,4 +25897,91 @@ test("leaves a deletion unconfirmed when the session changed before Telegram ans
     await vi.waitFor(() => expect(session.status().state).toBe("ready"));
     await expect(session.clearCompletedDownloads()).resolves.toBe("unknown");
   } finally { await session.close(); }
+});
+
+const paidInvite = "https://t.me/+fixtureinvite";
+const paidTarget = { title: "Paid", kind: "Channel" as const, mode: "subscription" as const,
+  subscription: { stars: 50, period: 2592000, reusable: false, payable: true } };
+
+function invitePaymentStore() {
+  const database = new Database(":memory:");
+  for (const sql of unconfirmedInvitePaymentMigrations) database.exec(sql);
+  return { database, store: createUnconfirmedInvitePayments(database) };
+}
+
+async function paidJoiner(invitePayments: ReturnType<typeof createUnconfirmedInvitePayments>) {
+  const telegram = { paid: false, member: false, payments: 0, answer: (): TdObject => { throw new TdTimeoutError(); } };
+  const fixture = harness((query) => {
+    switch (query["@type"]) {
+      case "getAuthorizationState": return { "@type": "authorizationStateReady" };
+      case "getMe": return { "@type": "user", id: 42 };
+      case "checkChatInviteLink": return { "@type": "chatInviteLinkInfo", title: "Paid", type: { "@type": "inviteLinkChatTypeChannel" },
+        chat_id: telegram.member ? -1009 : 0, subscription_info: telegram.member ? null : { "@type": "chatInviteLinkSubscriptionInfo",
+          pricing: { "@type": "starSubscriptionPricing", star_count: 50, period: 2592000 }, can_reuse: telegram.paid, form_id: "77" } };
+      case "sendPaymentForm": telegram.payments += 1; return telegram.answer();
+      case "joinChatByInviteLink": return { "@type": "ok" };
+      case "logOut": return { "@type": "ok" };
+      default: throw new Error("Unexpected fixture query");
+    }
+  }, undefined, { directory: "fixture", invitePayments });
+  await vi.waitFor(() => expect(fixture.session.status().state).toBe("ready"));
+  return { ...fixture, telegram, pay: (repeat?: true) => fixture.session.joinInvite(paidInvite, paidTarget, repeat) };
+}
+
+const paid = (): TdObject => ({ "@type": "paymentResult", success: true });
+const refusedPayment = (): TdObject => { throw new TdError(400); };
+
+test("does not pay an unconfirmed subscription again without consent, also after a restart", async () => {
+  const { database, store } = invitePaymentStore();
+  const first = await paidJoiner(store);
+  await expect(first.pay()).resolves.toBe("unknown");
+  await expect(first.pay()).resolves.toBe("confirm_repeat");
+  await first.session.close();
+  const second = await paidJoiner(createUnconfirmedInvitePayments(database));
+  await expect(second.pay()).resolves.toBe("confirm_repeat");
+  expect([first.telegram.payments, second.telegram.payments]).toEqual([1, 0]);
+  expect(JSON.stringify(database.prepare("SELECT * FROM telegram_unconfirmed_invite_payments").all())).not.toContain("fixtureinvite");
+  await second.session.close();
+});
+
+test.each([["already paid", "paid"], ["already a member", "member"]] as const)(
+  "joins without a second payment when the invite read again shows %s", async (_, fact) => {
+  const { store } = invitePaymentStore();
+  const joiner = await paidJoiner(store);
+  await expect(joiner.pay()).resolves.toBe("unknown");
+  joiner.telegram[fact] = true;
+  await expect(joiner.pay()).resolves.toBe("joined");
+  expect(joiner.telegram.payments).toBe(1);
+  joiner.telegram.paid = joiner.telegram.member = false;
+  joiner.telegram.answer = paid;
+  await expect(joiner.pay()).resolves.toBe("subscribed");
+  await joiner.session.close();
+});
+
+test("keeps the record when a consented repeat is refused and drops it after success", async () => {
+  const { store } = invitePaymentStore();
+  const joiner = await paidJoiner(store);
+  await expect(joiner.pay()).resolves.toBe("unknown");
+  joiner.telegram.answer = refusedPayment;
+  await expect(joiner.pay(true)).resolves.toBe("refused");
+  await expect(joiner.pay()).resolves.toBe("confirm_repeat");
+  joiner.telegram.answer = paid;
+  await expect(joiner.pay(true)).resolves.toBe("subscribed");
+  joiner.telegram.answer = refusedPayment;
+  // A first attempt Telegram refused leaves nothing behind.
+  await expect(joiner.pay()).resolves.toBe("refused");
+  await expect(joiner.pay()).resolves.toBe("refused");
+  expect(joiner.telegram.payments).toBe(5);
+  await joiner.session.close();
+});
+
+test("forgets unconfirmed subscription payments on sign-out", async () => {
+  const { database, store } = invitePaymentStore();
+  const joiner = await paidJoiner(store);
+  await expect(joiner.pay()).resolves.toBe("unknown");
+  const signedOut = joiner.session.signOut();
+  await vi.waitFor(() => expect(joiner.request).toHaveBeenCalledWith({ "@type": "logOut" }));
+  joiner.update({ "@type": "updateAuthorizationState", authorization_state: { "@type": "authorizationStateClosed" } });
+  await signedOut;
+  expect(database.prepare("SELECT * FROM telegram_unconfirmed_invite_payments").all()).toEqual([]);
 });

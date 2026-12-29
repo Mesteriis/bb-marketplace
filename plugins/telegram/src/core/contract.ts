@@ -1656,6 +1656,9 @@ const postingPermissions = z.object({
 });
 const chatJoinResult = z.enum(["joined", "subscribed", "requested", "verification_required", "refused", "unknown"]);
 export type ChatJoinResult = z.infer<typeof chatJoinResult>;
+// "confirm_repeat": an earlier subscription payment is unconfirmed, so nothing was sent.
+const inviteJoinResult = z.enum([...chatJoinResult.options, "confirm_repeat"]);
+export type InviteJoinResult = z.infer<typeof inviteJoinResult>;
 const instantViewJoinTarget = z.object({
   id: chatId, name: z.string().min(1).max(256), mode: postingPermissions.shape.join.unwrap(),
 });
@@ -3777,7 +3780,7 @@ export const schemas = {
   archiveChat: { input: z.object({ id: chatId, archived: z.boolean() }), output: chatSchema },
   previewInvite: { input: z.object({ url: z.string().max(128) }), output: invitePreview.nullable() },
   previewWebLink: { input: z.object({ url: messageLinkPreview.shape.url.refine((url) => !!webLink(url)) }), output: linkPreviewMetadata.nullable() },
-  joinInvite: { input: z.object({ url: z.string().max(128), expected: inviteTarget }), output: chatJoinResult },
+  joinInvite: { input: z.object({ url: z.string().max(128), expected: inviteTarget, repeatPayment: z.literal(true).optional() }), output: inviteJoinResult },
   joinChat: { input: z.object({ id: chatId, name: z.string().min(1).max(256) }), output: chatJoinResult },
   chatLeaveOptions: { input: z.object({ id: chatId, name: z.string().min(1).max(256) }),
     output: z.object({ owner: z.boolean(), basic: z.boolean(), canDelete: z.literal(true).optional() }).nullable() },

@@ -118,7 +118,7 @@ import { hasWebLink } from "../core/message-links.ts";
 import { previewMessageText } from "../core/message-spoilers.ts";
 import { displayMessagePreview } from "./i18n/message-labels.ts";
 import { isVideoAttachmentName, maxTelegramUploadBytes, maxTelegramTextLength } from "../core/contract.ts";
-import type { ChatJoinResult, ChatList, DocumentSender, TelegramUploadProgress, ForumTopic, ForumTopicTarget, HistoryPage, FolderInvite, InvitePreview, InviteTarget, LinkedStory, LinkedTelegramMessage, MessagesDeleted, PollSender, PostingPermissions, SendResult, TelegramFolder, PhotoSize, TelegramPhoto, UploadRejection } from "../core/contract.ts";
+import type { ChatJoinResult, InviteJoinResult, ChatList, DocumentSender, TelegramUploadProgress, ForumTopic, ForumTopicTarget, HistoryPage, FolderInvite, InvitePreview, InviteTarget, LinkedStory, LinkedTelegramMessage, MessagesDeleted, PollSender, PostingPermissions, SendResult, TelegramFolder, PhotoSize, TelegramPhoto, UploadRejection } from "../core/contract.ts";
 import { ChatNotifications, type ChatNotificationActions } from "./chat-notifications.tsx";
 import { ChatPin, type ChatPinActions } from "./chat-pin.tsx";
 import { ChatExport, type ExportChat } from "./chat-export.tsx";
@@ -268,7 +268,7 @@ type Live = MessageSelectionActions & PinnedForumTopicActions & Partial<Pick<For
   importFolderInvite?: ImportFolderInvite;
   previewInvite?: (url: string) => Promise<InvitePreview | null>;
   previewWebLink?: (url: string) => Promise<import("../core/contract.ts").LinkPreviewMetadata | null>;
-  joinInvite?: (url: string, expected: InviteTarget) => Promise<ChatJoinResult>;
+  joinInvite?: (url: string, expected: InviteTarget, repeatPayment?: true) => Promise<InviteJoinResult>;
   joinChat?: (id: string, name: string) => Promise<ChatJoinResult>;
   inlineBotActions?: InlineBotActions;
   subscribeToActivity?: SubscribeToActivity;
@@ -4403,21 +4403,21 @@ export function InviteResult({ url, invite, join, refresh }: {
   refresh?: () => void;
 }) {
   const { locale: uiLocale, t: tr, plural } = useTelegramLocale();
-  const [status, setStatus] = useState<ChatJoinResult | "joining">();
+  const [status, setStatus] = useState<InviteJoinResult | "joining">();
   const subscription = invite.mode === "subscription" ? invite.subscription : undefined;
   const payable = subscription?.payable && !subscription.reusable;
-  async function joinChat() {
+  async function joinChat(repeatPayment?: true) {
     if (!join || status === "joining" || (invite.mode === "subscription" && !subscription?.reusable && !payable)) return;
     setStatus("joining");
     const { title, kind, mode, chatId } = invite;
-    const result = await join(url, { title, kind, mode, ...(chatId === undefined ? {} : { chatId }), ...(subscription && { subscription }) })
-      .catch(() => "unknown" as const);
+    const target = { title, kind, mode, ...(chatId === undefined ? {} : { chatId }), ...(subscription && { subscription }) };
+    const result = await (repeatPayment ? join(url, target, true) : join(url, target)).catch(() => "unknown" as const);
     setStatus(result);
     if (result === "joined" || result === "subscribed") refresh?.();
   }
 
   const canJoin = (invite.mode !== "subscription" || subscription?.reusable || payable) && join
-    && status !== "requested" && status !== "joined" && status !== "subscribed" && status !== "verification_required" && !(payable && status === "unknown");
+    && status !== "requested" && status !== "joined" && status !== "subscribed" && status !== "verification_required" && status !== "confirm_repeat" && !(payable && status === "unknown");
   return <>
     <strong><bdi>{invite.title}</bdi></strong>
     <p>{tr(invite.kind)}{invite.memberCount === undefined ? "" : plural(invite.memberCount, " · {0} members", " · {0} members", [invite.memberCount.toLocaleString(uiLocale)])}</p>
@@ -4428,7 +4428,11 @@ export function InviteResult({ url, invite, join, refresh }: {
     </p>}
     {canJoin && <button type="button" className="mtg-action" disabled={status === "joining"}
       onClick={() => void joinChat()}>{invite.mode === "request" ? tr("Request to join") : payable ? tr("Confirm Stars subscription") : tr("Join")}</button>}
-    {status && <p role="status">{payable && status === "unknown"
+    {status === "confirm_repeat" ? <>
+      <p role="alert">{tr("Could not tell whether the subscription payment went through. Stars may be charged again. Pay again?")}</p>
+      <button type="button" className="mtg-action" onClick={() => void joinChat(true)}>{tr("Pay again")}</button>
+      <button type="button" className="mtg-action" autoFocus onClick={() => setStatus(undefined)}>{tr("Do not pay")}</button>
+    </> : status && <p role="status">{payable && status === "unknown"
       ? tr("Payment status is unconfirmed. Check Stars transactions before trying again.") : tr(joinMessages[status])}</p>}
   </>;
 }
