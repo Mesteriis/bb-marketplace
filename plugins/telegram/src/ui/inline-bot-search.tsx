@@ -142,7 +142,7 @@ export function InlineBotSearch({ chatId, username, query, search, send, preview
       <button type="button" className="mtg-action" disabled={disabled || busy || consumed.current.has(token)}
         onClick={() => void select(token)}>
         {hasPreview && preview && <InlineBotThumbnail chatId={chatId} token={token} load={preview} />}
-        <span>{title} <small>{kind}{description ? ` · ${description}` : ""}</small></span>
+        <span>{title} <small>{tr(kind)}{description ? ` · ${description}` : ""}</small></span>
       </button>
     </li>)}</ul>}
     {page?.next && page.results.length < 250 && <button type="button" className="mtg-action"

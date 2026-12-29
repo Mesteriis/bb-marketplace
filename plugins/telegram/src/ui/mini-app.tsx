@@ -1998,7 +1998,7 @@ export function MiniAppDialog({ target, launch, close, closeSession, sendData, h
         onClick={() => finishChatRequest(chatRequest.requestId, "USER_DECLINED")}>{tr("Cancel sharing")}</button>
     </section>}
     {prepared && !confirmClose && <section aria-label={tr("Send prepared Telegram message")}>
-      <p><bdi>{prepared.title}</bdi> · {prepared.kind}</p>
+      <p><bdi>{prepared.title}</bdi> · {tr(prepared.kind)}</p>
       {prepared.description && <p><bdi>{prepared.description}</bdi></p>}
       {prepared.details?.url && <p>{tr("Result link ")}<bdi>{prepared.details.url}</bdi></p>}
       {prepared.details?.address && <p>{tr("Address ")}<bdi>{prepared.details.address}</bdi></p>}
@@ -2345,7 +2345,7 @@ export function BotMiniAppMenu({ id, actions, disabled, name, loadProfile, loadP
       const profile = await loadProfile(id).catch(() => null);
       if (!active || !profile?.hasMainMiniApp) return;
       const username = profile.usernames[0];
-      setApp({ target: { label: username ? `@${username}` : name || "Telegram bot" },
+      setApp({ target: { label: username ? `@${username}` : name || tr("Telegram bot") },
         entryPoint: ["bot-profile", id], launch: () => launchProfile(id),
         handoffUrl: username && `https://t.me/${encodeURIComponent(username)}?startapp` });
     }
