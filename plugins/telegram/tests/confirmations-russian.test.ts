@@ -30,7 +30,7 @@ test.each([
   ["удаление стикера", say("Remove sticker ", ["2 (🐱"], ") from ", ["Котики"], " for everyone?"), "Удалить стикер 2 (🐱) из Котики у всех?", "Confirm sticker removal"],
   ["удаление звука", say("Remove ", ["Звон"], " from your Telegram account?"), "Удалить Звон из вашего аккаунта Telegram?", "Remove from Telegram"],
   ["удаление истории", say("Permanently delete this Telegram story?"), "Навсегда удалить эту историю из Telegram?", "Confirm deletion"],
-  ["удаление альбома историй", say("Delete the album “", ["Лето"], "”? Its stories will stay in Telegram."), "Удалить альбом «Лето»? Его истории останутся в Telegram.", "Confirm album deletion"],
+  ["удаление альбома историй", ru("Delete the album “{0}”? Its stories will stay in Telegram.", ["Лето"]), "Удалить альбом «Лето»? Его истории останутся в Telegram.", "Confirm album deletion"],
   ["удаление папки", say("Delete this folder and keep its chats?"), "Удалить эту папку? Чаты из неё останутся.", "Confirm folder deletion"],
   ["отмена отложенного", say("Confirm album cancellation"), "Отменить отправку альбома", "Keep message"],
 ])("%s", (_name, shown, expected) => {
@@ -53,13 +53,13 @@ const stars = (count: number) => makeTelegramPlural("ru")(count, "{0} Stars", "{
 
 test.each([
   ["покупка медиа", say("Spend ", ["5"], " Stars to unlock this media?"), "Списать звёзды: 5 — и открыть это медиа?"],
-  ["покупка перепродажи", say("Send ", ["Мишка"], " to ", ["Анна"], " for ", [stars(21)], ["?"]), "Отправить Мишка — получатель: Анна — цена: 21 звезда?"],
-  ["ставка", say("Place a bid of ", ["40"], " Stars for ", ["Анна"], ["?"]), "Сделать ставку в звёздах: 40 — получатель: Анна?"],
-  ["подарок", say("Send ", ["Мишка"], " to ", ["Анна"], " for ", [stars(2)], ["?"]), "Отправить Мишка — получатель: Анна — цена: 2 звезды?"],
+  ["покупка перепродажи", ru("Send {0} to {1} for {2}?", ["Мишка", "Анна", stars(21)]), "Отправить Мишка — получатель: Анна — цена: 21 звезда?"],
+  ["ставка", ru("Place a bid of {0} Stars for {1}?", ["40", "Анна"]), "Сделать ставку в звёздах: 40 — получатель: Анна?"],
+  ["подарок", ru("Send {0} to {1} for {2}?", ["Мишка", "Анна", stars(2)]), "Отправить Мишка — получатель: Анна — цена: 2 звезды?"],
   ["передача подарка", say("Transfer ", ["Мишка"], " to ", ["Анна"], ["?"]), "Передать Мишка — получатель: Анна?"],
   ["обмен на звёзды", say("Convert ", ["Мишка"], [" "], [makeTelegramPlural("ru")(1, "to {0} Stars?", "to {0} Stars?", [1])], " This permanently removes the gift."),
     "Обменять Мишка на 1 звезду? Подарок будет удалён навсегда."],
-  ["убрать сведения о подарке", say("Permanently remove the original sender, recipient and message from ", ["Мишка"], " for ", [stars(5)], ["?"]),
+  ["убрать сведения о подарке", ru("Permanently remove the original sender, recipient and message from {0} for {1}?", ["Мишка", stars(5)]),
     "Навсегда убрать отправителя, получателя и сообщение из подарка Мишка — цена: 5 звёзд?"],
   ["отключение подписки", say("Stop future charges for this subscription?"), "Отключить будущие списания за эту подписку?"],
 ])("%s", (_name, shown, expected) => {

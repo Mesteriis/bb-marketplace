@@ -1,3 +1,4 @@
+import { fill } from "./fill.tsx";
 import { useTelegramLocale } from "./i18n/index.tsx";
 import { CirclePlay } from "lucide-react";
 import { createContext, useContext, useCallback, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent } from "react";
@@ -459,16 +460,15 @@ function MoveStoryEntry({ label, order, id, pending, save }: {
   const index = order.indexOf(id);
   if (index < 0 || order.length < 2) return null;
   return <>{([-1, 1] as const).map((step) => {
-    const direction = step < 0 ? "up" : "down";
     const neighbor = index + step;
-    return <button key={step} className="mtg-action" type="button" aria-label={tr("Move {0} {1}", [label, direction])}
+    return <button key={step} className="mtg-action" type="button" aria-label={tr(step < 0 ? "Move {0} up" : "Move {0} down", [label])}
       disabled={pending || neighbor < 0 || neighbor >= order.length}
       onClick={() => {
         const next = [...order];
         next[index] = order[neighbor]!;
         next[neighbor] = id;
         save(next);
-      }}>{tr("Move ")}{direction}</button>;
+      }}>{tr(step < 0 ? "Move up" : "Move down")}</button>;
   })}</>;
 }
 
@@ -635,7 +635,7 @@ export function ProfileStoryAlbums({ id, actions }: { id: string; actions: Story
         <button type="button" className="mtg-action" onClick={() => { setOrderError(""); setEditor("delete"); }}>{tr("Delete story album")}</button>
       </div>}
       {editor === "delete" && <div className="mtg-story-actions">
-        <p>{tr("Delete the album “")}{selected.title}{tr("”? Its stories will stay in Telegram.")}</p>
+        <p>{tr("Delete the album “{0}”? Its stories will stay in Telegram.", [selected.title])}</p>
         <button type="button" className="mtg-action" disabled={saving}
           onClick={() => void saveAlbum(() => actions.changeAlbum!(id, selected, { kind: "delete" }))}>{tr("Confirm album deletion")}</button>
         <button type="button" className="mtg-action" disabled={saving} onClick={() => setEditor(undefined)}>{tr("Cancel")}</button>
@@ -789,7 +789,7 @@ export function ProfileStories({ id, actions, archive = false, album, management
       </button>
       {canSaveOrder && currentOrder && <>
         {pinnedOrder && <button className="mtg-action" type="button" disabled={saving || pending}
-          aria-label={tr("{0} story from {1}", [pinnedOrder.includes(story.id) ? tr("Unpin") : tr("Pin"), new Date(story.date * 1000).toLocaleString(uiLocale)])}
+          aria-label={tr(pinnedOrder.includes(story.id) ? "Unpin story from {0}" : "Pin story from {0}", [new Date(story.date * 1000).toLocaleString(uiLocale)])}
           onClick={() => void saveOrder(pinnedOrder.includes(story.id)
             ? pinnedOrder.filter((id) => id !== story.id) : [story.id, ...pinnedOrder])}>
           {pinnedOrder.includes(story.id) ? tr("Unpin from top") : tr("Pin to top")}
@@ -1078,7 +1078,7 @@ function StoryAreas({ links, resolvePost, onReaction, activeReaction, reacting }
     const target = webLink(area.url);
     if (!target) return null;
     const telegram = canonicalTelegramContentLink(target.href);
-    const label = <span className="mtg-story-link-label">{area.label ? <bdi>{area.label}</bdi> : <>{tr("Open ")}<bdi>{target.hostname}</bdi></>}</span>;
+    const label = <span className="mtg-story-link-label">{area.label ? <bdi>{area.label}</bdi> : <>{fill(tr("Open {0}"), [<bdi key="host">{target.hostname}</bdi>])}</>}</span>;
     return <div key={index} className="mtg-story-link-area" style={style}>
       {telegram && openTelegram ? <TelegramMessageLink url={telegram} follow={openTelegram}>{label}</TelegramMessageLink>
         : <a href={target.href} target="_blank" rel="noopener noreferrer">{label}</a>}
@@ -1102,7 +1102,7 @@ function StoryRepost({ repost, pause }: { repost: NonNullable<StoryView["repost"
   const openStory = useContext(OpenMessageStory);
   const label = repost.edited ? tr("Edited repost") : tr("Reposted story");
   return <p className="mtg-story-repost">
-    {label}{"posterName" in repost && <>{tr(" from ")}<bdi>{repost.posterName}</bdi></>}
+    {"posterName" in repost ? fill(tr("{0} from {1}"), [label, <bdi key="poster">{repost.posterName}</bdi>]) : label}
     {"origin" in repost && openStory && <> <button type="button" className="mtg-action" onClick={() => {
       pause();
       openStory(repost.origin);

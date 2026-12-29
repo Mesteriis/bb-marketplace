@@ -73,5 +73,5 @@ test("writes the whole irreversible question around the name", () => {
   const ru = makeTelegramTranslator("ru");
   expect(`${ru("Clear all messages in the channel conversation with ")}Анна${ru("? This cannot be undone.")}`)
     .toBe("Удалить все сообщения в переписке канала: Анна? Это нельзя отменить.");
-  expect(`${ru("Delete ")}Подарки${ru("? Its gifts will stay on the profile.")}`).toBe("Удалить Подарки? Его подарки останутся в профиле.");
+  expect(ru("Delete {0}? Its gifts will stay on the profile.", ["Подарки"])).toBe("Удалить Подарки? Его подарки останутся в профиле.");
 });
