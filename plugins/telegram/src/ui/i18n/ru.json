@@ -6396,5 +6396,12 @@
   "Repeat gift send": "Повторная отправка подарка",
   "Don't send": "Не отправлять",
   "Send again": "Отправить ещё раз",
-  "The outcome of the previous attempt is unknown. Check availability again.": "Чем закончилась прошлая попытка, неизвестно. Проверьте наличие ещё раз."
+  "The outcome of the previous attempt is unknown. Check availability again.": "Чем закончилась прошлая попытка, неизвестно. Проверьте наличие ещё раз.",
+  "Telegram did not confirm delivery. Check your Stars balance and the gift before retrying.": "Telegram не подтвердил доставку. Перед повтором проверьте баланс звёзд и состояние подарка.",
+  "Telegram did not confirm delivery. Check your Stars or Gram balance and the gift before retrying.": "Telegram не подтвердил доставку. Перед повтором проверьте баланс звёзд или Gram и состояние подарка.",
+  "Telegram did not confirm the bid. Check your Stars balance and the gift before retrying.": "Telegram не подтвердил ставку. Перед повтором проверьте баланс звёзд и состояние подарка.",
+  "Could not confirm the transfer. Check your Stars balance and the gift before retrying.": "Не удалось подтвердить передачу. Перед повтором проверьте баланс звёзд и состояние подарка.",
+  "Could not confirm the upgrade. Check your Stars balance and the gift before retrying.": "Не удалось подтвердить улучшение. Перед повтором проверьте баланс звёзд и состояние подарка.",
+  "Could not confirm conversion. Check your Stars balance and the gift before retrying.": "Не удалось подтвердить обмен. Перед повтором проверьте баланс звёзд и состояние подарка.",
+  "Could not confirm the removal. Check your Stars balance and the gift before retrying.": "Не удалось подтвердить удаление. Перед повтором проверьте баланс звёзд и состояние подарка."
 }
