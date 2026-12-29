@@ -2707,7 +2707,9 @@ const giftResalePage = z.object({
 export type GiftResalePage = z.infer<typeof giftResalePage>;
 const giftQuote = z.discriminatedUnion("state", [
   z.object({ state: z.literal("available"), stars: z.number().int().nonnegative(), confirmation: z.uuid().optional(),
-    upgradeStars: z.number().int().positive().optional(), textLimit: z.number().int().min(0).max(1024).optional() }),
+    upgradeStars: z.number().int().positive().optional(), textLimit: z.number().int().min(0).max(1024).optional(),
+    /** An earlier send of this gift to this chat has an unknown outcome. */
+    unconfirmed: z.literal(true).optional() }),
   z.object({ state: z.literal("unavailable"), reason: z.string().min(1).max(512) }),
 ]);
 export type GiftQuote = z.infer<typeof giftQuote>;
@@ -2715,6 +2717,8 @@ export const giftSendOptions = z.object({ text: z.string().max(2048), upgrade: z
 export type GiftSendOptions = z.infer<typeof giftSendOptions>;
 const giftSendResult = z.enum(["sent", "changed", "unavailable", "unknown"]);
 export type GiftSendResult = z.infer<typeof giftSendResult>;
+const giftCatalogSendResult = z.enum([...giftSendResult.options, "unconfirmed"]);
+export type GiftCatalogSendResult = z.infer<typeof giftCatalogSendResult>;
 const giftAuctionTime = z.number().int().positive().max(2147483647);
 const giftAuctionView = z.discriminatedUnion("state", [
   z.object({
@@ -4356,7 +4360,8 @@ export const schemas = {
   giftAuction: { input: z.object({ id: chatId, giftId: catalogGiftId, auctionId: giftAuctionId }),
     output: giftAuctionView.nullable() },
   searchGiftResale: { input: giftResaleQuery.extend({ id: chatId }), output: giftResalePage },
-  confirmGiftSend: { input: z.object({ id: chatId, giftId: catalogGiftId, confirmation: z.uuid(), options: giftSendOptions.optional() }), output: giftSendResult },
+  confirmGiftSend: { input: z.object({ id: chatId, giftId: catalogGiftId, confirmation: z.uuid(), options: giftSendOptions.optional(),
+    repeatUnconfirmed: z.boolean().optional() }), output: giftCatalogSendResult },
   giftQuote: { input: z.object({ id: chatId, giftId: catalogGiftId }), output: giftQuote },
   chatGiftButton: { input: z.object({ id: chatId }), output: z.boolean() },
   giftCatalog: { input: z.object({ id: chatId }), output: giftCatalog },

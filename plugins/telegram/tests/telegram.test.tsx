@@ -18414,6 +18414,31 @@ test("shows the gift catalog prices and supply only when requested", async () =>
     { text: "Fixture message", upgrade: true, showSenderPublicly: true });
 });
 
+test("asks separately before repeating a gift whose outcome is unknown", async () => {
+  const confirmation = "8f04bc37-1ea2-442a-85af-184b82bc9017";
+  const quote = vi.fn(async () => ({ state: "available" as const, stars: 100, confirmation, unconfirmed: true as const }));
+  const send = vi.fn(async () => "sent" as const);
+  render(<ProfileGifts id="42" recipient="Fixture recipient" actions={{ catalog: async () => [{ id: "13", title: "Fixture catalog gift", stars: 100, premiumOnly: false }],
+    quote, send, collections: async () => [], load: async () => ({ total: 0, gifts: [], next: null }) }} />);
+  fireEvent.click(screen.getByRole("button", { name: "Gifts" }));
+  fireEvent.click(screen.getByRole("button", { name: "Browse gift catalog" }));
+  await screen.findByText("Fixture catalog gift");
+  const check = () => fireEvent.click(screen.getByRole("button", { name: "Check availability for Fixture catalog gift" }));
+  check();
+  const warning = await screen.findByRole("group", { name: "Repeat gift send" });
+  expect(warning.textContent).toContain("Could not find out whether the gift was sent and the Stars charged. Check your balance and the recipient's gifts. Send again? Stars may be charged twice.");
+  expect(warning.textContent).toContain("Send Fixture catalog gift to Fixture recipient for 100 Stars?");
+  expect(screen.queryByRole("button", { name: "Review gift send" })).toBeNull();
+  expect(document.activeElement).toBe(within(warning).getByRole("button", { name: "Don't send" }));
+  fireEvent.click(within(warning).getByRole("button", { name: "Don't send" }));
+  expect(screen.queryByRole("group", { name: "Repeat gift send" })).toBeNull();
+  expect(send).not.toHaveBeenCalled();
+  check();
+  fireEvent.click(within(await screen.findByRole("group", { name: "Repeat gift send" })).getByRole("button", { name: "Send again" }));
+  await screen.findByText("Gift sent.");
+  expect(send).toHaveBeenCalledExactlyOnceWith("42", "13", confirmation, { text: "", upgrade: false }, true);
+});
+
 test("applies a profile emoji only after selecting it and saving a duration", async () => {
   const list = vi.fn(async () => [{ key: "emoji:21", emoji: "21", section: "default" as const }]);
   const save = vi.fn(async () => "saved" as const);

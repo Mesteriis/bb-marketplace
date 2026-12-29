@@ -34,7 +34,7 @@ import { chatBoostInfo, type ChannelBoostSettingChange, type ChannelBoostSetting
 import { attachmentMiniAppLinkReference, miniAppCustomRequest, miniAppDownloadRequest, miniAppFrameUrl, miniAppLinkReference, miniAppTheme } from "../../core/mini-app.ts";
 import { businessBotConnection, businessBotRights, type BusinessBotConnection, type BusinessBotIdentity, type BusinessChatLinkChange, type LinkedBusinessChat } from "../../core/contract.ts";
 import type { CollectibleDetails, LinkedCollectibleGift, GiftResaleAttributeOption, GiftResalePrice } from "../../core/contract.ts";
-import { giftCollectionChange, giftMembership, receivedProfileGiftId, type GiftMembership, type GiftCatalog, type GiftAuctionView, giftAuctionBid, type GiftAuctionBid, type GiftQuote, type GiftSendResult, giftSendOptions, type GiftSendOptions, type GiftResalePage, type GiftResalePayment, giftResalePayment, type GiftResaleQuery, giftResaleQuery, type GiftCollectionChange, type ProfileGiftCollections, type ProfileGiftPage } from "../../core/contract.ts";
+import { giftCollectionChange, giftMembership, receivedProfileGiftId, type GiftMembership, type GiftCatalog, type GiftAuctionView, giftAuctionBid, type GiftAuctionBid, type GiftQuote, type GiftSendResult, type GiftCatalogSendResult, giftSendOptions, type GiftSendOptions, type GiftResalePage, type GiftResalePayment, giftResalePayment, type GiftResaleQuery, giftResaleQuery, type GiftCollectionChange, type ProfileGiftCollections, type ProfileGiftPage } from "../../core/contract.ts";
 import { documentName } from "./document-name.ts";
 import type { BotButtonAppearance } from "../../core/contract.ts";
 import { decodeVoiceWaveform, encodeVoiceWaveform } from "./voice-waveform.ts";
@@ -92,6 +92,7 @@ import type { LocalStore } from "./local-store.ts";
 import type { createPrivateHistory, PrivateMediaMime } from "./private-history.ts";
 import type { PerfProbe } from "../../core/perf.ts";
 import { connectTdJson, TdError, TdTimeoutError, type TdObject } from "./tdjson.ts";
+import type { UnconfirmedGiftSends } from "../../core/unconfirmed-gift-sends.ts";
 import { profileAudioChange, type ProfileAudioChange, type ProfileAudioPage } from "../../core/contract.ts";
 import { communityChatChange, communityCreation, communityDeletion, communityNotificationChange, communityRename, communityRequestBatch, communityRequestDecision, type CommunityRequestBatch, type CommunityBanChange, type CommunityUnbanTarget, type CommunityBanImpact, type CommunityChatChange, type CommunityChats, type CommunityBannedMembers, type CommunityListUnban, type CommunityModerationCounts, type CommunityCreation, type CommunityDeletion, type CommunityNotificationChange, type CommunityRename, type CommunityRequestDecision, type CommunityRequests, type CommunitySourceChat, type CommunitySummary } from "../../core/contract.ts";
 import { communityPermissionChange, type CommunityPermissionChange } from "../../core/contract.ts";
@@ -319,7 +320,7 @@ type InlineResult = { chatId: number; topic?: ForumTopicTarget; queryId: string;
 type ObserveDocumentUpload = (read: () => Promise<TelegramUploadProgress | null>) => void;
 type DocumentUploadLifecycle = { onPendingUpload: ObserveDocumentUpload; onDispatch: () => void; signal: AbortSignal };
 type Transport = ReturnType<typeof connectTdJson>;
-type Options = { library: string; directory: string; key: string; apiId: number; apiHash: string; channelPosts?: ChannelPostReceipts;
+type Options = { library: string; directory: string; key: string; apiId: number; apiHash: string; channelPosts?: ChannelPostReceipts; giftAttempts?: UnconfirmedGiftSends;
   dolbyVisionTool?: string;
   hdr10PlusTool?: string;
   localStore?: LocalStore;
@@ -2526,6 +2527,7 @@ export function createTelegram(
     | { kind: "listing"; giftId: string; listing: string; price: GiftResalePrice | null; earningsPerMille?: number }
     | { kind: "transfer"; giftId: string; recipient: string; recipientKey: string; name: string; stars: number }
   );
+  const sendingGifts = new Set<string>();
   const pendingGifts = new Map<string, PendingGift>();
   const managedProfileGiftOwners = new Map<string, string>();
   const pendingWelcomeChanges = new Set<string>();
@@ -12335,6 +12337,7 @@ export function createTelegram(
       requireReady();
       const account = options.privateHistory ? await archiveAccount() : undefined;
       const historyStore = local ? await local.account() : undefined;
+      const giftAccount = options.giftAttempts ? await accountId().catch(() => undefined) : undefined;
       state = { state: "disconnecting" };
       pendingGifts.clear();
       managedProfileGiftOwners.clear();
@@ -12362,6 +12365,7 @@ export function createTelegram(
         local?.close();
         historyStore?.purge();
         if (account) await queueRetention(async () => { options.privateHistory?.purge(account); });
+        if (giftAccount) options.giftAttempts!.clearAccount(giftAccount);
       } catch (error) {
         if (current === "authorizationStateReady" && error instanceof TdError) state = { state: "ready" };
         else fail("Telegram did not confirm sign-out. Reconnect to check your session.");
@@ -12947,11 +12951,13 @@ export function createTelegram(
     async giftQuote(id: string, giftId: string): Promise<GiftQuote> {
       const quote = await checkGiftQuote(id, giftId);
       if (quote.state !== "available" || !quote.owner) return quote;
+      const unconfirmed = options.giftAttempts?.has(await accountId(), id, giftId);
       const confirmation = storeGiftConfirmation({ kind: "catalog", id, giftId, stars: quote.stars,
         upgradeStars: quote.upgradeStars, owner: JSON.stringify(quote.owner), expires: Date.now() + 60_000 });
-      return { state: "available", stars: quote.stars, upgradeStars: quote.upgradeStars, textLimit: quote.textLimit, confirmation };
+      return { state: "available", stars: quote.stars, upgradeStars: quote.upgradeStars, textLimit: quote.textLimit, confirmation,
+        ...(unconfirmed && { unconfirmed: true as const }) };
     },
-    async confirmGiftSend(id: string, giftId: string, confirmation: string, input?: GiftSendOptions): Promise<GiftSendResult> {
+    async confirmGiftSend(id: string, giftId: string, confirmation: string, input?: GiftSendOptions, repeatUnconfirmed = false): Promise<GiftCatalogSendResult> {
       const parsed = giftSendOptions.safeParse(input ?? { text: "", upgrade: false });
       if (!parsed.success) return "unavailable";
       const { text, upgrade, showSenderPublicly } = parsed.data;
@@ -12965,14 +12971,30 @@ export function createTelegram(
         || JSON.stringify(quote.owner) !== pending.owner
         || pending.expires <= Date.now() || state.state !== "ready") return "changed";
       if (Array.from(text).length > (quote.textLimit ?? 0)) return "unavailable";
+      const attempts = options.giftAttempts;
+      // Without the account the block cannot be checked, so nothing is sent.
+      const account = attempts && await accountId().catch(() => null);
+      if (account === null) return "unavailable";
+      const key = JSON.stringify([account, id, giftId]);
+      if (sendingGifts.has(key) || account && !repeatUnconfirmed && attempts!.has(account, id, giftId)) return "unconfirmed";
+      sendingGifts.add(key);
       try {
-        const result = await request({
-          "@type": "sendGift", gift_id: giftId, owner_id: quote.owner,
-          text: { "@type": "formattedText", text, entities: [] }, is_private: showSenderPublicly !== true, pay_for_upgrade: upgrade,
-        });
-        return result["@type"] === "ok" ? "sent" : "unknown";
-      } catch (error) {
-        return refusedGiftOutcome(error);
+        // Written before the request: a restart during the send leaves the outcome unknown, not forgotten.
+        if (account) attempts!.record(account, id, giftId, pending.stars + (upgrade ? pending.upgradeStars ?? 0 : 0), Date.now());
+        let outcome: GiftSendResult;
+        try {
+          const result = await request({
+            "@type": "sendGift", gift_id: giftId, owner_id: quote.owner,
+            text: { "@type": "formattedText", text, entities: [] }, is_private: showSenderPublicly !== true, pay_for_upgrade: upgrade,
+          });
+          outcome = result["@type"] === "ok" ? "sent" : "unknown";
+        } catch (error) {
+          outcome = refusedGiftOutcome(error);
+        }
+        if (account && outcome !== "unknown") attempts!.clear(account, id, giftId);
+        return outcome;
+      } finally {
+        sendingGifts.delete(key);
       }
     },
     async profileGiftArtwork(id: string, fileId: number): Promise<TelegramPhoto> {

@@ -36,6 +36,7 @@ import { createAlertClaims } from "./src/core/message-alerts.ts";
 import { findTdjsonLibrary } from "./src/adapters/bb/tdjson.ts";
 import { createTelegram } from "./src/adapters/bb/telegram.ts";
 import { createLocalStore, localMigrations } from "./src/adapters/bb/local-store.ts";
+import { createUnconfirmedGiftSends, unconfirmedGiftSendMigration } from "./src/adapters/bb/unconfirmed-gift-sends.ts";
 import { createPrivateHistory, privateHistoryMigration, privateMediaMigration } from "./src/adapters/bb/private-history.ts";
 
 export const rpcContract = defineRpcContract(schemas);
@@ -235,7 +236,7 @@ export default async function activate(bb: BbPluginApi) {
       const directory = tdlibDirectory(database.name, selected);
       const key = selected === "primary" ? sessionKey : createHmac("sha256", Buffer.from(sessionKey, "base64"))
         .update(`makosh-telegram/tdlib/${selected}`).digest("base64");
-      bb.storage.migrate(database, [...channelPostReceiptMigrations, privateHistoryMigration, privateMediaMigration, miniAppDeviceStorageMigration, miniAppLocationAccessMigration, embedMigration, ...localMigrations]);
+      bb.storage.migrate(database, [...channelPostReceiptMigrations, privateHistoryMigration, privateMediaMigration, miniAppDeviceStorageMigration, miniAppLocationAccessMigration, embedMigration, ...localMigrations, unconfirmedGiftSendMigration]);
       const channelPosts = createChannelPostReceipts(database, sessionKey);
       const privateHistory = createPrivateHistory(database, sessionKey);
       const miniAppStorage = createMiniAppDeviceStorage(database);
@@ -252,7 +253,7 @@ export default async function activate(bb: BbPluginApi) {
         }
         pendingProgress = undefined;
       };
-      session = createTelegram({ ...credentials, library, directory, key, localStore: createLocalStore(database, key), perf, channelPosts, privateHistory, miniAppStorage, miniAppSecureStorage,
+      session = createTelegram({ ...credentials, library, directory, key, localStore: createLocalStore(database, key), perf, channelPosts, giftAttempts: createUnconfirmedGiftSends(database), privateHistory, miniAppStorage, miniAppSecureStorage,
         callsPython: privateCallPython(), notifyPrivateCallChanged: () => {
           if (!disposed && generation === attempt) bb.realtime.publish(privateCallChangedChannel, {});
         },
@@ -2095,8 +2096,8 @@ export default async function activate(bb: BbPluginApi) {
     searchGiftResale: ({ id, ...query }, context) => {
       guard(context); return safe(connected().searchGiftResale(id, query), "Could not load gift resale listings.");
     },
-    confirmGiftSend: ({ id, giftId, confirmation, options }, context) => {
-      guard(context); return safe(connected().confirmGiftSend(id, giftId, confirmation, options), "Could not confirm gift delivery.");
+    confirmGiftSend: ({ id, giftId, confirmation, options, repeatUnconfirmed }, context) => {
+      guard(context); return safe(connected().confirmGiftSend(id, giftId, confirmation, options, repeatUnconfirmed), "Could not confirm gift delivery.");
     },
     giftQuote: ({ id, giftId }, context) => {
       guard(context); return safe(connected().giftQuote(id, giftId), "Could not check gift availability.");

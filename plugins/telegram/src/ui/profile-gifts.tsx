@@ -4,7 +4,7 @@ import { type TelegramLanguage, useTelegramLocale } from "./i18n/index.tsx";
 import type { CollectibleDetails, LinkedCollectibleGift, GiftResaleAttributeId, GiftResaleAttributeOption, GiftResalePrice } from "../core/contract.ts";
 import { Fragment, useEffect, useRef, useState } from "react";
 import type { z } from "zod";
-import { giftCollectionChange, type GiftCollectionChange, type GiftMembership, type GiftCatalog, type GiftAuctionView, type GiftAuctionBid, type GiftResalePage, type GiftResaleQuery, type GiftResalePayment, type GiftQuote, type GiftSendResult, type GiftSendOptions, type ProfileGiftCollections, type ProfileGiftPage, type schemas } from "../core/contract.ts";
+import { giftCollectionChange, type GiftCollectionChange, type GiftMembership, type GiftCatalog, type GiftAuctionView, type GiftAuctionBid, type GiftResalePage, type GiftResaleQuery, type GiftResalePayment, type GiftQuote, type GiftSendResult, type GiftCatalogSendResult, type GiftSendOptions, type ProfileGiftCollections, type ProfileGiftPage, type schemas } from "../core/contract.ts";
 import { Avatar, type AvatarLoader } from "./avatar.tsx";
 
 import { TgsSticker, type LoadSticker } from "./tgs-sticker.tsx";
@@ -13,7 +13,7 @@ export type ProfileGiftActions = {
   reviewBid?: (id: string, bid: GiftAuctionBid) => Promise<string | null>;
   confirmBid?: (id: string, confirmation: string) => Promise<GiftSendResult>;
   auction?: (id: string, giftId: string, auctionId: string) => Promise<GiftAuctionView | null>;
-  send?: (id: string, giftId: string, confirmation: string, options: GiftSendOptions) => Promise<GiftSendResult>;
+  send?: (id: string, giftId: string, confirmation: string, options: GiftSendOptions, repeatUnconfirmed?: true) => Promise<GiftCatalogSendResult>;
   quote?: (id: string, giftId: string) => Promise<GiftQuote>;
   reviewResale?: (id: string, payment: GiftResalePayment) => Promise<string | null>;
   confirmResale?: (id: string, confirmation: string) => Promise<GiftSendResult>;
@@ -393,19 +393,19 @@ function BrowseGiftCatalog({ id, recipient, load, actions, shortcut }: {
   const [options, setOptions] = useState<GiftSendOptions>({ text: "", upgrade: false });
   const [confirming, setConfirming] = useState(false);
   const [sending, setSending] = useState(false);
-  const [sendResult, setSendResult] = useState<{ gift: string; result: GiftSendResult }>();
+  const [sendResult, setSendResult] = useState<{ gift: string; result: GiftCatalogSendResult }>();
   const checking = verification !== undefined && !verification.quote && !verification.error;
 
-  async function send() {
+  async function send(repeat?: true) {
     const quote = verification?.quote;
-    if (!confirming || sending || !verification || quote?.state !== "available" || !quote.confirmation
-      || !actions.send || !recipient) return;
+    if (sending || !verification || quote?.state !== "available" || !quote.confirmation
+      || !(repeat ? quote.unconfirmed : confirming && !quote.unconfirmed) || !actions.send || !recipient) return;
     const gift = verification.gift;
     setSending(true);
     setConfirming(false);
     setVerification(undefined);
     try {
-      const result = await actions.send(id, gift, quote.confirmation, options);
+      const result = await actions.send(id, gift, quote.confirmation, options, ...(repeat ? [repeat] : []));
       setSendResult({ gift, result });
     } catch {
       setSendResult({ gift, result: "unknown" });
@@ -471,12 +471,20 @@ function BrowseGiftCatalog({ id, recipient, load, actions, shortcut }: {
                     onChange={(event) => setOptions({ ...options, upgrade: event.target.checked })} />{plural(verification.quote.upgradeStars, "Pay {0} Stars for the gift upgrade", "Pay {0} Stars for the gift upgrade", [money(verification.quote.upgradeStars)])}</label>}
                 <label><input type="checkbox" checked={options.showSenderPublicly === true}
                   onChange={(event) => setOptions({ ...options, showSenderPublicly: event.currentTarget.checked })} />{tr("Show my name and gift message publicly")}</label>
-                <button type="button" className="mtg-action" onClick={() => setConfirming(true)}
-                  disabled={Array.from(options.text).length > (verification.quote.textLimit ?? 0)}>{tr("Review gift send")}</button>
+                {verification.quote.unconfirmed ? <div role="group" aria-label={tr("Repeat gift send")}>
+                  <p>{fill(tr("Send {0} to {1} for {2}?"), [<bdi key="gift">{gift.title}</bdi>, <bdi key="to">{recipient}</bdi>, plural(verification.quote.stars + (options.upgrade ? verification.quote.upgradeStars ?? 0 : 0), "{0} Stars", "{0} Stars",
+                    [money(verification.quote.stars + (options.upgrade ? verification.quote.upgradeStars ?? 0 : 0))])])}</p>
+                  <p role="alert">{tr("Could not find out whether the gift was sent and the Stars charged. Check your balance and the recipient's gifts. Send again? Stars may be charged twice.")}</p>
+                  <button type="button" className="mtg-action" autoFocus onClick={() => setVerification(undefined)}>{tr("Don't send")}</button>
+                  <button type="button" className="mtg-action" onClick={() => void send(true)}
+                    disabled={Array.from(options.text).length > (verification.quote.textLimit ?? 0)}>{tr("Send again")}</button>
+                </div> : <button type="button" className="mtg-action" onClick={() => setConfirming(true)}
+                  disabled={Array.from(options.text).length > (verification.quote.textLimit ?? 0)}>{tr("Review gift send")}</button>}
               </>)}
           {sendResult?.gift === gift.id && <p role="status">{sendResult.result === "sent" ? tr("Gift sent.")
             : sendResult.result === "changed" ? tr("The price or confirmation changed. Check availability again.")
               : sendResult.result === "unknown" ? tr("Telegram did not confirm delivery. Check your Stars activity before trying again.")
+                : sendResult.result === "unconfirmed" ? tr("The outcome of the previous attempt is unknown. Check availability again.")
                 : tr("The gift could not be sent.")}</p>}
         </div>
       </li>)}</ul>}

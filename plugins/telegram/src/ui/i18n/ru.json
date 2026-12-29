@@ -6391,5 +6391,10 @@
   "Channel subscription income": "Доход с подписки на канал",
   "Stars transaction": "Операция со звёздами",
   "Daily revenue": "Доход по дням",
-  "Telegram Business": "Telegram для бизнеса"
+  "Telegram Business": "Telegram для бизнеса",
+  "Could not find out whether the gift was sent and the Stars charged. Check your balance and the recipient's gifts. Send again? Stars may be charged twice.": "Не удалось узнать, отправлен ли подарок и списаны ли звёзды. Проверьте баланс и подарки получателя. Отправить ещё раз? Звёзды могут списаться повторно.",
+  "Repeat gift send": "Повторная отправка подарка",
+  "Don't send": "Не отправлять",
+  "Send again": "Отправить ещё раз",
+  "The outcome of the previous attempt is unknown. Check availability again.": "Чем закончилась прошлая попытка, неизвестно. Проверьте наличие ещё раз."
 }

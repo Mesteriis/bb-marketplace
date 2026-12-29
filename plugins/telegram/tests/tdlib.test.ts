@@ -16,6 +16,7 @@ import { channelPostReceiptMigrations, createChannelPostReceipts, type ChannelPo
 import { agentFindChatsTool, agentHistoryTool, agentSearchMessagesTool, registerAgentHistory } from "../src/adapters/bb/agent-read.ts";
 import { agentSendTool, registerAgentSend } from "../src/adapters/bb/agent-send.ts";
 import { createReplyTokens } from "../src/adapters/bb/reply-tokens.ts";
+import { createUnconfirmedGiftSends, unconfirmedGiftSendMigration } from "../src/adapters/bb/unconfirmed-gift-sends.ts";
 import { createPrivateHistory, privateHistoryMigration, privateMediaMigration } from "../src/adapters/bb/private-history.ts";
 import { videoNoteAudio } from "../src/adapters/bb/local-transcription.ts";
 import * as localTranscription from "../src/adapters/bb/local-transcription.ts";
@@ -28,7 +29,7 @@ import { registerDocumentDownloads } from "../src/adapters/bb/document-downloads
 import { decodeVoiceWaveform } from "../src/adapters/bb/voice-waveform.ts";
 
 function harness(respond: (query: TdObject) => TdObject | Promise<TdObject>, onDelete = vi.fn(),
-  storage: string | Pick<Parameters<typeof createTelegram>[0], "directory" | "withMediaCacheTransfer" | "dolbyVisionTool" | "hdr10PlusTool" | "notifyHistoryMessageChanged"> = "fixture", onChatChanged = vi.fn(),
+  storage: string | Pick<Parameters<typeof createTelegram>[0], "directory" | "withMediaCacheTransfer" | "dolbyVisionTool" | "hdr10PlusTool" | "notifyHistoryMessageChanged" | "giftAttempts"> = "fixture", onChatChanged = vi.fn(),
   channelPosts?: ChannelPostReceipts, privateHistory?: ReturnType<typeof createPrivateHistory>, notifyMessage?: Parameters<typeof createTelegram>[4],
   notifyActivity?: Parameters<typeof createTelegram>[6], notifyPresence?: Parameters<typeof createTelegram>[7], miniAppStorage?: ReturnType<typeof createMiniAppDeviceStorage>, miniAppSecureStorage?: ReturnType<typeof createMiniAppSecureStorage>,
   notifyMiniAppClosed?: (session: string) => void) {
@@ -25368,5 +25369,97 @@ test.each([["details removal", 1], ["transfer", 2], ["upgrade", 3], ["conversion
       () => session.reviewProfileGiftConversion("42", "fixture")][index - 1];
     await expect(review()).resolves.toBeNull();
     expect(request.mock.calls.filter(([q]) => q["@type"] === operation)).toHaveLength(1);
+  } finally { await session.close(); }
+});
+
+function giftAttemptStore() {
+  const database = new Database(":memory:");
+  database.exec(unconfirmedGiftSendMigration);
+  return createUnconfirmedGiftSends(database);
+}
+
+function giftSender(giftAttempts: ReturnType<typeof createUnconfirmedGiftSends>, answer: () => TdObject) {
+  const fixture = harness((query) => {
+    switch (query["@type"]) {
+      case "getAuthorizationState": return { "@type": "authorizationStateReady" };
+      case "getMe": return { "@type": "user", id: 42 };
+      case "getChat": return { "@type": "chat", id: query.chat_id, type: { "@type": "chatTypePrivate", user_id: query.chat_id } };
+      case "getUser": return { "@type": "user", id: query.user_id, type: { "@type": "userTypeRegular" } };
+      case "getAvailableGifts": return { "@type": "availableGifts", gifts: [{ "@type": "gift", id: "13", star_count: 100 }] };
+      case "getOption": return { "@type": "optionValueInteger", value: "32" };
+      case "sendGift": return answer();
+      case "logOut": return { "@type": "ok" };
+      default: throw new Error("Unexpected fixture query");
+    }
+  }, undefined, { directory: "fixture", giftAttempts });
+  const quote = async (chat = "43") => {
+    const result = await fixture.session.giftQuote(chat, "13");
+    if (result.state !== "available" || !result.confirmation) throw new Error("Missing fixture confirmation");
+    return { ...result, confirmation: result.confirmation };
+  };
+  const send = async (repeat?: boolean, chat = "43") => fixture.session.confirmGiftSend(chat, "13", (await quote(chat)).confirmation, undefined, repeat);
+  const sent = () => fixture.request.mock.calls.filter(([query]) => query["@type"] === "sendGift").length;
+  const ready = () => vi.waitFor(() => expect(fixture.session.status().state).toBe("ready"));
+  return { ...fixture, quote, send, sent, ready };
+}
+
+test("does not send a gift again after a lost answer without the repeat confirmation", async () => {
+  let answer: () => TdObject = () => { throw new TdTimeoutError(); };
+  const { session, quote, send, sent, ready } = giftSender(giftAttemptStore(), () => answer());
+  try {
+    await ready();
+    expect(await quote()).not.toHaveProperty("unconfirmed");
+    await expect(send()).resolves.toBe("unknown");
+    expect(await quote()).toMatchObject({ unconfirmed: true });
+    await expect(send()).resolves.toBe("unconfirmed");
+    expect(sent()).toBe(1);
+    // The block belongs to this gift and this recipient only.
+    expect(await quote("44")).not.toHaveProperty("unconfirmed");
+    // An unknown repeat keeps the record; a definite answer to a repeat removes it.
+    await expect(send(true)).resolves.toBe("unknown");
+    expect(await quote()).toMatchObject({ unconfirmed: true });
+    answer = () => { throw new TdError(400); };
+    await expect(send(true)).resolves.toBe("unavailable");
+    expect(await quote()).not.toHaveProperty("unconfirmed");
+    answer = () => { throw new TdError(500); };
+    await expect(send()).resolves.toBe("unknown");
+    answer = () => ({ "@type": "ok" });
+    await expect(send(true)).resolves.toBe("sent");
+    expect(await quote()).not.toHaveProperty("unconfirmed");
+    expect(sent()).toBe(5);
+  } finally { await session.close(); }
+});
+
+test("keeps the gift block for another client of the same store until sign-out", async () => {
+  const store = giftAttemptStore();
+  const first = giftSender(store, () => { throw new TdTimeoutError(); });
+  const second = giftSender(store, () => ({ "@type": "ok" }));
+  try {
+    await first.ready();
+    await second.ready();
+    await expect(first.send()).resolves.toBe("unknown");
+    await expect(second.send()).resolves.toBe("unconfirmed");
+    expect(second.sent()).toBe(0);
+    const signingOut = second.session.signOut();
+    await vi.waitFor(() => expect(second.request).toHaveBeenCalledWith({ "@type": "logOut" }));
+    second.auth("authorizationStateClosed");
+    await signingOut;
+    expect(store.has("42", "43", "13")).toBe(false);
+  } finally { await first.session.close(); await second.session.close(); }
+});
+
+test("sends one of two simultaneous confirmations of the same gift", async () => {
+  let finish: (value: TdObject) => void = () => {};
+  const pending = new Promise<TdObject>((resolve) => { finish = resolve; });
+  const { session, quote, sent, ready } = giftSender(giftAttemptStore(), () => pending as unknown as TdObject);
+  try {
+    await ready();
+    const one = await quote();
+    const first = session.confirmGiftSend("43", "13", one.confirmation);
+    await vi.waitFor(() => expect(sent()).toBe(1));
+    await expect(session.confirmGiftSend("43", "13", (await quote()).confirmation, undefined, true)).resolves.toBe("unconfirmed");
+    finish({ "@type": "ok" });
+    await expect(first).resolves.toBe("sent");
+    expect(sent()).toBe(1);
   } finally { await session.close(); }
 });

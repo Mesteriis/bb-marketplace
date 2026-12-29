@@ -1607,7 +1607,7 @@ function TelegramPanel({ subPath }: PluginNavPanelProps) {
     confirmBid: (id, confirmation) => rpc.call("confirmGiftAuctionBid", { id, confirmation }),
     auction: (id, giftId, auctionId) => rpc.call("giftAuction", { id, giftId, auctionId }),
     resale: (id, query) => rpc.call("searchGiftResale", { id, ...query }),
-    send: (id, giftId, confirmation, options) => rpc.call("confirmGiftSend", { id, giftId, confirmation, options }),
+    send: (id, giftId, confirmation, options, repeatUnconfirmed) => rpc.call("confirmGiftSend", { id, giftId, confirmation, options, repeatUnconfirmed }),
     quote: (id, giftId) => rpc.call("giftQuote", { id, giftId }),
     catalog: (id) => rpc.call("giftCatalog", { id }),
     showShortcut: (id) => rpc.call("chatGiftButton", { id }),
