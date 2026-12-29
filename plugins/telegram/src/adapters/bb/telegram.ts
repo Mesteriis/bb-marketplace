@@ -15915,7 +15915,7 @@ export function createTelegram(
               notifyChatChanged();
               return "subscribed";
             } catch (error) {
-              if (error instanceof TdError && error.code >= 400 && error.code < 500) {
+              if (rejectedByTelegram(error)) {
                 payingSubscriptionInvites.delete(invite_link);
                 return "refused";
               }

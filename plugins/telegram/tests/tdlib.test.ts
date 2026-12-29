@@ -12328,6 +12328,30 @@ test("pays the exact reviewed invite subscription and rejoins a paid period with
   expect(request.mock.calls.filter(([query]) => query["@type"] === "sendPaymentForm")).toHaveLength(1);
 });
 
+test.each([[new TdError(400), "refused"], [new TdError(403), "refused"], [new TdError(429), "refused"],
+  [new TdError(404), "unknown"], [new TdError(500), "unknown"], [new TdTimeoutError(), "unknown"]] as const)(
+  "allows paying an invite subscription again only after Telegram rejected the payment (%o)", async (error, outcome) => {
+  const url = "https://t.me/+fixture_paid";
+  const { session, request } = harness((query) => {
+    switch (query["@type"]) {
+      case "getAuthorizationState": return { "@type": "authorizationStateReady" };
+      case "checkChatInviteLink": return { "@type": "chatInviteLinkInfo", title: "Paid fixture", chat_id: -42,
+        type: { "@type": "inviteLinkChatTypeChannel" }, subscription_info: { "@type": "chatInviteLinkSubscriptionInfo",
+          can_reuse: false, form_id: "1", pricing: { "@type": "starSubscriptionPricing", star_count: 12, period: 2592000 } } };
+      case "sendPaymentForm": throw error;
+      default: throw new Error("Unexpected fixture query");
+    }
+  });
+  const payments = () => request.mock.calls.filter(([query]) => query["@type"] === "sendPaymentForm").length;
+  try {
+    await vi.waitFor(() => expect(session.status().state).toBe("ready"));
+    const review = await session.previewInvite(url);
+    await expect(session.joinInvite(url, review!)).resolves.toBe(outcome);
+    await expect(session.joinInvite(url, review!)).resolves.toBe(outcome);
+    expect(payments()).toBe(outcome === "refused" ? 2 : 1);
+  } finally { await session.close(); }
+});
+
 test("looks beyond the first page for eligible owner-authored group messages", async () => {
   const own = (id: number, user_id = 99) => ({
     "@type": "message", id, chat_id: -42, is_outgoing: true,
