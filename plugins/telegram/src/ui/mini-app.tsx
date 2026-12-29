@@ -39,7 +39,7 @@ export const MiniAppSessionActions = createContext<MiniAppAgentActions & {
   payInvoice?: (session: string, confirmation: string) => Promise<"paid" | "failed" | "pending">;
   sharePhone?: (session: string, confirmation: string) => Promise<"sent" | "failed" | "unknown">;
   previewEmojiAccess?: (session: string) => Promise<{ kind: "allowed" } | { kind: "review"; confirmation: string; bot: string } | null>;
-  confirmEmojiAccess?: (session: string, confirmation: string) => Promise<boolean>;
+  confirmEmojiAccess?: (session: string, confirmation: string) => Promise<boolean | "unknown">;
   previewEmojiStatus?: (session: string, emoji: string | null, duration: number) => Promise<
     { kind: "review"; confirmation: string; label: string } |
     { kind: "failed"; error: "UNSUPPORTED" | "SUGGESTED_EMOJI_INVALID" | "DURATION_INVALID" | "SERVER_ERROR" }>;
@@ -600,7 +600,8 @@ export function MiniAppDialog({ target, launch, close, closeSession, sendData, h
     applyingEmojiAccess.current = true;
     setEmojiAccessBusy(true);
     const result = await confirm(token, emojiAccessReview.confirmation).catch(() => false);
-    if (active.current && session.current === token) finishEmojiAccess(result);
+    // The mini app only knows "allowed" and "cancelled": an unconfirmed grant is not reported as allowed.
+    if (active.current && session.current === token) finishEmojiAccess(result === true);
   }
 
   async function reviewEmojiStatus(payload: unknown) {

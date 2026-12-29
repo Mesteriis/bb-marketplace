@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from "react";
 
 export type IncomingCallSettingsActions = {
   load: () => Promise<boolean | null>;
-  save: (enabled: boolean, expected: boolean) => Promise<"saved" | "changed" | "unavailable">;
+  save: (enabled: boolean, expected: boolean) => Promise<"saved" | "changed" | "unavailable" | "unknown">;
 };
 
 export function IncomingCallSettings({ actions, audioAvailable }: { actions: IncomingCallSettingsActions; audioAvailable?: boolean }) {
@@ -45,7 +45,7 @@ export function IncomingCallSettings({ actions, audioAvailable }: { actions: Inc
       }
     } catch {
       if (generation.current !== request) return;
-      setError("Could not save incoming call settings. Reload to check its current value.");
+      setError("Telegram could not confirm the change. Reload to check its current value.");
       setEnabled(null);
     } finally {
       if (generation.current === request) setSaving(false);

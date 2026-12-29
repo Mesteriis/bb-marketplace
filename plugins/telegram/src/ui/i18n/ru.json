@@ -6452,5 +6452,8 @@
   "Conversation cleared.": "Переписка очищена.",
   "Could not tell whether the subscription payment went through. Stars may be charged again. Pay again?": "Не удалось узнать, прошла ли оплата подписки. Звёзды могут списаться повторно. Оплатить ещё раз?",
   "Pay again": "Оплатить ещё раз",
-  "Do not pay": "Не оплачивать"
+  "Do not pay": "Не оплачивать",
+  "Could not confirm. Check the setting before retrying.": "Не удалось подтвердить. Проверьте настройку перед повтором.",
+  "Could not confirm. Check the bot access before retrying.": "Не удалось подтвердить. Проверьте доступ бота перед повтором.",
+  "Could not confirm. Check the folder before retrying.": "Не удалось подтвердить. Проверьте папку перед повтором."
 }

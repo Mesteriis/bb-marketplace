@@ -392,7 +392,7 @@ type Live = MessageSelectionActions & PinnedForumTopicActions & Partial<Pick<For
   sideMenuMiniApps?: SideMenuMiniAppActions;
   loadPeerProfile?: PeerProfileLoader;
   revokeBotLocationAccess?: (id: string) => Promise<boolean>;
-  revokeBotEmojiAccess?: (id: string) => Promise<boolean>;
+  revokeBotEmojiAccess?: (id: string) => Promise<boolean | "unknown">;
   loadCommonGroups?: CommonGroupLoader;
   setChatMemberTag?: import("./chat-members.tsx").SetChatMemberTag;
   chatMemberInvite?: ChatMemberInviteActions;

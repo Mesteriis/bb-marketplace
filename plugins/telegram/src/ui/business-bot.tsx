@@ -88,7 +88,7 @@ export function BusinessBotSettings({ read, find, save, approve, findRecipients,
       } else if (result === "changed") {
         setStale(true);
         setError("The connection changed in Telegram. Reload before editing.");
-      } else setError("Telegram could not update the Business bot.");
+      } else setError(result === "unknown" ? "Could not confirm the bot access update. Reload to check the current state." : "Telegram could not update the Business bot.");
     }, "Could not confirm the Business bot update.");
   }
 

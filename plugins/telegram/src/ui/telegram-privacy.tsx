@@ -20,13 +20,13 @@ export type TelegramPrivacyActions = {
   newChatPrivacy?: NewChatPrivacyActions;
   sensitiveContent?: {
     load: () => Promise<SensitiveContentSettings>;
-    save: (show: boolean, expected: boolean) => Promise<"saved" | "changed" | "unavailable">;
+    save: (show: boolean, expected: boolean) => Promise<"saved" | "changed" | "unavailable" | "unknown">;
     launchVerification?: (expectedBot: string) => ReturnType<LaunchMiniApp>;
   };
   loadReadDate: () => Promise<boolean>;
-  saveReadDate: (show: boolean, expected: boolean) => Promise<"saved" | "changed" | "unsupported">;
+  saveReadDate: (show: boolean, expected: boolean) => Promise<"saved" | "changed" | "unsupported" | "unknown">;
   load: (key: TelegramPrivacyKey) => Promise<TelegramPrivacyView>;
-  save: (key: TelegramPrivacyKey, audience: TelegramPrivacyAudience, expected: string) => Promise<"saved" | "changed" | "unsupported">;
+  save: (key: TelegramPrivacyKey, audience: TelegramPrivacyAudience, expected: string) => Promise<"saved" | "changed" | "unsupported" | "unknown">;
 };
 
 const audienceLabels = { everyone: "Everybody", contacts: "My contacts", nobody: "Nobody" };
@@ -64,8 +64,9 @@ export function TelegramPrivacy({ actions, openChat }: { actions: TelegramPrivac
       if (result === "saved") {
         setStatus("Privacy setting saved.");
         setReload((value) => value + 1);
-      } else setError(result === "changed" ? "This setting changed in Telegram. Reload it before saving." : "Telegram did not apply this setting.");
-    } catch { setError("Could not save this privacy setting."); }
+      } else setError(result === "changed" ? "This setting changed in Telegram. Reload it before saving."
+        : result === "unknown" ? "Could not confirm. Check the setting before retrying." : "Telegram did not apply this setting.");
+    } catch { setError("Could not confirm. Check the setting before retrying."); }
     finally { setBusy(false); }
   }
 
@@ -143,7 +144,7 @@ function SensitiveContentControl({ actions }: { actions: NonNullable<TelegramPri
       }
     } catch {
       setCurrent(undefined);
-      setError("Could not save sensitive content settings.");
+      setError("Could not confirm. Check the setting before retrying.");
     } finally { setBusy(false); }
   }
 
@@ -214,9 +215,9 @@ function ReadDatePrivacy({ load, save }: {
       } else {
         if (result === "changed") setCurrent(undefined);
         setError(result === "changed" ? "This setting changed in Telegram. Reload it before saving."
-          : "Telegram did not apply this setting.");
+          : result === "unknown" ? "Could not confirm. Check the setting before retrying." : "Telegram did not apply this setting.");
       }
-    } catch { setError("Could not save read time privacy."); }
+    } catch { setError("Could not confirm. Check the setting before retrying."); }
     finally { setBusy(false); }
   }
 

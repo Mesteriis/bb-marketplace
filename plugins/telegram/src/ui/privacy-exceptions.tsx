@@ -5,8 +5,8 @@ import type { NamedPrivacyException, PrivacyExceptionChange, PrivacyExceptionPag
 export type PrivacyExceptionActions = {
   load: (key: TelegramPrivacyKey, offset: number, version?: string) => Promise<PrivacyExceptionPage | null>;
   search: (query: string) => Promise<NamedPrivacyException[]>;
-  change: (change: PrivacyExceptionChange) => Promise<"saved" | "changed" | "unsupported">;
-  changePremiumInvites: (version: string, allowed: boolean) => Promise<"saved" | "changed" | "unsupported">;
+  change: (change: PrivacyExceptionChange) => Promise<"saved" | "changed" | "unsupported" | "unknown">;
+  changePremiumInvites: (version: string, allowed: boolean) => Promise<"saved" | "changed" | "unsupported" | "unknown">;
 };
 
 type Review = { choice: NamedPrivacyException; decision: PrivacyExceptionChange["decision"]; action: PrivacyExceptionChange["action"] }
@@ -26,7 +26,7 @@ export function PrivacyExceptions({ setting, actions, updated }: {
   const [revision, setRevision] = useState(0);
   const [busy, setBusy] = useState(false);
   const [searchError, setSearchError] = useState(false);
-  const [status, setStatus] = useState<"saved" | "changed" | "failed" | "loadFailed">();
+  const [status, setStatus] = useState<"saved" | "changed" | "failed" | "loadFailed" | "unknown">();
 
   useEffect(() => {
     if (!open) return;
@@ -69,7 +69,7 @@ export function PrivacyExceptions({ setting, actions, updated }: {
     const result = await ("allowPremiumInvites" in review
       ? actions.changePremiumInvites(page.version, review.allowPremiumInvites)
       : actions.change({ key: setting, target: review.choice.target, version: page.version,
-        action: review.action, decision: review.decision })).catch(() => "unsupported" as const);
+        action: review.action, decision: review.decision })).catch(() => "unknown" as const);
     setBusy(false);
     setReview(undefined);
     setStatus(result === "unsupported" ? "failed" : result);
@@ -133,6 +133,7 @@ export function PrivacyExceptions({ setting, actions, updated }: {
       </div>}
       {status === "saved" && <p role="status">{tr("Privacy exception saved.")}</p>}
       {status === "failed" && <p role="alert">{tr("Telegram could not apply this privacy exception.")}</p>}
+      {status === "unknown" && <p role="alert">{tr("Could not confirm. Check the setting before retrying.")}</p>}
       {(status === "changed" || status === "loadFailed") && <p role="alert">
         {status === "changed" ? tr("Privacy rules changed in Telegram.") : tr("Could not load privacy exceptions.")}
         <button type="button" className="mtg-action" onClick={() => {

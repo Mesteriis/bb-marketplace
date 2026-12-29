@@ -4,7 +4,7 @@ import type { NewChatAudience, NewChatPrivacy as Privacy } from "../core/contrac
 
 export type NewChatPrivacyActions = {
   load: () => Promise<Privacy>;
-  save: (audience: NewChatAudience, expected: NewChatAudience) => Promise<"saved" | "changed" | "unavailable">;
+  save: (audience: NewChatAudience, expected: NewChatAudience) => Promise<"saved" | "changed" | "unavailable" | "unknown">;
 };
 
 export function NewChatPrivacy({ actions }: { actions: NewChatPrivacyActions }) {
@@ -14,7 +14,7 @@ export function NewChatPrivacy({ actions }: { actions: NewChatPrivacyActions }) 
   const [audience, setAudience] = useState<NewChatAudience>();
   const [revision, setRevision] = useState(0);
   const [busy, setBusy] = useState(false);
-  const [status, setStatus] = useState<"saved" | "changed" | "unavailable" | "loadFailed">();
+  const [status, setStatus] = useState<"saved" | "changed" | "unavailable" | "loadFailed" | "unknown">();
 
   useEffect(() => {
     if (!open) return;

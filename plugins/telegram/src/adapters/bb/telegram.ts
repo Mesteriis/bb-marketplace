@@ -6002,10 +6002,10 @@ export function createTelegram(
       if (current === enabled) return "saved" as const;
       if (current !== expected) return "changed" as const;
       // TDLib reserves session ID 0 for changing the current authorization.
-      const result = await request({ "@type": "toggleSessionCanAcceptCalls", session_id: "0", can_accept_calls: enabled });
-      if (result["@type"] !== "ok" || state !== initial) return "unavailable" as const;
-      const confirmed = await incomingCalls();
-      return state === initial && confirmed === enabled ? "saved" as const : "unavailable" as const;
+      const sent = await dispatch({ "@type": "toggleSessionCanAcceptCalls", session_id: "0", can_accept_calls: enabled });
+      if (sent !== "done" || state !== initial) return sent === "refused" ? "unavailable" as const : "unknown" as const;
+      const confirmed = await incomingCalls().catch(() => null);
+      return state === initial && confirmed === enabled ? "saved" as const : "unknown" as const;
     } finally { savingIncomingCalls = false; }
   }
 
@@ -7660,8 +7660,9 @@ export function createTelegram(
     }
   }
 
-  function changeOutcome<T>(sent: "done" | "refused" | "unknown", done: T): T | "unavailable" | "unknown" {
-    return sent === "done" ? done : sent === "refused" ? "unavailable" : "unknown";
+  function changeOutcome<T, R = "unavailable">(sent: "done" | "refused" | "unknown", done: T,
+    refused: R = "unavailable" as R): T | R | "unknown" {
+    return sent === "done" ? done : sent === "refused" ? refused : "unknown";
   }
 
   async function applyAvatarChange(query: TdObject): Promise<SaveAvatarResult> {
@@ -13401,13 +13402,11 @@ export function createTelegram(
         const result = await request({ "@type": "makoshSetChatFolderCommunity", chat_folder_id: folder,
           community_id: communityId, expected_included: expectedIncluded, included });
         if (state !== initial || result["@type"] !== "makoshChatFolderCommunityChange"
-          || typeof result.applied !== "boolean") return "unavailable" as const;
+          || typeof result.applied !== "boolean") return "unknown" as const;
         return result.applied ? "queued" as const : "changed" as const;
       } catch (error) {
-        if (error instanceof TdError && (error.unsupportedMethod || error.code === 400 || error.code === 403)) {
-          return "unavailable" as const;
-        }
-        throw error;
+        const refused = rejectedByTelegram(error) || error instanceof TdError && error.unsupportedMethod;
+        return refused ? "unavailable" as const : "unknown" as const;
       }
     },
     async folderCommunities(id: number): Promise<FolderCommunities | null> {
@@ -13999,8 +13998,8 @@ export function createTelegram(
         for (const session of miniAppEmojiAccessReviews.keys()) {
           if ((miniAppSessions.get(session) ?? replyMiniApps.get(session))?.botId === botId) miniAppEmojiAccessReviews.delete(session);
         }
-        const result = await request({ "@type": "toggleBotCanManageEmojiStatus", bot_user_id: botId, can_manage_emoji_status: false });
-        return state.state === "ready" && result["@type"] === "ok";
+        const sent = await dispatch({ "@type": "toggleBotCanManageEmojiStatus", bot_user_id: botId, can_manage_emoji_status: false });
+        return sent === "refused" ? false : sent === "done" && state.state === "ready" ? true : "unknown";
       } finally {
         changingBotEmojiAccess.delete(botId);
       }
@@ -15974,13 +15973,15 @@ export function createTelegram(
     },
     async joinChat(chatId: string, title: string): Promise<ChatJoinResult> {
       requireReady();
+      let dispatched = false;
       try {
         const permissions = await postingPermissions(chatId, title);
         if (!permissions.join) return "refused";
         const chat_id = Number(chatId);
+        dispatched = true;
         return joinResult(await request({ "@type": "joinChat", chat_id }), chat_id);
       } catch (error) {
-        return error instanceof TdError ? "refused" : "unknown";
+        return (dispatched ? rejectedByTelegram(error) : error instanceof TdError) ? "refused" : "unknown";
       }
     },
     chatLeaveOptions,
@@ -16150,7 +16151,7 @@ export function createTelegram(
             const { id, name } = await createPrivateChatSpace(title, creation === "channel" ? "Channel" : "Group", creation === "forum");
             created = { id, name, title };
           } catch (error) {
-            return error instanceof TdError && error.code >= 400 && error.code < 500 ? failed : { state: "unknown" as const };
+            return rejectedByTelegram(error) ? failed : { state: "unknown" as const };
           }
           notifyChatChanged();
         }
@@ -16736,10 +16737,11 @@ export function createTelegram(
       miniAppEmojiAccessReviews.delete(session);
       changingBotEmojiAccess.add(current.botId);
       try {
-        const result = await request({ "@type": "toggleBotCanManageEmojiStatus",
-          bot_user_id: current.botId, can_manage_emoji_status: true }).catch(() => undefined);
-        return state.state === "ready" && (miniAppSessions.get(session) ?? replyMiniApps.get(session)) === current
-          && result?.["@type"] === "ok";
+        const sent = await dispatch({ "@type": "toggleBotCanManageEmojiStatus",
+          bot_user_id: current.botId, can_manage_emoji_status: true });
+        if (sent === "refused") return false;
+        return sent === "done" && state.state === "ready" && (miniAppSessions.get(session) ?? replyMiniApps.get(session)) === current
+          ? true : "unknown";
       } finally {
         changingBotEmojiAccess.delete(current.botId);
       }
@@ -19886,8 +19888,8 @@ export function createTelegram(
           if (channel?.title !== choice.title) return "changed" as const;
           if (current !== await ownPersonalChannelId() || state !== initial) return "changed" as const;
         }
-        const result = await request({ "@type": "setPersonalChat", chat_id: next });
-        return state === initial && result["@type"] === "ok" ? "saved" as const : "unsupported" as const;
+        const sent = await dispatch({ "@type": "setPersonalChat", chat_id: next });
+        return state === initial ? changeOutcome(sent, "saved" as const, "unsupported" as const) : "unknown" as const;
       } finally { changingPersonalChannel = false; }
     },
     async temporaryProfileLink(): Promise<{ url: string; expiresIn: number } | null> {
@@ -20010,9 +20012,9 @@ export function createTelegram(
           const index = boundary < 0 ? current.prefix.length : boundary;
           rules = [...rules.slice(0, index), { "@type": descriptor.type, [descriptor.field]: [id] }, ...rules.slice(index)];
         }
-        const result = await request({ "@type": "setUserPrivacySettingRules", setting: current.setting,
+        const sent = await dispatch({ "@type": "setUserPrivacySettingRules", setting: current.setting,
           rules: { "@type": "userPrivacySettingRules", rules } });
-        return state === initial && result["@type"] === "ok" ? "saved" as const : "unsupported" as const;
+        return state === initial ? changeOutcome(sent, "saved" as const, "unsupported" as const) : "unknown" as const;
       } finally {
         changingPrivacy.delete(key);
       }
@@ -20031,9 +20033,9 @@ export function createTelegram(
         const rules = allowed
           ? [...current.prefix, { "@type": premiumInviteRule }, ...current.rules.slice(current.prefix.length)]
           : current.rules.filter((rule) => rule?.["@type"] !== premiumInviteRule);
-        const result = await request({ "@type": "setUserPrivacySettingRules", setting: current.setting,
+        const sent = await dispatch({ "@type": "setUserPrivacySettingRules", setting: current.setting,
           rules: { "@type": "userPrivacySettingRules", rules } });
-        return state === initial && result["@type"] === "ok" ? "saved" as const : "unsupported" as const;
+        return state === initial ? changeOutcome(sent, "saved" as const, "unsupported" as const) : "unknown" as const;
       } finally {
         changingPrivacy.delete(key);
       }
@@ -20048,9 +20050,9 @@ export function createTelegram(
         if (current.view.version !== expected || state !== initial) return "changed";
         if (current.view.audience === null || current.view.requiresPremium) return "unsupported";
         if (current.view.audience === audience) return "saved";
-        const result = await request({ "@type": "setUserPrivacySettingRules", setting: current.setting,
+        const sent = await dispatch({ "@type": "setUserPrivacySettingRules", setting: current.setting,
           rules: { "@type": "userPrivacySettingRules", rules: [...current.prefix, { "@type": privacyBase[audience] }] } });
-        return result["@type"] === "ok" ? "saved" : "unsupported";
+        return changeOutcome(sent, "saved", "unsupported");
       } finally {
         changingPrivacy.delete(key);
       }
@@ -20139,11 +20141,11 @@ export function createTelegram(
         if (state !== initial || current.audience !== expected) return "changed" as const;
         if (!current.editable) return "unavailable" as const;
         if (current.audience === audience) return "saved" as const;
-        const result = await request({ "@type": "setNewChatPrivacySettings", settings: {
+        const sent = await dispatch({ "@type": "setNewChatPrivacySettings", settings: {
           "@type": "newChatPrivacySettings", allow_new_chats_from_unknown_users: audience === "everyone",
           incoming_paid_message_star_count: 0,
         } });
-        return state === initial && result["@type"] === "ok" ? "saved" as const : "unavailable" as const;
+        return state === initial ? changeOutcome(sent, "saved" as const) : "unknown" as const;
       } finally { savingNewChatPrivacy = false; }
     },
     sensitiveContentSettings,
@@ -20156,11 +20158,12 @@ export function createTelegram(
         if (state !== initial || current.show !== expected) return "changed" as const;
         if (!current.editable) return "unavailable" as const;
         if (show === current.show) return "saved" as const;
-        const result = await request({ "@type": "setOption", name: sensitiveContentOption,
+        const sent = await dispatch({ "@type": "setOption", name: sensitiveContentOption,
           value: { "@type": "optionValueBoolean", value: show } });
-        if (state !== initial || result["@type"] !== "ok") return "unavailable" as const;
-        const confirmed = await sensitiveContentSettings();
-        return state === initial && !confirmed.ageVerificationRequired && confirmed.show === show ? "saved" as const : "unavailable" as const;
+        if (sent !== "done" || state !== initial) return sent === "refused" ? "unavailable" as const : "unknown" as const;
+        // Telegram accepted the change: a read that does not show it, or fails, proves nothing.
+        const confirmed = await sensitiveContentSettings().catch(() => undefined);
+        return state === initial && confirmed && !confirmed.ageVerificationRequired && confirmed.show === show ? "saved" as const : "unknown" as const;
       } finally { savingSensitiveContent = false; }
     },
     readDatePrivacy,
@@ -20168,9 +20171,9 @@ export function createTelegram(
       const current = await readDatePrivacy();
       if (current !== expected) return "changed";
       if (current === show) return "saved";
-      const result = await request({ "@type": "setReadDatePrivacySettings",
+      const sent = await dispatch({ "@type": "setReadDatePrivacySettings",
         settings: { "@type": "readDatePrivacySettings", show_read_date: show } });
-      return result["@type"] === "ok" ? "saved" : "unsupported";
+      return changeOutcome(sent, "saved", "unsupported");
     },
     activeDevices,
     async pendingDeviceSignIns() {
@@ -21639,11 +21642,10 @@ export function createTelegram(
       const chat_id = Number(id);
       if (action !== "remove" && current.paused === (action === "pause")) return "saved" as const;
       requireReady();
-      const result = await request(action === "remove" ? { "@type": "removeBusinessConnectedBotFromChat", chat_id }
+      const sent = await dispatch(action === "remove" ? { "@type": "removeBusinessConnectedBotFromChat", chat_id }
         : { "@type": "toggleBusinessConnectedBotChatIsPaused", chat_id, is_paused: action === "pause" });
-      if (result["@type"] !== "ok") return "unavailable" as const;
-      notifyChatChanged();
-      return "saved" as const;
+      if (sent !== "refused") notifyChatChanged();
+      return changeOutcome(sent, "saved" as const);
     },
     async findBusinessBot(username: string) {
       requireReady();
@@ -21666,13 +21668,13 @@ export function createTelegram(
       if (!connection) {
         if (!current.connection) return "saved" as const;
         requireReady();
-        const result = await request({ "@type": "deleteBusinessConnectedBot", bot_user_id: Number(current.connection.botId) });
-        return result["@type"] === "ok" ? "saved" as const : "unavailable" as const;
+        const sent = await dispatch({ "@type": "deleteBusinessConnectedBot", bot_user_id: Number(current.connection.botId) });
+        return changeOutcome(sent, "saved" as const);
       }
       if (!await readBusinessBotIdentity(Number(connection.botId))) return "invalid" as const;
       if (connection.recipients.chats.some((id) => connection.excludedChats.includes(id))) return "invalid" as const;
       requireReady();
-      const result = await request({
+      const sent = await dispatch({
         "@type": "setBusinessConnectedBot", bot: {
           "@type": "businessConnectedBot", bot_user_id: Number(connection.botId),
           recipients: { ...tdBusinessRecipients(connection.recipients), excluded_chat_ids: connection.excludedChats.map(Number) },
@@ -21680,7 +21682,7 @@ export function createTelegram(
             ...Object.fromEntries(businessBotRights.map((right) => [right, connection.rights.includes(right)])) },
         },
       });
-      return result["@type"] === "ok" ? "saved" as const : "unavailable" as const;
+      return changeOutcome(sent, "saved" as const);
     },
     businessGreeting: readBusinessGreeting,
     async saveBusinessGreeting(greeting: BusinessGreeting | null, revision: string) {

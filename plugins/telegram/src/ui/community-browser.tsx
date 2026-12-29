@@ -17,7 +17,7 @@ export type CommunityActions = {
   forwardChats?: (id: string) => Promise<ForwardTarget[] | null>;
   folders?: {
     read: (id: string) => Promise<CommunityFolderMemberships | null>;
-    change: (input: CommunityFolderChange) => Promise<"queued" | "changed" | "unavailable">;
+    change: (input: CommunityFolderChange) => Promise<"queued" | "changed" | "unavailable" | "unknown">;
   };
   unbanListedMember?: (input: CommunityListUnban) => Promise<"communityUnbanned" | "changed" | "unavailable" | "unknown">;
   bannedMembers?: (id: string, offset: number) => Promise<CommunityBannedMembers | null>;
@@ -92,10 +92,10 @@ function CommunityFolderList({ id, actions }: { id: string; actions: NonNullable
               setData(undefined);
               setRefresh((value) => value + 1);
             } else {
-              setStatus("Could not update this folder.");
+              setStatus(result === "unknown" ? "Could not confirm. Check the folder before retrying." : "Could not update this folder.");
             }
           } catch {
-            setStatus("Could not update this folder.");
+            setStatus("Could not confirm. Check the folder before retrying.");
           } finally {
             setBusy(false);
           }

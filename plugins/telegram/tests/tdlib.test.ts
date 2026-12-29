@@ -1706,11 +1706,22 @@ test.each([false, true])("launches validated Mini App links without granting mes
     await expect(session.confirmMiniAppEmojiAccess("other-session", access.confirmation)).resolves.toBe(false);
     await expect(session.confirmMiniAppEmojiAccess(launch!.session, "wrong-confirmation")).resolves.toBe(false);
     expect(grantEmojiAccess()).toHaveLength(0);
+    for (const [error, outcome] of deletionFailures()) {
+      const review = await session.previewMiniAppEmojiAccess(launch!.session);
+      if (review?.kind !== "review") throw new Error("Expected emoji access review");
+      request.mockImplementationOnce(async () => { throw error; });
+      await expect(session.confirmMiniAppEmojiAccess(launch!.session, review.confirmation)).resolves.toBe(outcome === "refused" ? false : "unknown");
+    }
+    request.mock.calls.splice(request.mock.calls.findIndex(([query]) => query["@type"] === "toggleBotCanManageEmojiStatus"), Infinity);
+    const reviewed = await session.previewMiniAppEmojiAccess(launch!.session);
+    if (reviewed?.kind !== "review") throw new Error("Expected emoji access review");
+    Object.assign(access, reviewed);
     await expect(session.confirmMiniAppEmojiAccess(launch!.session, access.confirmation)).resolves.toBe(true);
     await expect(session.confirmMiniAppEmojiAccess(launch!.session, access.confirmation)).resolves.toBe(false);
     await expect(session.previewMiniAppEmojiAccess(launch!.session)).resolves.toEqual({ kind: "allowed" });
     expect(grantEmojiAccess()).toHaveLength(1);
     await expect(session.peerProfile("54")).resolves.toMatchObject({ botCanManageEmojiStatus: true });
+    await expectUnconfirmed(request, "toggleBotCanManageEmojiStatus", false, () => session.revokeBotEmojiAccess("54"));
     await expect(session.revokeBotEmojiAccess("54")).resolves.toBe(true);
     expect(request).toHaveBeenCalledWith({ "@type": "toggleBotCanManageEmojiStatus", bot_user_id: 54, can_manage_emoji_status: false });
     expect((await session.peerProfile("54"))?.botCanManageEmojiStatus).toBeUndefined();
@@ -1891,6 +1902,7 @@ test("pauses, resumes and removes the Business bot only for the reviewed private
     const current = await session.chatBusinessBot("42");
     expect(current).toMatchObject({ botId: "54", paused: false, canReply: true, identity: { name: "Fixture bot" } });
     await expect(session.changeChatBusinessBot("43", "remove", current!.revision)).resolves.toBe("changed");
+    await expectUnconfirmed(request, "toggleBusinessConnectedBotChatIsPaused", "unavailable", () => session.changeChatBusinessBot("42", "pause", current!.revision));
     await expect(session.changeChatBusinessBot("42", "pause", current!.revision)).resolves.toBe("saved");
     await expect(session.changeChatBusinessBot("42", "remove", current!.revision)).resolves.toBe("changed");
     const suspended = await session.chatBusinessBot("42");
@@ -1938,6 +1950,7 @@ test("connects a Business-capable bot with exactly the selected recipients and p
     compatible = false;
     await expect(session.saveBusinessBot(connection, initial.revision)).resolves.toBe("invalid");
     compatible = true;
+    await expectUnconfirmed(request, "setBusinessConnectedBot", "unavailable", () => session.saveBusinessBot(connection, initial.revision));
     await expect(session.saveBusinessBot(connection, initial.revision)).resolves.toBe("saved");
     const saved = await session.businessBot();
     expect(saved.connection).toEqual(connection);
@@ -10067,6 +10080,7 @@ test("queues only the reviewed community folder membership and rejects a stale f
     const add = { id: "8", folder: 10, expectedTitle: "Fixture folder", expectedIncluded: false, included: true };
     await expect(session.changeCommunityFolder({ ...add, expectedTitle: "Stale folder" })).resolves.toBe("changed");
     await expect(session.changeCommunityFolder({ ...add, id: "99" })).resolves.toBe("unavailable");
+    await expectUnconfirmed(request, "makoshSetChatFolderCommunity", "unavailable", () => session.changeCommunityFolder(add));
     await expect(session.changeCommunityFolder(add)).resolves.toBe("queued");
     await expect(session.changeCommunityFolder(add)).resolves.toBe("changed");
     collapsed = false;
@@ -11801,6 +11815,7 @@ test("reads and changes incoming calls only for the current Telegram session", a
   });
   await vi.waitFor(() => expect(session.status()).toEqual({ state: "ready" }));
   await expect(session.incomingCalls()).resolves.toBe(true);
+  await expectUnconfirmed(request, "toggleSessionCanAcceptCalls", "unavailable", () => session.setIncomingCalls(false, true));
   await expect(session.setIncomingCalls(false, true)).resolves.toBe("saved");
   await expect(session.incomingCalls()).resolves.toBe(false);
   await expect(session.setIncomingCalls(false, true)).resolves.toBe("saved");
@@ -12287,6 +12302,7 @@ test("joins only a verified public group and distinguishes requests from confirm
   username = "fixture_group";
   await expect(session.joinChat("-42", "Fixture group")).resolves.toBe("requested");
   result = { "@type": "chatJoinResultSuccess", chat_id: -42 };
+  await expectUnconfirmed(request, "joinChat", "refused", () => session.joinChat("-42", "Fixture group"));
   await expect(session.joinChat("-42", "Fixture group")).resolves.toBe("joined");
   requestRequired = false;
   expect(await session.postingPermissions("-42")).toHaveProperty("join", "join");
@@ -13341,8 +13357,10 @@ test("changes the account's sensitive content option only after checking permiss
     const writes = () => request.mock.calls.map(([query]) => query).filter((query) => query["@type"] === "setOption");
     expect(writes()).toEqual([]);
     apply = false;
-    await expect(session.saveSensitiveContentSettings(false, true)).resolves.toBe("unavailable");
+    // Accepted, but the value read back did not change: nothing is proven either way.
+    await expect(session.saveSensitiveContentSettings(false, true)).resolves.toBe("unknown");
     apply = true;
+    await expectUnconfirmed(request, "setOption", "unavailable", () => session.saveSensitiveContentSettings(false, true));
     await expect(session.saveSensitiveContentSettings(false, true)).resolves.toBe("saved");
     await expect(session.saveSensitiveContentSettings(true, false)).resolves.toBe("saved");
     await expect(session.sensitiveContentSettings()).resolves.toEqual({ show: true, editable: true });
@@ -16201,6 +16219,7 @@ test("updates a known Telegram privacy audience while preserving exceptions and 
     const before = await session.telegramPrivacy("phone");
     expect(before).toMatchObject({ audience: "contacts", exceptions: 1 });
     expect(before).not.toHaveProperty("rules");
+    await expectUnconfirmed(request, "setUserPrivacySettingRules", "unsupported", () => session.saveTelegramPrivacy("phone", "nobody", before.version));
     await expect(session.saveTelegramPrivacy("phone", "nobody", before.version)).resolves.toBe("saved");
     expect(rules).toEqual([exception, { "@type": "userPrivacySettingRuleRestrictAll" }]);
     await expect(session.saveTelegramPrivacy("phone", "everyone", before.version)).resolves.toBe("changed");
@@ -16242,6 +16261,7 @@ test("reviews, sets and removes only a channel Telegram offers for the personal 
     await expect(session.savePersonalChannel({ ...draft, choice: { id: "-500", title } })).resolves.toBe("unsupported");
     title = "Fixture renamed channel";
     await expect(session.savePersonalChannel(draft)).resolves.toBe("changed");
+    await expectUnconfirmed(request, "setPersonalChat", "unsupported", () => session.savePersonalChannel({ ...draft, choice: { ...draft.choice, title } }));
     await expect(session.savePersonalChannel({ ...draft, choice: { ...draft.choice, title } })).resolves.toBe("saved");
     await expect(session.savePersonalChannel({ expected: "-410", choice: null })).resolves.toBe("changed");
     await expect(session.savePersonalChannel({ expected: "-420", choice: null })).resolves.toBe("saved");
@@ -16273,6 +16293,7 @@ test("updates new private chat audience only while Telegram allows changes and m
   try {
     await vi.waitFor(() => expect(session.status().state).toBe("ready"));
     expect(await session.newChatPrivacy()).toEqual({ audience: "everyone", editable: true });
+    await expectUnconfirmed(request, "setNewChatPrivacySettings", "unavailable", () => session.saveNewChatPrivacy("contactsAndPremium", "everyone"));
     await expect(session.saveNewChatPrivacy("contactsAndPremium", "everyone")).resolves.toBe("saved");
     expect(await session.newChatPrivacy()).toEqual({ audience: "contactsAndPremium", editable: true });
     await expect(session.saveNewChatPrivacy("contactsAndPremium", "everyone")).resolves.toBe("changed");
@@ -16357,6 +16378,7 @@ test("edits a reviewed person or group privacy exception without rewriting unrel
     expect(await session.searchPrivacyExceptionTargets("Fixture")).toEqual([{ target: person, name: "Fixture contact" }, { target: group, name: "Fixture group" }]);
     const add = { key: "invites", version: start.version, target: person, action: "add", decision: "allow" } as const;
     await expect(session.changePrivacyException({ ...add, target: { kind: "group", id: "-9" } })).resolves.toBe("unsupported");
+    await expectUnconfirmed(request, "setUserPrivacySettingRules", "unsupported", () => session.changePrivacyException(add));
     await expect(session.changePrivacyException(add)).resolves.toBe("saved");
     const allow = { "@type": "userPrivacySettingRuleAllowUsers", user_ids: [42] };
     expect(rules).toEqual([allow, groupRule, premiumRule, ...base]);
@@ -16393,6 +16415,7 @@ test("adds and removes a Premium invitation exception after named rules without 
     const initial = (await session.privacyExceptions("invites", 0))!;
     expect(initial.premiumInvites).toEqual({ allowed: false, editable: true });
     expect((await session.privacyExceptions("photo", 0))?.premiumInvites).toBeUndefined();
+    await expectUnconfirmed(request, "setUserPrivacySettingRules", "unsupported", () => session.changePremiumInvites(initial.version, true));
     await expect(session.changePremiumInvites(initial.version, true)).resolves.toBe("saved");
     expect(rules).toEqual([restriction, premium, ...base]);
     await expect(session.changePremiumInvites(initial.version, false)).resolves.toBe("changed");
@@ -16715,6 +16738,7 @@ test("updates read time privacy without overwriting a conflicting change", async
   try {
     await vi.waitFor(() => expect(session.status().state).toBe("ready"));
     await expect(session.readDatePrivacy()).resolves.toBe(true);
+    await expectUnconfirmed(request, "setReadDatePrivacySettings", "unsupported", () => session.saveReadDatePrivacy(false, true));
     await expect(session.saveReadDatePrivacy(false, true)).resolves.toBe("saved");
     await expect(session.readDatePrivacy()).resolves.toBe(false);
     await expect(session.saveReadDatePrivacy(false, false)).resolves.toBe("saved");
@@ -23746,6 +23770,18 @@ test("creates a private forum for the reviewed Mini App request and shares it se
     await expect(session.createMiniAppRequestedChat(token, stale.confirmation, "Synthetic forum")).resolves.toEqual({ state: "failed" });
     expect(request.mock.calls.filter(([call]) => call["@type"] === "createNewSupergroupChat")).toHaveLength(0);
     changed = false;
+    for (const [error, outcome] of deletionFailures()) {
+      const attempt = await preview("forum");
+      const answer = request.getMockImplementation()!;
+      request.mockImplementation((async (query: TdObject) => {
+        if (query["@type"] === "createNewSupergroupChat") throw error;
+        return answer(query);
+      }) as typeof answer);
+      await expect(session.createMiniAppRequestedChat(token, attempt.confirmation, "Synthetic forum"))
+        .resolves.toEqual({ state: outcome === "refused" ? "failed" : "unknown" });
+      request.mockImplementation(answer);
+    }
+    request.mock.calls.splice(request.mock.calls.findIndex(([query]) => query["@type"] === "createNewSupergroupChat"), Infinity);
     const review = await preview("forum");
     expect(review.creation).toBe("forum");
     const result = await session.createMiniAppRequestedChat(token, review.confirmation, "Synthetic forum");

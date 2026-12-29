@@ -23,7 +23,7 @@ function ContactBirthday({ birthdate }: { birthdate: NonNullable<PeerProfile["bi
 export function ContactProfile({ id, name, load, startExpanded, launchMainApp, revokeEmojiAccess, revokeLocationAccess, openPersonalChannel }: {
   id: string; name?: string; load: PeerProfileLoader; launchMainApp?: LaunchMiniApp;
   startExpanded?: boolean;
-  revokeEmojiAccess?: (id: string) => Promise<boolean>;
+  revokeEmojiAccess?: (id: string) => Promise<boolean | "unknown">;
   revokeLocationAccess?: (id: string) => Promise<boolean>;
   openPersonalChannel?: (id: string) => Promise<boolean>;
 }) {
@@ -38,7 +38,7 @@ export function ContactProfile({ id, name, load, startExpanded, launchMainApp, r
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(false);
   const [revoking, setRevoking] = useState(false);
-  const [revokeStatus, setRevokeStatus] = useState<{ label: string; saved: boolean }>();
+  const [revokeStatus, setRevokeStatus] = useState<{ label: string; saved: boolean | "unknown" }>();
   const [channelStatus, setChannelStatus] = useState<"loading" | "unavailable">();
 
   async function revoke(kind: "emoji" | "location") {
@@ -49,12 +49,12 @@ export function ContactProfile({ id, name, load, startExpanded, launchMainApp, r
     setRevokeStatus(undefined);
     try {
       const saved = await action(id);
-      if (saved) {
+      if (saved === true) {
         const field = kind === "emoji" ? "botCanManageEmojiStatus" : "botCanAccessLocation";
         setProfile((current) => current && { ...current, [field]: undefined });
       }
       setRevokeStatus({ label, saved });
-    } catch { setRevokeStatus({ label, saved: false }); }
+    } catch { setRevokeStatus({ label, saved: kind === "emoji" ? "unknown" : false }); }
     finally { setRevoking(false); }
   }
 
@@ -100,8 +100,9 @@ export function ContactProfile({ id, name, load, startExpanded, launchMainApp, r
           onClick={() => void revoke("location")}>{tr("Revoke location access")}</button>}
       </>}
     </section>}
-    {revokeStatus?.saved && <p role="status">{tr(revokeStatus.label)}{tr(" revoked.")}</p>}
-    {revokeStatus && !revokeStatus.saved && <p role="alert">{tr("Could not revoke ")}{tr(revokeStatus.label).toLowerCase()}.</p>}
+    {revokeStatus?.saved === true && <p role="status">{tr(revokeStatus.label)}{tr(" revoked.")}</p>}
+    {revokeStatus?.saved === "unknown" && <p role="alert">{tr("Could not confirm. Check the bot access before retrying.")}</p>}
+    {revokeStatus?.saved === false && <p role="alert">{tr("Could not revoke ")}{tr(revokeStatus.label).toLowerCase()}.</p>}
     {hasApp && <button type="button" className="mtg-action" aria-haspopup="dialog"
       onClick={() => miniApp.open({ target: { label: profile?.usernames[0] ? `@${profile.usernames[0]}` : name || tr("Telegram bot") },
         entryPoint: ["bot-profile", id], launch: () => hasApp(id),

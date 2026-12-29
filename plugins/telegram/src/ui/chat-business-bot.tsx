@@ -45,7 +45,7 @@ export function ChatBusinessBot({ id, actions }: { id: string; actions: ChatBusi
         return;
       }
       if (result !== "saved") {
-        setError("Telegram could not change bot access.");
+        setError(result === "unknown" ? "Could not confirm the bot access update. Reload to check the current state." : "Telegram could not change bot access.");
         return;
       }
       setNotice(action === "remove" ? "Bot access removed." : action === "pause" ? "Bot paused." : "Bot resumed.");

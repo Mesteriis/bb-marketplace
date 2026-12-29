@@ -4,7 +4,7 @@ import type { PersonalChannelChange, PersonalChannelSettings } from "../core/con
 
 export type PersonalChannelActions = {
   load: () => Promise<PersonalChannelSettings>;
-  save: (change: PersonalChannelChange) => Promise<"saved" | "changed" | "unsupported">;
+  save: (change: PersonalChannelChange) => Promise<"saved" | "changed" | "unsupported" | "unknown">;
 };
 
 export function PersonalChannel({ actions }: { actions: PersonalChannelActions }) {
@@ -15,7 +15,7 @@ export function PersonalChannel({ actions }: { actions: PersonalChannelActions }
   const [review, setReview] = useState<PersonalChannelChange>();
   const [busy, setBusy] = useState(false);
   const [revision, setRevision] = useState(0);
-  const [status, setStatus] = useState<"saved" | "changed" | "unavailable" | "loadFailed">();
+  const [status, setStatus] = useState<"saved" | "changed" | "unavailable" | "loadFailed" | "unknown">();
 
   useEffect(() => {
     if (!open) return;
@@ -31,7 +31,7 @@ export function PersonalChannel({ actions }: { actions: PersonalChannelActions }
   async function confirm() {
     if (!review || busy) return;
     setBusy(true);
-    const result = await actions.save(review).catch(() => "unsupported" as const);
+    const result = await actions.save(review).catch(() => "unknown" as const);
     setBusy(false);
     setReview(undefined);
     setStatus(result === "unsupported" ? "unavailable" : result);
@@ -73,6 +73,7 @@ export function PersonalChannel({ actions }: { actions: PersonalChannelActions }
       {status === "saved" && <p role="status">{tr("Personal channel saved.")}</p>}
       {status === "changed" && <p role="alert">{tr("Your personal channel changed in Telegram. Review the current choice.")}</p>}
       {status === "unavailable" && <p role="alert">{tr("Telegram could not change your personal channel.")}</p>}
+      {status === "unknown" && <p role="alert">{tr("Could not confirm. Check the setting before retrying.")}</p>}
       {status === "loadFailed" && <p role="alert">{tr("Could not load personal channels. ")}<button type="button" className="mtg-action"
         onClick={() => { setStatus(undefined); setRevision((value) => value + 1); }}>{tr("Retry")}</button></p>}
     </>}
