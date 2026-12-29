@@ -11,9 +11,9 @@ const confirmation = "8f04bc37-1ea2-442a-85af-184b82bc9017";
 
 test.each([
   ["en", "Gifts", "Browse gift catalog", "Check availability for Cake", "Review gift send", "Confirm gift send",
-    "Telegram did not confirm delivery. Check your Stars balance and the gift before retrying."],
+    "Could not confirm. Check your Stars balance and the gift before retrying."],
   ["ru", "Подарки", "Открыть каталог подарков", "Проверить наличие Cake", "Проверить перед отправкой", "Отправить подарок",
-    "Telegram не подтвердил доставку. Перед повтором проверьте баланс звёзд и состояние подарка."],
+    "Не удалось подтвердить. Проверьте баланс звёзд и подарок перед повтором."],
 ] as const)("advises checking the balance after an unconfirmed gift send (%s)", async (language, gifts, catalog, check, review, send, text) => {
   render(<TelegramLocaleProvider preference={language}><ProfileGifts id="42" recipient="Anna" actions={{ collections: async () => [],
     catalog: async () => [{ id: "13", title: "Cake", stars: 100, premiumOnly: false }],
@@ -29,9 +29,9 @@ test.each([
 
 test.each([
   ["en", "Gifts", "Review gift transfer", "Find gift recipients", "Find recipients", "Confirm gift transfer",
-    "Could not confirm the transfer. Check your Stars balance and the gift before retrying."],
+    "Could not confirm. Check your Stars balance and the gift before retrying."],
   ["ru", "Подарки", "Проверить передачу подарка", "Найти получателей", "Найти получателей", "Передать подарок",
-    "Не удалось подтвердить передачу. Перед повтором проверьте баланс звёзд и состояние подарка."],
+    "Не удалось подтвердить. Проверьте баланс звёзд и подарок перед повтором."],
 ] as const)("advises checking the balance after an unconfirmed gift transfer (%s)", async (language, gifts, review, field, find, send, text) => {
   render(<TelegramLocaleProvider preference={language}><ProfileGifts id="42" actions={{ collections: async () => [],
     transferRecipients: async () => [{ id: "43", name: "Anna", subtitle: "" }],
@@ -49,9 +49,9 @@ test.each([
 
 test.each([
   ["en", "Gifts", "Browse gift catalog", "View auction", "Bid amount in Stars", "Review bid", "Confirm auction bid",
-    "Telegram did not confirm the bid. Check your Stars balance and the auction before retrying."],
+    "Could not confirm. Check your Stars balance and the auction before retrying."],
   ["ru", "Подарки", "Открыть каталог подарков", "@view", "@amount", "@review", "@confirm",
-    "Telegram не подтвердил ставку. Перед повтором проверьте баланс звёзд и аукцион."],
+    "Не удалось подтвердить. Проверьте баланс звёзд и аукцион перед повтором."],
 ] as const)("points at the auction after an unconfirmed bid (%s)", async (language, gifts, catalog, view, amount, review, confirm, text) => {
   const t = (key: string, english: string) => key.startsWith("@") ? (ru as Record<string, string>)[english]! : key;
   render(<TelegramLocaleProvider preference={language}><ProfileGifts id="42" recipient="Anna" actions={{ collections: async () => [],

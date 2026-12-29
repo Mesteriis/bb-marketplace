@@ -224,7 +224,7 @@ export function CacheSettings({ historyStorage, read, setLimit, clear, clearChat
   }
 
   function clearMedia(category?: ClearableCacheCategory) {
-    void run(() => category ? clear(category) : clear(), "Could not clear the cache.", (result) => {
+    void run(() => category ? clear(category) : clear(), "Could not confirm.", (result) => {
       if (result.cleanupDeferred) return "Retry cache cleanup after the active media transfer finishes.";
       if (category) return tr("Cleanup finished for {0}. Telegram reports {1} total still on disk.", [tr(cacheCategoryLabels[category]).toLowerCase(), formatSize(result.bytes, uiLocale)]);
       return result.bytes === 0 ? "Media cache cleared."
@@ -313,7 +313,7 @@ export function CacheSettings({ historyStorage, read, setLimit, clear, clearChat
             <dl>{info.chats.map(({ id, title, bytes }) => <div key={id}>
               <dt><bdi>{title}</bdi></dt>
               <dd>{formatSize(bytes, uiLocale)} {clearChat && <button type="button" className="mtg-action" disabled={busy}
-                aria-label={tr("Clear cache for {0}", [title])} onClick={() => void run(() => clearChat(id), "Could not clear the chat cache.",
+                aria-label={tr("Clear cache for {0}", [title])} onClick={() => void run(() => clearChat(id), "Could not confirm.",
                   (result) => result.cleanupDeferred ? "Retry cache cleanup after the active media transfer finishes."
                     : tr("Chat cache cleanup finished. Telegram reports {0} total still on disk.", [formatSize(result.bytes, uiLocale)]))}>{tr("Clear")}</button>}</dd>
             </div>)}</dl>

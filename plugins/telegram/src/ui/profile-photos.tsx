@@ -63,11 +63,11 @@ export function ProfilePhotos({ id, actions, group = false, updated }: { id: str
       const result = await action(offset, selected.id, page.current.version);
       setNotice(result === "saved" ? confirm === "remove" ? "Profile photo deleted." : "Main profile photo updated."
         : result === "changed" ? "Profile photos changed in Telegram. Choose a photo again."
-          : result === "unavailable" ? "Telegram could not change this photo."
-            : "Telegram did not confirm the change. Check the refreshed photos.");
+          : result === "unavailable" ? "Not done: the photo was not changed."
+            : "Could not confirm. Check the photo before retrying.");
       if (result === "saved") await updated?.().catch(() => {});
     } catch {
-      setNotice("Telegram did not confirm the change. Check the refreshed photos.");
+      setNotice("Could not confirm. Check the photo before retrying.");
     } finally {
       setConfirm(undefined);
       setChangingPhoto(false);

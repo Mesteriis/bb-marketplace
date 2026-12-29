@@ -178,8 +178,8 @@ function CommunityBanList({ id, load, unban }: {
             setPending(0);
           }
           setStatus(result === "communityUnbanned" ? "Community ban removed."
-            : result === "changed" ? "The ban list changed. Review the updated list." : "Could not remove the community ban.");
-        } catch { setStatus("Could not remove the community ban."); }
+            : result === "changed" ? "The ban list changed. Review the updated list." : "Not done: the ban was not removed.");
+        } catch { setStatus("Could not confirm. Check the member list before retrying."); }
         finally { setReview(undefined); setSaving(false); }
       }}>{tr("Confirm unban")}</button>
       <button type="button" className="mtg-action" disabled={saving} onClick={() => setReview(undefined)}>{tr("Cancel unban")}</button>
@@ -330,8 +330,8 @@ function CommunityDelete({ group, remove, deleted, reload }: {
         try {
           const result = await remove({ id: group.id, expected: group.name });
           if (result === "deleted") deleted();
-          else setError(result === "changed" ? "The community changed in Telegram." : "Could not delete the community.");
-        } catch { setError("Telegram did not confirm the deletion."); }
+          else setError(result === "changed" ? "The community changed in Telegram." : "Not done: the community was not deleted.");
+        } catch { setError("Could not confirm. Check your communities before retrying."); }
         finally { setBusy(false); }
       }}>{tr("Confirm delete community")}</button>
       <button type="button" className="mtg-action" onClick={() => setReview(false)}>{tr("Cancel deletion")}</button>

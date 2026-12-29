@@ -115,12 +115,16 @@ export function ChatInvites({ chatId, actions }: { chatId: string; actions: Chat
     if (busy || !action) return;
     setBusy(true);
     try {
-      if (!await action(chatId, link)) throw new Error("Invite change was not confirmed.");
+      if (!await action(chatId, link)) {
+        if (!revoked) throw new Error("Invite change was not confirmed.");
+        setStatus("Not done: the invite was not deleted.");
+        return;
+      }
       setPage((previous) => previous && { ...previous, links: previous.links.filter((row) => row.link !== link) });
       setEditing((previous) => previous?.original.link === link ? undefined : previous);
       setRevision((value) => value + 1);
       setStatus(revoked ? "Revoked invitation deleted." : "Invite revoked.");
-    } catch { setStatus(revoked ? "Telegram could not delete this revoked invite." : "Telegram could not revoke this invite."); }
+    } catch { setStatus(revoked ? "Could not confirm. Check the invite links before retrying." : "Telegram could not revoke this invite."); }
     finally { setBusy(false); setConfirm(undefined); }
   }
 

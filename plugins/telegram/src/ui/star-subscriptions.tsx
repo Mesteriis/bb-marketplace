@@ -175,10 +175,11 @@ export function StarSubscriptions({ load, edit, loadTransactions, openSource }: 
     setBusy(true);
     const offset = offsets.at(-1)!;
     try {
-      const result = await edit(offset, review, !review.canceled).catch(() => "unavailable");
+      const result = await edit(offset, review, !review.canceled).catch(() => "lost" as const);
       setReview(undefined);
       setStatus(result === "saved" ? review.canceled ? "Renewal enabled." : "Renewal canceled."
-        : result === "changed" ? "The subscription changed. Review the current details." : "Could not confirm the subscription update.");
+        : result === "changed" ? "The subscription changed. Review the current details."
+        : result === "unavailable" ? "Not done: the subscription was not changed." : "Could not confirm. Check your subscriptions before retrying.");
       setPage(await load(offset).catch(() => null));
     } finally {
       pending.current = false;

@@ -38,10 +38,10 @@ export function SenderBlockSettings({ chatId, actions }: { chatId: string; actio
     try {
       const applied = await actions.change(chatId, value, confirm.next);
       setValue(applied ? confirm.next : undefined);
-      if (!applied) setError("The block status changed in Telegram or is unavailable.");
+      if (!applied) setError("Not done: the block status was not changed.");
     } catch {
       setValue(undefined);
-      setError("Telegram did not confirm the change.");
+      setError("Could not confirm. Check the block status before retrying.");
     } finally {
       setBusy(false);
       setConfirm(undefined);

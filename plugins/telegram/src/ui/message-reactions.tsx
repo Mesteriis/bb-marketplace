@@ -106,8 +106,8 @@ function PaidReactionComposer({ limit, senders, send }: { limit: number; senders
       <button type="submit" className="mtg-action" disabled={!valid || busy}>{tr("Confirm Stars reaction")}</button>
       <button type="button" className="mtg-action" disabled={busy} onClick={() => setOpen(false)}>{tr("Cancel")}</button>
     </form> : status !== "unknown" && <button type="button" className="mtg-action" onClick={() => { setStatus(undefined); setOpen(true); }}>{tr("React with Stars")}</button>}
-    {status && <p role="status">{status === "sent" ? tr("Stars reaction sent.") : status === "failed" ? tr("Could not send the Stars reaction.")
-      : tr("Telegram did not confirm the reaction. Check Stars transactions before trying again.")}</p>}
+    {status && <p role="status">{status === "sent" ? tr("Stars reaction sent.") : status === "failed" ? tr("Not done: the reaction was not sent and no Stars were spent.")
+      : tr("Could not confirm. Check your Stars balance before retrying.")}</p>}
   </>;
 }
 

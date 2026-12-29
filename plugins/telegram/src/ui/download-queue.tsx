@@ -129,9 +129,9 @@ export function DownloadQueue({ actions, openSource, expanded, changed }: {
         setRevision((value) => value + 1);
         setNotice("Completed downloads removed from the list.");
         refreshButton.current?.focus();
-      } else setNotice("Telegram did not clear completed downloads.");
+      } else setNotice("Not done: completed downloads were not cleared.");
     } catch {
-      setNotice("Could not clear completed downloads.");
+      setNotice("Could not confirm.");
     } finally {
       setBusyFile(undefined);
     }

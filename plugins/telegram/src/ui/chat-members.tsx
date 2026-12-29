@@ -48,7 +48,8 @@ export function ChatMembers({ chatId, load, ban, unban, moderate, setTag, saveAd
   const [duration, setDuration] = useState<MemberBanDuration | undefined>(0);
   const [feedback, setFeedback] = useState("");
 
-  async function applyModeration(action: () => Promise<"removed" | "messagesDeleted" | "banned" | "communityBanned" | "communityUnbanned" | "unbanned" | "lifted" | "restricted" | "demoted" | "administratorSaved" | "tagSaved" | "changed" | "unavailable">) {
+  /** `refused` is given only where "unavailable" proves nothing was changed. */
+  async function applyModeration(action: () => Promise<"removed" | "messagesDeleted" | "banned" | "communityBanned" | "communityUnbanned" | "unbanned" | "lifted" | "restricted" | "demoted" | "administratorSaved" | "tagSaved" | "changed" | "unavailable">, refused: string = "Could not confirm. Check the member list before retrying.") {
     if (savingModeration) return;
     setSavingModeration(true);
     setFeedback("");
@@ -58,9 +59,9 @@ export function ChatMembers({ chatId, load, ban, unban, moderate, setTag, saveAd
         : result === "removed" ? "Member removed." : result === "messagesDeleted" ? "Member messages deleted."
         : result === "lifted" ? "Restrictions lifted." : result === "restricted" ? "Member restrictions saved."
         : result === "demoted" ? "Administrator rights removed." : result === "administratorSaved" ? "Administrator rights saved."
-        : result === "tagSaved" ? "Member tag saved." : result === "changed" ? "Member status or group permissions changed. The list has been refreshed." : "Telegram could not change member permissions.");
+        : result === "tagSaved" ? "Member tag saved." : result === "changed" ? "Member status or group permissions changed. The list has been refreshed." : refused);
     } catch {
-      setFeedback("Telegram did not confirm the change. Check the refreshed list.");
+      setFeedback("Could not confirm. Check the member list before retrying.");
     } finally {
       clearCommunityReview();
       setConfirmMember(undefined);
@@ -253,7 +254,7 @@ export function ChatMembers({ chatId, load, ban, unban, moderate, setTag, saveAd
             ? <div role="group" aria-label={tr("Confirm lifting Telegram restrictions")}>
               <p>{tr("Remove all custom restrictions for ")}<bdi>{name}</bdi>?</p>
               <button type="button" className="mtg-action" disabled={savingModeration || loading}
-                onClick={() => void applyModeration(() => liftRestrictions(chatId, id, restriction.until, restriction.isMember))}>{tr("Confirm lifting restrictions")}</button>
+                onClick={() => void applyModeration(() => liftRestrictions(chatId, id, restriction.until, restriction.isMember), "Not done: member permissions were not changed.")}>{tr("Confirm lifting restrictions")}</button>
               <button type="button" className="mtg-action" disabled={savingModeration} onClick={() => setConfirmMember(undefined)}>{tr("Cancel")}</button>
             </div>
             : <button type="button" className="mtg-action" disabled={loading || savingModeration}
@@ -278,7 +279,7 @@ export function ChatMembers({ chatId, load, ban, unban, moderate, setTag, saveAd
                 {banDurations.map(([seconds, label]) => <option key={seconds} value={seconds}>{tr(label)}</option>)}
               </select></label>
               <button type="button" className="mtg-action" disabled={!restrictionForm.denied.length}
-                onClick={() => void applyModeration(() => restrict(chatId, id, duration, restrictionForm.expected, restrictionForm.denied, restrictionForm.previous))}>{tr("Confirm restrictions")}</button>
+                onClick={() => void applyModeration(() => restrict(chatId, id, duration, restrictionForm.expected, restrictionForm.denied, restrictionForm.previous), "Not done: member permissions were not changed.")}>{tr("Confirm restrictions")}</button>
               <button type="button" className="mtg-action" onClick={() => setRestrictionForm(undefined)}>{tr("Cancel")}</button>
             </fieldset>
             : <button type="button" className="mtg-action" disabled={loading || savingModeration} onClick={() => {
@@ -304,7 +305,7 @@ export function ChatMembers({ chatId, load, ban, unban, moderate, setTag, saveAd
                 {!communityReview.impact.canBan && <p>{tr("Removing the member’s owned chats requires the right to edit the community chat list.")}</p>}
                 <button type="button" className="mtg-action" disabled={loading || savingModeration || !communityReview.impact.canBan}
                   onClick={() => void applyModeration(() => communityModeration.ban({ id: chatId, userId: id, communityId: communityReview.impact.communityId,
-                    joined: communityReview.impact.joined.map((chat) => chat.id), owned: communityReview.impact.owned.map((chat) => chat.id) }))}>{tr("Confirm community ban")}</button>
+                    joined: communityReview.impact.joined.map((chat) => chat.id), owned: communityReview.impact.owned.map((chat) => chat.id) }), "Not done: member permissions were not changed.")}>{tr("Confirm community ban")}</button>
                 <button type="button" className="mtg-action" disabled={savingModeration} onClick={() => setCommunityReview(undefined)}>{tr("Cancel community ban")}</button>
               </div>
               : <button type="button" className="mtg-action" disabled={loading || savingModeration || communityLoading}
@@ -339,7 +340,7 @@ export function ChatMembers({ chatId, load, ban, unban, moderate, setTag, saveAd
                 {banDurations.map(([seconds, label]) => <option key={seconds} value={seconds}>{tr(label)}</option>)}
               </select></label>
               <button type="button" className="mtg-action" disabled={savingModeration || loading}
-                onClick={() => void applyModeration(() => ban(chatId, id, role, duration ?? 0))}>{tr("Confirm ban")}</button>
+                onClick={() => void applyModeration(() => ban(chatId, id, role, duration ?? 0), "Not done: member permissions were not changed.")}>{tr("Confirm ban")}</button>
               <button type="button" className="mtg-action" disabled={savingModeration} onClick={() => setConfirmMember(undefined)}>{tr("Cancel")}</button>
             </div>
             : <button type="button" className="mtg-action" disabled={loading || savingModeration}
@@ -350,7 +351,7 @@ export function ChatMembers({ chatId, load, ban, unban, moderate, setTag, saveAd
                 <p>{tr("Lift any ban for ")}<bdi>{name}</bdi>{tr(" across ")}<bdi>{communityUnban.target.community}</bdi>?</p>
                 <button type="button" className="mtg-action" disabled={loading || savingModeration}
                   onClick={() => void applyModeration(() => communityModeration.unban!({ id: chatId, memberId: id,
-                    communityId: communityUnban.target.communityId, bannedUntil: communityUnban.bannedUntil }))}>{tr("Confirm community unban")}</button>
+                    communityId: communityUnban.target.communityId, bannedUntil: communityUnban.bannedUntil }), "Not done: member permissions were not changed.")}>{tr("Confirm community unban")}</button>
                 <button type="button" className="mtg-action" disabled={savingModeration}
                   onClick={() => setCommunityUnban(undefined)}>{tr("Cancel community unban")}</button>
               </div>
@@ -359,7 +360,7 @@ export function ChatMembers({ chatId, load, ban, unban, moderate, setTag, saveAd
           {unban && page.canUnban && role === "banned" && bannedUntil !== undefined && (confirmMember?.id === id && confirmMember.action === "unban"
             ? <div role="group" aria-label={tr("Confirm lifting Telegram ban")}>
               <p>{tr("Lift the ban for ")}<bdi>{name}</bdi>?</p>
-              <button type="button" className="mtg-action" disabled={savingModeration} onClick={() => void applyModeration(() => unban(chatId, id, bannedUntil))}>{tr("Confirm unban")}</button>
+              <button type="button" className="mtg-action" disabled={savingModeration} onClick={() => void applyModeration(() => unban(chatId, id, bannedUntil), "Not done: member permissions were not changed.")}>{tr("Confirm unban")}</button>
               <button type="button" className="mtg-action" disabled={savingModeration} onClick={() => setConfirmMember(undefined)}>{tr("Cancel")}</button>
             </div>
             : <button type="button" className="mtg-action" disabled={loading || savingModeration}

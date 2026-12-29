@@ -1051,12 +1051,11 @@ export function MiniAppDialog({ target, launch, close, closeSession, sendData, h
       if (!phoneReview) return;
       const result = await sessionActions.sharePhone(token, phoneReview.confirmation);
       if (!stillOpen()) return;
-      if (result === "unknown") setPhoneStatus("Telegram did not confirm delivery. Check the bot chat before trying again.");
-      else if (result === "failed") setPhoneStatus("Could not share your phone number with the bot.");
+      if (result === "unknown" || result === "failed") setPhoneStatus("Could not confirm. Check the bot chat before retrying.");
       post("phone_requested", { status: result === "sent" ? "sent" : "cancelled" });
     } catch {
       if (stillOpen()) {
-        if (confirm) setPhoneStatus("Telegram did not confirm delivery. Check the bot chat before trying again.");
+        if (confirm) setPhoneStatus("Could not confirm. Check the bot chat before retrying.");
         post("phone_requested", { status: "cancelled" });
       }
     } finally {
@@ -1172,8 +1171,8 @@ export function MiniAppDialog({ target, launch, close, closeSession, sendData, h
     try {
       const status = await sessionActions.payInvoice(token, invoice.details.confirmation).catch(() => "pending" as const);
       if (!active.current || session.current !== token) return;
-      setInvoiceStatus(status === "paid" ? "Invoice paid." : status === "failed" ? "Telegram could not complete the payment."
-        : "Payment status is unconfirmed. Check your Stars transactions before paying again.");
+      setInvoiceStatus(status === "paid" ? "Invoice paid." : status === "failed" ? "Not done: the invoice was not paid."
+        : "Could not confirm. Check your Stars balance before retrying.");
       setInvoice(undefined);
       invoiceRequest.current = undefined;
       post("invoice_closed", { slug: invoice.slug, status });
@@ -1611,10 +1610,10 @@ export function MiniAppDialog({ target, launch, close, closeSession, sendData, h
       if (!active.current) return;
       if (result === "sent") {
         finishClose();
-      } else setReplyStatus(result === "unknown" ? "Telegram did not confirm delivery. Check the chat before trying again."
-        : "Could not return the data to the bot.");
+      } else setReplyStatus(result === "unknown" ? "Could not confirm. Check the chat before retrying."
+        : "Not done: the data was not sent to the bot.");
     } catch {
-      if (active.current) setReplyStatus("Telegram did not confirm delivery. Check the chat before trying again.");
+      if (active.current) setReplyStatus("Could not confirm. Check the chat before retrying.");
     } finally {
       returnInFlight.current = false;
       if (active.current) {
@@ -2161,11 +2160,11 @@ function InstalledMenuMiniApps({ actions }: { actions: NonNullable<SideMenuMiniA
       if (outcome === "removed") {
         setApps((current) => current?.filter((entry) => entry.botId !== app.botId));
         setStatus("Mini App removed from the Telegram menus.");
-      } else if (outcome === "failed") setStatus("Could not remove this Mini App.");
+      } else if (outcome === "failed") setStatus("Not done: the Mini App was not removed.");
       else {
         setApps(await actions.list().catch(() => null));
         setStatus(outcome === "changed" ? "The Telegram menu changed. Review the current list."
-          : "Telegram did not confirm removal. Check the installed apps list.");
+          : "Could not confirm. Check the installed apps before retrying.");
       }
     } finally {
       setPending(false);

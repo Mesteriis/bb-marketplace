@@ -3328,8 +3328,8 @@ test.each(["sent", "failed", "unknown"] as const)("reviews Mini App reply data a
     expect(sendData).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole("button", { name: "Send data to bot" }));
     if (result !== "sent") {
-      await screen.findByText(result === "failed" ? "Could not return the data to the bot."
-        : "Telegram did not confirm delivery. Check the chat before trying again.");
+      await screen.findByText(result === "failed" ? "Not done: the data was not sent to the bot."
+        : "Could not confirm. Check the chat before retrying.");
       expect(close).not.toHaveBeenCalled();
       fireEvent(window, new MessageEvent("message", { data, origin: "null", source: frame.contentWindow }));
       expect(screen.queryByRole("button", { name: "Send data to bot" })).toBeNull();
@@ -4422,7 +4422,7 @@ test("sends a quick reply from a private chat only after clicking the shortcut",
   send.mockResolvedValueOnce("unknown");
   fireEvent.click(getComposerAction("Quick replies"));
   fireEvent.click(await screen.findByRole("button", { name: "Send /hours (2 messages)" }));
-  await screen.findByText("Could not confirm the quick reply. Check the chat before retrying.");
+  await screen.findByText("Could not confirm. Check the chat before retrying.");
   expect(screen.queryByText("Quick reply submitted.")).toBeNull();
   expect(send).toHaveBeenCalledTimes(2);
 });
@@ -13241,7 +13241,7 @@ test("clears completed download records only and returns to the first page", asy
   await queue.findByText("Completed fixture");
   const clear = queue.getByRole("button", { name: "Clear completed downloads" });
   fireEvent.click(clear);
-  await queue.findByText("Telegram did not clear completed downloads.");
+  await queue.findByText("Not done: completed downloads were not cleared.");
   expect(queue.getByText("Completed fixture")).toBeTruthy();
   fireEvent.click(clear);
   await queue.findByText("Completed downloads removed from the list.");
@@ -16008,7 +16008,7 @@ test("requires confirmation and removes a deleted story from its profile list", 
   fireEvent.click(await screen.findByRole("button", { name: "Delete story" }));
   expect(manage).not.toHaveBeenCalled();
   fireEvent.click(screen.getByRole("button", { name: "Confirm deletion" }));
-  await screen.findByText("Could not update this Telegram story.");
+  await screen.findByText("Not done: the story was not changed.");
   fireEvent.click(screen.getByRole("button", { name: "Confirm deletion" }));
   await screen.findByText("No published profile stories.");
   expect(manage.mock.calls).toEqual([["42", 8, "delete"], ["42", 8, "delete"]]);

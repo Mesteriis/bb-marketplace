@@ -45,9 +45,9 @@ export function BlockedSenders({ actions, openChat }: { actions: BlockedSenderAc
     setBusy(true);
     setError("");
     try {
-      if (!await actions.unblock(sender, list)) setError("This sender's block status changed in Telegram.");
+      if (!await actions.unblock(sender, list)) setError("Not done: the sender was not unblocked.");
     } catch {
-      setError("Telegram did not confirm unblocking.");
+      setError("Could not confirm. Check the blocked list before retrying.");
     } finally {
       firstPage();
       setBusy(false);

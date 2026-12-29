@@ -205,9 +205,9 @@ export function ScheduledMessages({ chatId, topicId, loadGroupEmoji, draft, canS
       if (cancelled) {
         setRows((previous) => previous?.filter((row) => album ? !album.members.includes(row.id) : row.id !== id));
         setStatus(album ? "Scheduled album cancelled." : "Scheduled message cancelled.");
-      } else setStatus(album ? "The album could not be cancelled. Check the refreshed queue." : "This message could not be cancelled.");
+      } else setStatus(album ? "Not done: the scheduled album was not cancelled." : "Not done: the scheduled message was not cancelled.");
     } catch {
-      setStatus("Could not confirm cancellation.");
+      setStatus("Could not confirm. Check the scheduled messages before retrying.");
     } finally {
       setConfirm(undefined);
       setRevision((value) => value + 1);

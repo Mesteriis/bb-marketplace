@@ -18,12 +18,12 @@ export function MessageChatSenderBan({ chatId, message }: { chatId: string; mess
 
 function ChatSenderBanControl({ name, chatName, ban }: { name: string; chatName: string; ban: () => ReturnType<BanMessageChatSender> }) {
   const { t: tr } = useTelegramLocale();
-  const [status, setStatus] = useState<"review" | "pending" | "banned" | "changed" | "unavailable">();
+  const [status, setStatus] = useState<"review" | "pending" | "banned" | "changed" | "unavailable" | "lost">();
 
   async function confirm() {
     if (status !== "review") return;
     setStatus("pending");
-    setStatus(await ban().catch(() => "unavailable" as const));
+    setStatus(await ban().catch(() => "lost" as const));
   }
 
   return <>
@@ -35,6 +35,6 @@ function ChatSenderBanControl({ name, chatName, ban }: { name: string; chatName:
       <button type="button" className="mtg-action" disabled={status === "pending"} onClick={() => setStatus(undefined)}>{tr("Cancel")}</button>
     </div> : status && <p role="status">{status === "banned" ? tr("Chat sender banned.")
       : status === "changed" ? tr("The message or sender status changed. Review the current conversation.")
-        : tr("Telegram could not confirm the ban.")}</p>}
+        : status === "unavailable" ? tr("Not done: the sender was not banned.") : tr("Could not confirm. Check the member list before retrying.")}</p>}
   </>;
 }

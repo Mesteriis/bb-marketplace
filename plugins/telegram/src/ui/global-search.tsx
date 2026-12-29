@@ -179,7 +179,7 @@ function RecentPublicTags({ prefix, actions, select, focusQuery }: {
       <button type="button" className="mtg-reply-action" data-search-action aria-label={tr("Remove {0} from recent searches", [tag])}
         disabled={busy} onClick={() => void change({ tag })}><X size={16} aria-hidden="true" /></button>
     </li>)}
-    {changeFailed && <li className="mtg-empty" role="alert">{tr("Could not update the recent search tags.")}</li>}
+    {changeFailed && <li className="mtg-empty" role="alert">{tr("Could not confirm.")}</li>}
   </>;
 }
 

@@ -92,8 +92,8 @@ function PaidMediaPurchase({ chatId, messageId, stars }: { chatId: string; messa
       onClick={() => { setResult(undefined); setReview(true); }}>{tr("Review purchase")}</button>}
     {result && <p role="status">{result === "paid" ? tr("Payment confirmed. Waiting for Telegram to unlock the media.")
       : result === "changed" ? tr("The price or media changed. Refresh the chat before trying again.")
-      : result === "failed" ? tr("Telegram could not complete the purchase.")
-      : tr("Payment status is unconfirmed. Check Stars transactions before trying again.")}</p>}
+      : result === "failed" ? tr("Not done: the media was not bought.")
+      : tr("Could not confirm. Check your Stars balance before retrying.")}</p>}
   </>;
 }
 

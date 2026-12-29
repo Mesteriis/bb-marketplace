@@ -134,9 +134,9 @@ function GiftResaleListings({ id, recipient, giftId, actions, load }: {
       const result = await actions.confirmResale(id, purchase.confirmation);
       setPurchaseNotice(result === "sent" ? "Gift purchased and sent."
         : result === "changed" ? "The listing or price changed. Refresh the listings."
-          : result === "unknown" ? "Telegram did not confirm delivery. Check your Stars or Gram balance and the gift before retrying."
-            : "The purchase could not be completed.");
-    } catch { setPurchaseNotice("Telegram did not confirm delivery. Check your Stars or Gram balance and the gift before retrying."); }
+          : result === "unknown" ? "Could not confirm. Check your balance and the gift before retrying."
+            : "Not done: the gift was not bought.");
+    } catch { setPurchaseNotice("Could not confirm. Check your balance and the gift before retrying."); }
     finally { setPurchaseBusy(false); }
   }
 
@@ -292,9 +292,9 @@ function GiftAuctionDetails({ id, recipient, giftId, auctionId, load, actions }:
         setAmount("");
         await refresh();
       } else if (result === "changed") setBidNotice("The auction changed. Refresh it and review your bid again.");
-      else if (result === "unknown") setBidNotice("Telegram did not confirm the bid. Check your Stars balance and the auction before retrying.");
-      else setBidNotice("The bid could not be placed.");
-    } catch { setBidNotice("Telegram did not confirm the bid. Check your Stars balance and the auction before retrying."); }
+      else if (result === "unknown") setBidNotice("Could not confirm. Check your Stars balance and the auction before retrying.");
+      else setBidNotice("Not done: the bid was not placed.");
+    } catch { setBidNotice("Could not confirm. Check your Stars balance and the auction before retrying."); }
     finally { setBidBusy(false); }
   }
 
@@ -500,10 +500,10 @@ function BrowseGiftCatalog({ id, recipient, load, actions, shortcut }: {
               </>)}
           {sendResult?.gift === gift.id && <p role="status">{sendResult.result === "sent" ? tr("Gift sent.")
             : sendResult.result === "changed" ? tr("The price or confirmation changed. Check availability again.")
-              : sendResult.result === "unknown" ? tr("Telegram did not confirm delivery. Check your Stars balance and the gift before retrying.")
+              : sendResult.result === "unknown" ? tr("Could not confirm. Check your Stars balance and the gift before retrying.")
                 : sendResult.result === "unconfirmed" ? tr("The outcome of the previous attempt is unknown. Check availability again.")
                 : sendResult.result === "alreadySent" ? tr("This gift was already sent. Check availability again.")
-                : tr("The gift could not be sent.")}</p>}
+                : tr("Not done: the gift was not sent.")}</p>}
           {sendResult?.gift === gift.id && sendResult.retry && <button type="button" className="mtg-action" disabled={sending}
             onClick={sendResult.retry}>{tr("Retry")}</button>}
         </div>
@@ -784,10 +784,10 @@ export function ProfileGifts({ id, recipient, actions, own = false }: { id: stri
       const result = await actions.confirmListing(id, listing, token);
       setEditNotice(result === "saved" ? "Resale listing updated."
         : result === "changed" ? "The gift, current listing or fee changed. Review it again."
-        : result === "unknown" ? "Could not confirm the listing. Check the gift before retrying."
-        : "Resale listing was unavailable.");
+        : result === "unknown" ? "Could not confirm. Check the gift before retrying."
+        : "Not done: the listing was not changed.");
       await refreshGiftPage();
-    } catch { setEditNotice("Could not confirm the listing. Check the gift before retrying."); }
+    } catch { setEditNotice("Could not confirm. Check the gift before retrying."); }
     finally { setBusy(false); }
   }
 
@@ -811,10 +811,10 @@ export function ProfileGifts({ id, recipient, actions, own = false }: { id: stri
       const result = await actions.confirmDropDetails(id, dropDetails.gift, dropDetails.confirmation);
       setEditNotice(result === "removed" ? "Original gift details removed."
         : result === "changed" ? "The gift or fee changed. Review it again."
-        : result === "unknown" ? "Could not confirm the removal. Check your Stars balance and the gift before retrying."
-        : "Removal of original gift details was unavailable.");
+        : result === "unknown" ? "Could not confirm. Check your Stars balance and the gift before retrying."
+        : "Not done: the details were not removed.");
       await refreshGiftPage();
-    } catch { setEditNotice("Could not confirm the removal. Check your Stars balance and the gift before retrying."); }
+    } catch { setEditNotice("Could not confirm. Check your Stars balance and the gift before retrying."); }
     finally { setBusy(false); }
   }
 
@@ -826,10 +826,10 @@ export function ProfileGifts({ id, recipient, actions, own = false }: { id: stri
       const result = await actions.confirmTransfer(id, transfer, token);
       setEditNotice(result === "transferred" ? "Gift transferred."
         : result === "changed" ? "The gift, recipient or transfer fee changed. Review it again."
-        : result === "unknown" ? "Could not confirm the transfer. Check your Stars balance and the gift before retrying."
-        : "Gift transfer was unavailable.");
+        : result === "unknown" ? "Could not confirm. Check your Stars balance and the gift before retrying."
+        : "Not done: the gift was not transferred.");
       await refreshGiftPage();
-    } catch { setEditNotice("Could not confirm the transfer. Check your Stars balance and the gift before retrying."); }
+    } catch { setEditNotice("Could not confirm. Check your Stars balance and the gift before retrying."); }
     finally { setBusy(false); }
   }
 
@@ -853,10 +853,10 @@ export function ProfileGifts({ id, recipient, actions, own = false }: { id: stri
       const result = await actions.confirmUpgrade(id, upgrade.gift, upgrade.confirmation, upgrade.keepOriginalDetails);
       setEditNotice(result === "upgraded" ? "Gift upgraded to a collectible."
         : result === "changed" ? "The gift or upgrade price changed. Review it again."
-        : result === "unknown" ? "Could not confirm the upgrade. Check your Stars balance and the gift before retrying."
-        : "Gift upgrade was unavailable.");
+        : result === "unknown" ? "Could not confirm. Check your Stars balance and the gift before retrying."
+        : "Not done: the gift was not upgraded.");
       await refreshGiftPage();
-    } catch { setEditNotice("Could not confirm the upgrade. Check your Stars balance and the gift before retrying."); }
+    } catch { setEditNotice("Could not confirm. Check your Stars balance and the gift before retrying."); }
     finally { setBusy(false); }
   }
 
@@ -880,10 +880,10 @@ export function ProfileGifts({ id, recipient, actions, own = false }: { id: stri
       const result = await actions.confirmConversion(id, conversion.gift, conversion.confirmation);
       setEditNotice(result === "converted" ? "Gift converted to Stars."
         : result === "changed" ? "The gift or conversion amount changed. Review it again."
-        : result === "unknown" ? "Could not confirm conversion. Check your Stars balance and the gift before retrying."
-        : "Gift conversion was unavailable.");
+        : result === "unknown" ? "Could not confirm. Check your Stars balance and the gift before retrying."
+        : "Not done: the gift was not converted.");
       await refreshGiftPage();
-    } catch { setEditNotice("Could not confirm conversion. Check your Stars balance and the gift before retrying."); }
+    } catch { setEditNotice("Could not confirm. Check your Stars balance and the gift before retrying."); }
     finally { setBusy(false); }
   }
 

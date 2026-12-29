@@ -1128,7 +1128,7 @@ function StoryPlayer({ id, story, actions, viewed, managed, next }: {
   const [managing, setManaging] = useState(false);
   const [captionDraft, setCaptionDraft] = useState<string>();
   const [captionError, setCaptionError] = useState("");
-  const [manageFailed, setManageFailed] = useState(false);
+  const [manageFailed, setManageFailed] = useState("");
   const [failed, setFailed] = useState(false);
   const lifecycle = useRef<{ active: boolean; loaded?: boolean; opening?: Promise<boolean> }>(undefined);
   const player = useRef<HTMLVideoElement>(null);
@@ -1217,14 +1217,17 @@ function StoryPlayer({ id, story, actions, viewed, managed, next }: {
   async function manage(action: StoryManagement) {
     if (!actions.manage || managing) return;
     setManaging(true);
-    setManageFailed(false);
+    setManageFailed("");
     try {
-      if (!await actions.manage(id, story, action)) throw new Error("Story did not change.");
+      if (!await actions.manage(id, story, action)) {
+        setManageFailed("Not done: the story was not changed.");
+        return;
+      }
       if (action !== "delete") setView((current) => current && { ...current, profileVisibility: action === "showOnProfile" });
       setConfirmation(undefined);
       managed(action);
     } catch {
-      setManageFailed(true);
+      setManageFailed("Could not confirm. Check the story before retrying.");
     } finally {
       setManaging(false);
     }
@@ -1332,7 +1335,7 @@ function StoryPlayer({ id, story, actions, viewed, managed, next }: {
           <button type="button" className="mtg-action" disabled={managing}
             onClick={() => void manage(confirmation)}>{tr(confirmation === "delete" ? "Confirm deletion" : "Confirm profile change")}</button>
           <button type="button" className="mtg-action" disabled={managing}
-            onClick={() => { setConfirmation(undefined); setManageFailed(false); }}>{tr("Cancel")}</button>
+            onClick={() => { setConfirmation(undefined); setManageFailed(""); }}>{tr("Cancel")}</button>
         </> : <>
           {view.profileVisibility !== undefined && <button type="button" className="mtg-action"
             onClick={() => setConfirmation(view.profileVisibility ? "hideFromProfile" : "showOnProfile")}>
@@ -1340,7 +1343,7 @@ function StoryPlayer({ id, story, actions, viewed, managed, next }: {
           </button>}
           {view.canDelete && <button type="button" className="mtg-action" onClick={() => setConfirmation("delete")}>{tr("Delete story")}</button>}
         </>}
-        {manageFailed && <p role="alert">{tr("Could not update this Telegram story.")}</p>}
+        {manageFailed && <p role="alert">{tr(manageFailed)}</p>}
       </div>
     )}
     {actions.react && displayed && <div className="mtg-story-actions" role="group" aria-label={tr("Story reactions")}>

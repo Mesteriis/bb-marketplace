@@ -54,12 +54,12 @@ export function ContactEditor({ chatId, actions }: { chatId: string; actions: Co
     try {
       const applied = remove ? await actions.remove(chatId, value) : await actions.save(chatId, value, { first, last });
       if (!applied) {
-        setError("The contact changed or is unavailable. Reload before retrying.");
+        setError(remove ? "Not done: the contact was not removed." : "The contact changed or is unavailable. Reload before retrying.");
         return;
       }
       setRevision((current) => current + 1);
       setStatus(remove ? "Contact removed." : "Contact saved.");
-    } catch { setError("Telegram could not update this contact."); }
+    } catch { setError(remove ? "Could not confirm. Check your contacts before retrying." : "Telegram could not update this contact."); }
     finally { setBusy(false); setConfirm(false); }
   }
 

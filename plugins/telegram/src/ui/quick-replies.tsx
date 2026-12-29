@@ -151,11 +151,11 @@ export function QuickReplyComposer({ chatId, load, send, edit, draft, disabled, 
         onSubmitted(command);
       } else if (result === "changed") setError("The shortcut changed. Open Quick replies to load it again.");
       else if (result === "incomplete") setError("Some messages are still pending or failed. Check this shortcut in Telegram settings.");
-      else if (result === "unknown") setError("Could not confirm the quick reply. Check the chat before retrying.");
-      else setError("Telegram did not accept this shortcut for this chat.");
+      else if (result === "unknown") setError("Could not confirm. Check the chat before retrying.");
+      else setError("Not done: the quick reply was not sent.");
     } catch {
       close();
-      setError("Could not confirm the quick reply. Check the chat before retrying.");
+      setError("Could not confirm. Check the chat before retrying.");
     } finally { pending.current = false; setBusy(false); }
   }
 
@@ -331,7 +331,7 @@ export function QuickReplySettings({ review, load, loadMessages, loadPhoto, load
       setDeleting(undefined);
       setNotice("Quick reply deleted.");
     } catch {
-      setDeleteError("Could not confirm deletion. Refresh quick replies before trying again.");
+      setDeleteError("Could not confirm. Check your quick replies before retrying.");
     } finally {
       pending.current = false;
       setBusy(false);
@@ -796,7 +796,7 @@ function QuickReplyMessages({ id, panelId, load, loadPhoto, loadPlayback, loadSt
   const [deleting, setDeleting] = useState<number>();
   const [busy, setBusy] = useState(false);
   const [deleteError, setDeleteError] = useState("");
-  const [retryError, setRetryError] = useState(false);
+  const [retryError, setRetryError] = useState("");
   const pending = useRef(false);
   const hasPendingDelivery = messages?.some(({ delivery }) => delivery === "pending") === true;
   useEffect(() => {
@@ -826,7 +826,7 @@ function QuickReplyMessages({ id, panelId, load, loadPhoto, loadPlayback, loadSt
   function reload() {
     setEditing(undefined);
     setDeleting(undefined);
-    setRetryError(false);
+    setRetryError("");
     setMessages(undefined);
     setAttempt((value) => value + 1);
   }
@@ -837,8 +837,9 @@ function QuickReplyMessages({ id, panelId, load, loadPhoto, loadPlayback, loadSt
     try {
       const result = await retry({ id, messageId, revision });
       if (result === "submitted") reload();
-      else setRetryError(true);
-    } catch { setRetryError(true); }
+      else setRetryError(result === "unavailable" ? "Not done: the message was not queued again."
+        : result === "changed" ? "This shortcut changed in Telegram." : "Could not confirm. Check the quick reply before retrying.");
+    } catch { setRetryError("Could not confirm. Check the quick reply before retrying."); }
     finally { pending.current = false; setBusy(false); }
   }
   async function deleteMessage(messageId: number, revision: string) {
@@ -857,7 +858,7 @@ function QuickReplyMessages({ id, panelId, load, loadPhoto, loadPlayback, loadSt
       setDeleting(undefined);
       onDeleted(remaining.length, messages[0]?.id === messageId);
     } catch {
-      setDeleteError("Could not confirm deletion.");
+      setDeleteError("Could not confirm. Check the quick reply before retrying.");
     } finally { pending.current = false; setBusy(false); }
   }
   const groups: { message: ShortcutMessage; index: number }[][] = [];
@@ -895,7 +896,7 @@ function QuickReplyMessages({ id, panelId, load, loadPhoto, loadPlayback, loadSt
       {message.delivery === "pending" && <small>{tr("Adding to shortcut…")}</small>}
       {message.delivery === "failed" && <small>{tr("Could not add this message.")}</small>}
       {retry && message.retryRevision && <button type="button" className="mtg-action"
-        disabled={busy || retryError || editing !== undefined || deleting !== undefined}
+        disabled={busy || !!retryError || editing !== undefined || deleting !== undefined}
         onClick={() => void retryFailed(message.id, message.retryRevision!)}>{tr("Retry adding message ")}{index + 1}</button>}
       {!message.text && !message.mediaLabel && <small>{tr("Message unavailable.")}</small>}
       {message.editRevision && (editing === message.id ? <ShortcutTextEditor shortcutId={id} message={message}
@@ -915,7 +916,7 @@ function QuickReplyMessages({ id, panelId, load, loadPhoto, loadPlayback, loadSt
   }
   return <div id={panelId}>
     {retryError && <>
-      <p role="alert">{tr("Could not confirm the retry. Reload the shortcut to check its current state.")}</p>
+      <p role="alert">{tr(retryError)}</p>
       <button type="button" className="mtg-action" onClick={reload}>{tr("Reload after retry")}</button>
     </>}
     {messages === undefined && <p role="status">{tr("Loading shortcut messages…")}</p>}

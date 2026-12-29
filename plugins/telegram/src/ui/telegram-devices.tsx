@@ -47,12 +47,12 @@ export function TelegramDevices({ load, terminate, approve, terminateOthers, ina
     setNotice("");
     try {
       if (!await terminate(device)) {
-        setError("Telegram did not terminate this session. Refresh the list before retrying.");
+        setError("Not done: the session was not terminated.");
         return;
       }
       setDevices((previous) => previous?.filter(({ id }) => id !== device.id));
       setNotice("Session terminated.");
-    } catch { setError("Telegram could not terminate this session."); }
+    } catch { setError("Could not confirm. Check the device list before retrying."); }
     finally { setBusy(false); setReview(undefined); }
   }
 
@@ -89,9 +89,9 @@ export function TelegramDevices({ load, terminate, approve, terminateOthers, ina
         setDevices(undefined);
         setRevision((value) => value + 1);
         setNotice("The device list changed. Review it before signing out.");
-      } else setError("Telegram did not terminate the other sessions.");
+      } else setError("Not done: other sessions were not terminated.");
     } catch {
-      setError("Could not terminate the other sessions.");
+      setError("Could not confirm. Check the device list before retrying.");
     } finally {
       setBusy(false);
       setReview(undefined);
