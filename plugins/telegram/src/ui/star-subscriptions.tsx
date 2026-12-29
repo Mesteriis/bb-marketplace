@@ -21,8 +21,8 @@ function StarRevenueChart({ series }: { series: NonNullable<StarRevenueSummary["
   const scale = Math.max(1, ...points.map(({ stars }) => Math.abs(stars)));
   const dateFormat = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeZone: "UTC" });
   const numberFormat = { format: (value: number) => formatAmount(value, uiLocale, 9) };
-  return <section aria-label={series.name}>
-    <h4><bdi>{series.name}</bdi></h4>
+  return <section aria-label={tr(series.name)}>
+    <h4><bdi>{tr(series.name)}</bdi></h4>
     <ul>{points.map(({ date, stars }) => <li key={date}>
       <time dateTime={new Date(date).toISOString()}>{dateFormat.format(date)}</time>
       {" · "}{plural(stars, "{0} Stars", "{0} Stars", [numberFormat.format(stars)])}{" "}
@@ -126,7 +126,7 @@ export function StarTransactions({ load, subscription, openSource, revenue, load
     {page && !page.transactions.length && <p>{tr("No Stars transactions on this page.")}</p>}
     {page && !!page.transactions.length && <ul aria-label={tr("Stars transactions")}>
       {page.transactions.map((row) => <li key={JSON.stringify([row.id, row.date, row.refund])}>
-        {row.refund ? tr("Refund · ") : ""}{row.label}{row.product && <> · <bdi>{row.product}</bdi></>}
+        {row.refund ? tr("Refund · ") : ""}{tr(row.label)}{row.product && <> · <bdi>{row.product}</bdi></>}
         <div>{plural(row.amount.stars + row.amount.nanostars / 1e9, "{0} Stars", "{0} Stars", [formatStarAmount(row.amount, uiLocale)])}{" · "}{new Date(row.date * 1000).toLocaleString(uiLocale)}</div>
         <StarTransactionDetails row={row} openSource={openSource} />
       </li>)}

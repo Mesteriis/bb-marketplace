@@ -13,6 +13,13 @@ type DiscoveryActions = {
   openApp?: (chat: Chat) => void;
 };
 
+// Целая фраза на каждый раздел: вставленное слово не склоняется.
+const searchPhrases = {
+  apps: { list: "Telegram Mini Apps", search: "Search Telegram Mini Apps by name or username.", failed: "Could not search Telegram Mini Apps.", none: "No matching Mini Apps." },
+  groups: { list: "Telegram public groups", search: "Search Telegram public groups by name or username.", failed: "Could not search Telegram public groups.", none: "No matching public groups." },
+  channels: { list: "Telegram public channels", search: "Search Telegram public channels by name or username.", failed: "Could not search Telegram public channels.", none: "No matching public channels." },
+} as const;
+
 export function PublicDiscovery({ query, mode, search, browse, ...actions }: DiscoveryActions & {
   query: string;
   mode: PublicDiscoveryMode;
@@ -32,7 +39,7 @@ function DiscoverySearch({ query, mode, search, ...actions }: DiscoveryActions &
   const [chats, setChats] = useState<Chat[]>();
   const [failed, setFailed] = useState(false);
   const [retry, setRetry] = useState(0);
-  const label = mode === "apps" ? tr("Mini Apps") : mode === "groups" ? tr("public groups") : tr("public channels");
+  const phrases = searchPhrases[mode];
 
   useEffect(() => {
     if (!query) return;
@@ -46,16 +53,16 @@ function DiscoverySearch({ query, mode, search, ...actions }: DiscoveryActions &
     return () => { current = false; clearTimeout(timer); };
   }, [mode, query, retry, search]);
 
-  return <ul className="mtg-rows" aria-label={tr("Telegram {0}", [label])}>
-    {!query && <li className="mtg-empty">{tr("Search Telegram ")}{label}{tr(" by name or username.")}{mode !== "apps" && tr(" You can also paste a public Telegram link.")}</li>}
+  return <ul className="mtg-rows" aria-label={tr(phrases.list)}>
+    {!query && <li className="mtg-empty">{tr(phrases.search)}{mode !== "apps" && tr(" You can also paste a public Telegram link.")}</li>}
     {query && !chats && !failed && <li className="mtg-empty" role="status">{tr("Searching Telegram…")}</li>}
-    {failed && <li className="mtg-empty" role="alert">{tr("Could not search Telegram ")}{label}.{" "}
+    {failed && <li className="mtg-empty" role="alert">{tr(phrases.failed)}{" "}
       <button type="button" className="mtg-action" onClick={() => {
         setFailed(false);
         setRetry((value) => value + 1);
       }}>{tr("Retry search")}</button>
     </li>}
-    {chats?.length === 0 && <li className="mtg-empty">{tr("No matching ")}{label}.</li>}
+    {chats?.length === 0 && <li className="mtg-empty">{tr(phrases.none)}</li>}
     {chats?.map((chat) => <DiscoveryRow key={chat.id} chat={chat} mode={mode} {...actions} />)}
     {mode !== "apps" && <DiscoveryCatalog mode={mode} />}
   </ul>;

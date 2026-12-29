@@ -448,7 +448,7 @@ function BrowseGiftCatalog({ id, recipient, load, actions, shortcut }: {
           {verification?.gift === gift.id && <p role="status">
             {verification.error ? tr("Could not check gift availability.") : verification.quote?.state === "available"
               ? plural(verification.quote.stars, "Current price: {0} Stars", "Current price: {0} Stars", [money(verification.quote.stars)])
-              : verification.quote?.reason ?? tr("Checking availability…")}
+              : verification.quote ? tr(verification.quote.reason) : tr("Checking availability…")}
           </p>}
           {verification?.gift === gift.id && verification.quote?.state === "available" && verification.quote.confirmation
             && recipient && actions.send && (confirming

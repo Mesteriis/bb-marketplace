@@ -5,6 +5,9 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { miniAppAdministratorRightLabels } from "../src/core/contract.ts";
 import { makeTelegramTranslator, TelegramLocaleProvider } from "../src/ui/i18n/index.tsx";
 import { MiniAppDialog, MiniAppSessionActions } from "../src/ui/mini-app.tsx";
+import { ProfileGifts } from "../src/ui/profile-gifts.tsx";
+import { PublicDiscovery } from "../src/ui/public-discovery.tsx";
+import { StarTransactions } from "../src/ui/star-subscriptions.tsx";
 import { StoryAudienceEditor } from "../src/ui/stories.tsx";
 
 const ru = makeTelegramTranslator("ru");
@@ -34,4 +37,31 @@ test("offers who sees a story in Russian, in the order of the values", () => {
   render(<TelegramLocaleProvider preference="ru"><StoryAudienceEditor audience="contacts" save={async () => "saved" as const} /></TelegramLocaleProvider>);
   expect(screen.getAllByRole<HTMLOptionElement>("option").map((option) => [option.value, option.textContent]))
     .toEqual([["contacts", "Мои контакты"], ["closeFriends", "Близкие друзья"], ["everyone", "Все"]]);
+});
+
+test("shows why a gift cannot be sent in Russian, and leaves Telegram's own wording", async () => {
+  for (const [reason, shown] of [["The gift is sold out.", "Подарок распродан."], ["Ответ самого Telegram", "Ответ самого Telegram"]]) {
+    render(<TelegramLocaleProvider preference="ru"><ProfileGifts id="42" actions={{ collections: async () => [],
+      catalog: async () => [{ id: "13", title: "Торт", stars: 25, premiumOnly: false }], quote: async () => ({ state: "unavailable" as const, reason: reason! }),
+      load: async () => ({ total: 0, gifts: [], next: null }) }} /></TelegramLocaleProvider>);
+    fireEvent.click(screen.getByRole("button", { name: "Подарки" }));
+    fireEvent.click(screen.getByRole("button", { name: "Открыть каталог подарков" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Проверить наличие Торт" }));
+    expect(await screen.findByText(shown!)).toBeTruthy();
+    cleanup();
+  }
+});
+
+test("names the kind of a Stars transaction in Russian", async () => {
+  render(<TelegramLocaleProvider preference="ru"><StarTransactions load={async () => ({ next: "", transactions: ["Gift purchase", "Paid reaction", "Stars transaction"].map((label, index) =>
+    ({ id: String(index), date: 1700000000 + index, refund: false, label, amount: { stars: 1, nanostars: 0 } })) })} /></TelegramLocaleProvider>);
+  fireEvent.click(screen.getByRole("button", { name: "Показать операции со звёздами" }));
+  const list = await screen.findByRole("list", { name: "Операции со звёздами" });
+  expect(Array.from(list.querySelectorAll("li"), (row) => row.firstChild?.textContent)).toEqual(["Покупка подарка", "Платная реакция", "Операция со звёздами"]);
+});
+
+test("asks about searching public discovery in whole phrases", async () => {
+  render(<TelegramLocaleProvider preference="ru"><PublicDiscovery mode="groups" query="" search={async () => []} openChat={() => {}} /></TelegramLocaleProvider>);
+  expect(screen.getByRole("list", { name: "Публичные группы Telegram" })).toBeTruthy();
+  expect(screen.getByText("Найдите публичные группы Telegram по названию или имени пользователя. Можно также вставить публичную ссылку Telegram.")).toBeTruthy();
 });
