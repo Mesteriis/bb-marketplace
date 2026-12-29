@@ -43,7 +43,7 @@ export function ChatLeave({ id, name, kind, actions, onLeft }: {
     if (result === "left") onLeft();
     else {
       setOptions(null);
-      setError(result === "unknown" ? "Telegram did not confirm that you left." : "Telegram refused the request or your membership changed.");
+      setError("Could not confirm. Check the chat list before retrying.");
     }
   }
 
@@ -56,8 +56,8 @@ export function ChatLeave({ id, name, kind, actions, onLeft }: {
     if (result === "deleted") onLeft();
     else {
       setOptions(null);
-      setError(result === "unknown" ? "Telegram did not confirm deletion. Check the chat list before retrying."
-        : "Telegram refused deletion or this chat's ownership or permissions changed.");
+      setError(result === "not_owner" || result === "not_deletable" ? "Telegram refused deletion or this chat's ownership or permissions changed."
+        : "Could not confirm. Check the chat list before retrying.");
     }
   }
 

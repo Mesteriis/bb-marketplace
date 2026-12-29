@@ -30,9 +30,8 @@ export function MessageDeletion({ chatId, messageId, deletionOptions, deleteMess
     if (disabled || prompt?.busy) return;
     setPrompt({ busy: true, text: "Deleting message…" });
     const result = await deleteMessage(chatId, messageId, scope).catch(() => "unknown");
-    const text = result === "deleted" ? "Message deleted."
-      : result === "refused" ? "Telegram did not allow this deletion."
-      : "Telegram did not confirm the deletion. Check the conversation before trying again.";
+    // A refusal also covers a message that is already gone, so it proves no more than a lost answer.
+    const text = result === "deleted" ? "Message deleted." : "Could not confirm. Check the chat before retrying.";
     setPrompt({ busy: false, text });
   }
 

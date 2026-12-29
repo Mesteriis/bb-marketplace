@@ -6446,5 +6446,8 @@
   "Not done: the details were not removed.": "Не выполнено: сведения не удалены.",
   "Not done: the gift was not transferred.": "Не выполнено: подарок не передан.",
   "Not done: the gift was not upgraded.": "Не выполнено: подарок не улучшен.",
-  "Not done: the gift was not converted.": "Не выполнено: подарок не обменян."
+  "Not done: the gift was not converted.": "Не выполнено: подарок не обменян.",
+  "Could not confirm. Check the chat list before retrying.": "Не удалось подтвердить. Проверьте список чатов перед повтором.",
+  "Could not confirm. Check the topic list before retrying.": "Не удалось подтвердить. Проверьте список тем перед повтором.",
+  "Conversation cleared.": "Переписка очищена."
 }

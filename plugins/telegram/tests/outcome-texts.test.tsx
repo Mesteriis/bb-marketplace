@@ -9,6 +9,10 @@ import { ContactBirthdaySuggestion } from "../src/ui/contact-birthday-suggestion
 import { ContactEditor } from "../src/ui/contact-editor.tsx";
 import { DownloadQueue } from "../src/ui/download-queue.tsx";
 import { StarSubscriptions } from "../src/ui/star-subscriptions.tsx";
+import { ChannelDirectMessages } from "../src/ui/channel-direct-messages.tsx";
+import { MessageDeletion } from "../src/ui/message-deletion.tsx";
+import { BatchMessageDeletion } from "../src/ui/batch-message-deletion.tsx";
+import { ChatLeave } from "../src/ui/chat-leave.tsx";
 import { BlockedSenders } from "../src/ui/blocked-senders.tsx";
 import { TelegramDevices } from "../src/ui/telegram-devices.tsx";
 
@@ -106,4 +110,45 @@ test.each([["lost answer", lost], ["unknown", async () => "unknown"]] as const)(
   fireEvent.click(screen.getByRole("button", { name: "Confirm cancel renewal" }));
   expect(await screen.findByText("Renewal canceled.")).toBeTruthy();
   expect(screen.queryByText("Could not confirm. Check your subscriptions before retrying.")).toBeNull();
+});
+
+// A refused deletion also covers a message or chat that is already gone, so it reads like a lost answer.
+const chat: [string, string] = ["Could not confirm. Check the chat before retrying.", "Не удалось подтвердить. Проверьте чат перед повтором."];
+const chats: [string, string] = ["Could not confirm. Check the chat list before retrying.", "Не удалось подтвердить. Проверьте список чатов перед повтором."];
+test.each(outcomes(chat, chat, "refused"))("deleting one message (%s, %s)", async (language, _, deleteMessage, text) => {
+  render(<TelegramLocaleProvider preference={language}><MessageDeletion chatId="42" messageId="9"
+    deletionOptions={async () => ["everyone"]} deleteMessage={deleteMessage as never} /></TelegramLocaleProvider>);
+  fireEvent.click(screen.getByRole("button", { name: word(language, "Delete message") }));
+  fireEvent.click(await screen.findByRole("button", { name: word(language, "Delete for everyone") }));
+  expect(await screen.findByText(text)).toBeTruthy();
+});
+test.each(outcomes(chat, chat, "refused"))("deleting selected messages (%s, %s)", async (language, _, remove, text) => {
+  render(<TelegramLocaleProvider preference={language}><BatchMessageDeletion chatId="42" ids={["9", "10"]} close={() => {}}
+    actions={{ options: async () => ["everyone"], remove: remove as never }} /></TelegramLocaleProvider>);
+  fireEvent.click(await screen.findByRole("button", { name: word(language, "Delete selected for everyone") }));
+  expect(await screen.findByText(text)).toBeTruthy();
+});
+test.each(outcomes(chats, chats, "refused"))("leaving a group (%s, %s)", async (language, _, leave, text) => {
+  render(<TelegramLocaleProvider preference={language}><ChatLeave id="-42" name="Fixture" kind="group" onLeft={() => {}}
+    actions={{ load: async () => ({ owner: false, canDelete: false }) as never, leave: leave as never }} /></TelegramLocaleProvider>);
+  fireEvent.click(await screen.findByRole("button", { name: word(language, "Leave group") }));
+  fireEvent.click(screen.getByRole("button", { name: word(language, "Confirm leave") }));
+  expect(await screen.findByText(text)).toBeTruthy();
+});
+
+// Clearing a channel conversation reads the history again after a lost answer: an empty history is the fact.
+test.each([["nothing left", [], "Conversation cleared."], ["message still there", [{ id: "15", text: "Kept", time: "", author: "Fixture" }],
+  "Could not confirm. Check the chat before retrying."]] as const)("after a lost channel clear, %s", async (_, left, text) => {
+  const loadHistory = vi.fn().mockResolvedValueOnce({ before: null, messages: [{ id: "15", text: "Kept", time: "", author: "Fixture" }] })
+    .mockResolvedValue({ before: null, messages: left });
+  render(<ChannelDirectMessages id="-42" channelName="Fixture channel" open={() => {}}
+    load={async () => ({ id: "-43", name: "Fixture inbox", initials: "FI", color: "#246dbd", subtitle: "Channel inbox", messages: [] })}
+    inboxActions={{ loadTopics: async () => ({ topics: [{ id: "8", name: "Correspondent", unread: 0, markedUnread: false }], next: null }),
+      loadHistory, sendText: async () => ({ state: "failed" }), clearConversation: lost as never }} />);
+  fireEvent.click(await screen.findByRole("button", { name: "Open channel inbox" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Correspondent" }));
+  await screen.findByText("Kept");
+  fireEvent.click(screen.getByRole("button", { name: "Clear all messages" }));
+  fireEvent.click(screen.getByRole("button", { name: "Confirm clearing all messages" }));
+  expect(await screen.findByText(text)).toBeTruthy();
 });

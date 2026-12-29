@@ -1186,8 +1186,7 @@ function TopicControls({ chatId, topic, bot, manage, onChange, deleteTopic, onDe
     if (result === "deleted") onDeleted?.(topic.id);
     else {
       setConfirmation(undefined);
-      setDeleteError(result === "refused" ? "Telegram refused deletion or the topic changed."
-        : "Telegram did not confirm deletion. Check the topic list before retrying.");
+      setDeleteError("Could not confirm. Check the topic list before retrying.");
     }
   }
   return <details>

@@ -37,8 +37,7 @@ export function BatchMessageDeletion({ chatId, ids, actions, close }: {
     : status === "ready" ? scopes.length ? `Delete ${ids.length} selected messages?` : "No deletion option applies to all selected messages."
     : status === "deleting" ? "Deleting selected messages…"
     : status === "failed" ? "Could not check deletion permissions."
-    : status === "refused" ? "Telegram refused the deletion."
-    : status === "unknown" ? "Telegram did not confirm the deletion. Check the conversation before trying again."
+    : status === "refused" || status === "unknown" ? "Could not confirm. Check the chat before retrying."
     : "Selected messages deleted.";
   return <section className="mtg-edit" role="group" aria-label={tr("Selected message deletion")}>
     <p role="status">{status === "ready" && scopes.length ? tr("Delete {0} selected messages?", [ids.length]) : tr(text)}</p>

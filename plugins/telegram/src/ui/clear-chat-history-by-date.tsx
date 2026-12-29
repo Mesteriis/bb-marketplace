@@ -56,8 +56,8 @@ export function ClearChatHistoryByDate(props: ClearHistoryProps) {
     setScopes(undefined);
     setNotice({
       deleted: "Telegram confirmed clearing history for the selected dates.",
-      refused: "Could not clear history for the selected dates.",
-      unknown: "Telegram did not confirm the result. Check the chat before trying again.",
+      refused: "Could not confirm. Check the chat before retrying.",
+      unknown: "Could not confirm. Check the chat before retrying.",
       localUnconfirmed: "Telegram cleared the history. BB could not confirm cleanup of the local copies.",
     }[outcome]);
     setBusy(false);

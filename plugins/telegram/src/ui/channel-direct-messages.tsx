@@ -869,8 +869,9 @@ function ChannelInboxThread({ channelId, inboxId, topic, load, loadMessage, edit
         {clearing && <p role="status">{tr("Clearing conversation…")}</p>}
       </> : <button type="button" className="mtg-action" disabled={sending || status !== "ready"}
         onClick={() => setClearState("review")}>{tr("Clear all messages")}</button>}
-      {clearState === "refused" && <p role="status">{tr("Could not clear the conversation.")}</p>}
-      {clearState === "unknown" && <p role="status">{tr("Telegram did not confirm the result. Check the conversation before trying again.")}</p>}
+      {/* The history read again after a lost answer shows the fact when nothing is left. */}
+      {clearState === "unknown" && status === "ready" && messages.length === 0 ? <p role="status">{tr("Conversation cleared.")}</p>
+        : (clearState === "refused" || clearState === "unknown") && <p role="status">{tr("Could not confirm. Check the chat before retrying.")}</p>}
     </section>}
     {clearByDate && <ClearChatHistoryByDate name={topic.name} disabled={clearing} clearInbox={async (range) => {
       const outcome = await clearByDate(channelId, inboxId, topic.id, range).catch(() => "unknown" as const);
