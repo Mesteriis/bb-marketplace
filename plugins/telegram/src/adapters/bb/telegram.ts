@@ -2400,6 +2400,10 @@ function ownText(item: unknown, chatId: string, ownerId: string): OwnNote[] {
   return note ? [note] : [];
 }
 
+// Only these codes prove Telegram rejected a gift operation; after a 5xx, timeout or disconnect it may have happened.
+const refusedGiftOutcome = (error: unknown) =>
+  error instanceof TdError && [400, 403, 429].includes(error.code) ? "unavailable" as const : "unknown" as const;
+
 export function createTelegram(
   options: Options,
   open = connectTdJson,
@@ -12846,7 +12850,7 @@ export function createTelegram(
         if (result["@type"] === "giftResaleResultPriceIncreased") return "changed";
         return result["@type"] === "giftResaleResultOk" ? "sent" : "unknown";
       } catch (error) {
-        return error instanceof TdError && [400, 403, 429].includes(error.code) ? "unavailable" : "unknown";
+        return refusedGiftOutcome(error);
       }
     },
     async giftAuction(id: string, giftId: string, auctionId: string): Promise<GiftAuctionView | null> {
@@ -12881,7 +12885,7 @@ export function createTelegram(
           text: { "@type": "formattedText", text: "", entities: [] }, is_private: true });
         return result["@type"] === "ok" ? "sent" : "unknown";
       } catch (error) {
-        return error instanceof TdError && [400, 403, 429].includes(error.code) ? "unavailable" : "unknown";
+        return refusedGiftOutcome(error);
       }
     },
     async searchGiftResale(id: string, input: GiftResaleQuery): Promise<GiftResalePage> {
@@ -12968,7 +12972,7 @@ export function createTelegram(
         });
         return result["@type"] === "ok" ? "sent" : "unknown";
       } catch (error) {
-        return error instanceof TdError && [400, 403, 429].includes(error.code) ? "unavailable" : "unknown";
+        return refusedGiftOutcome(error);
       }
     },
     async profileGiftArtwork(id: string, fileId: number): Promise<TelegramPhoto> {
@@ -13145,7 +13149,7 @@ export function createTelegram(
         notifyChatChanged();
         return "saved" as const;
       } catch (error) {
-        return error instanceof TdError ? "unavailable" as const : "unknown" as const;
+        return refusedGiftOutcome(error);
       }
     },
     async reviewDropGiftDetails(id: string, gift: string) {
@@ -13169,7 +13173,7 @@ export function createTelegram(
         notifyChatChanged();
         return "removed" as const;
       } catch (error) {
-        return error instanceof TdError ? "unavailable" as const : "unknown" as const;
+        return refusedGiftOutcome(error);
       }
     },
     async reviewProfileGiftTransfer(id: string, gift: string, recipient: string) {
@@ -13196,7 +13200,7 @@ export function createTelegram(
         notifyChatChanged();
         return "transferred" as const;
       } catch (error) {
-        return error instanceof TdError ? "unavailable" as const : "unknown" as const;
+        return refusedGiftOutcome(error);
       }
     },
     async reviewProfileGiftUpgrade(id: string, gift: string) {
@@ -13228,7 +13232,7 @@ export function createTelegram(
         notifyChatChanged();
         return "upgraded" as const;
       } catch (error) {
-        return error instanceof TdError ? "unavailable" as const : "unknown" as const;
+        return refusedGiftOutcome(error);
       }
     },
     async reviewProfileGiftConversion(id: string, gift: string) {
@@ -13249,7 +13253,7 @@ export function createTelegram(
       try {
         const result = await request({ "@type": "sellGift", business_connection_id: "", received_gift_id: gift });
         return result["@type"] === "ok" ? "converted" as const : "unknown" as const;
-      } catch (error) { return error instanceof TdError ? "unavailable" as const : "unknown" as const; }
+      } catch (error) { return refusedGiftOutcome(error); }
     },
     async setProfileGiftPinned(id: string, gift: string, expected: boolean) {
       const profile = await profileGiftOwner(id);

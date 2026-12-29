@@ -25269,3 +25269,104 @@ test("recognises embed forums by verified TDLib metadata and keeps ordinary and 
     ]);
   } finally { await session.close(); }
 });
+
+const unknownOutcomeGifts: [string, string, () => TdObject, (session: ReturnType<typeof harness>["session"]) => Promise<() => Promise<string>>][] = [
+  ["resale listing", "setGiftResalePrice", () => ({ "@type": "receivedGift", received_gift_id: "fixture", is_saved: true, next_resale_date: 1,
+    gift: { "@type": "sentGiftUpgraded", gift: { "@type": "upgradedGift", title: "Fixture gift", resale_parameters: null } } }),
+  async (session) => {
+    const review = await session.reviewGiftListing("42", "fixture", { currency: "gram", amount: 125 });
+    return () => session.confirmGiftListing("42", "fixture", review!.confirmation);
+  }],
+  ["details removal", "dropGiftOriginalDetails", () => ({ "@type": "receivedGift", received_gift_id: "fixture", is_saved: true,
+    drop_original_details_star_count: 30, gift: { "@type": "sentGiftUpgraded", gift: { "@type": "upgradedGift", title: "Fixture gift",
+      original_details: { "@type": "upgradedGiftOriginalDetails" } } } }),
+  async (session) => {
+    const review = await session.reviewDropGiftDetails("42", "fixture");
+    return () => session.confirmDropGiftDetails("42", "fixture", review!.confirmation);
+  }],
+  ["transfer", "transferGift", () => ({ "@type": "receivedGift", received_gift_id: "fixture", is_saved: true, can_be_transferred: true,
+    transfer_star_count: 25, next_transfer_date: 0, gift: { "@type": "sentGiftUpgraded", gift: { "@type": "upgradedGift", title: "Fixture gift" } } }),
+  async (session) => {
+    const review = await session.reviewProfileGiftTransfer("42", "fixture", "43");
+    return () => session.confirmProfileGiftTransfer("42", "fixture", review!.confirmation);
+  }],
+  ["upgrade", "upgradeGift", () => ({ "@type": "receivedGift", received_gift_id: "fixture", is_saved: true, can_be_upgraded: true,
+    prepaid_upgrade_star_count: 0, gift: { "@type": "sentGiftRegular", gift: { "@type": "gift", id: "123", upgrade_star_count: 100 } } }),
+  async (session) => {
+    const review = await session.reviewProfileGiftUpgrade("42", "fixture");
+    return () => session.confirmProfileGiftUpgrade("42", "fixture", review!.confirmation, false);
+  }],
+  ["conversion", "sellGift", () => ({ "@type": "receivedGift", received_gift_id: "fixture", is_saved: true,
+    date: Math.floor(Date.now() / 1000) - 1, sell_star_count: 50, gift: { "@type": "sentGiftRegular", gift: { "@type": "gift" } } }),
+  async (session) => {
+    const review = await session.reviewProfileGiftConversion("42", "fixture");
+    return () => session.confirmProfileGiftConversion("42", "fixture", review!.confirmation);
+  }],
+];
+
+test.each(unknownOutcomeGifts)("reports a refusal of gift %s only for a rejected request", async (_, operation, gift, prepare) => {
+  let failure: Error = new TdError(400);
+  const { session, request } = harness((q) => {
+    switch (q["@type"]) {
+      case "getAuthorizationState": return { "@type": "authorizationStateReady" };
+      case "getMe": return { "@type": "user", id: 42 };
+      case "getChat": return { "@type": "chat", id: q.chat_id, title: "Fixture", type: { "@type": "chatTypePrivate", user_id: q.chat_id } };
+      case "getUser": return { "@type": "user", id: q.user_id, type: { "@type": "userTypeRegular" } };
+      case "getReceivedGift": return gift();
+      case "getReceivedGifts": return { "@type": "receivedGifts", gifts: [gift()] };
+      case "getOption": return { "@type": "optionValueInteger", value: String(q.name).endsWith("_min") ? "5"
+        : String(q.name).endsWith("_max") ? "500" : q.name === "gift_sell_period" ? 86400 : "800" };
+      case "getGiftUpgradePreview": return { "@type": "giftUpgradePreview", models: [{ "@type": "upgradedGiftModel", name: "Fixture model" }] };
+      case operation: throw failure;
+      default: throw new Error("Unexpected fixture query");
+    }
+  });
+  const sent = () => request.mock.calls.filter(([q]) => q["@type"] === operation).length;
+  try {
+    await vi.waitFor(() => expect(session.status().state).toBe("ready"));
+    await session.profileGifts("42");
+    for (const [error, outcome] of [[new TdError(400), "unavailable"], [new TdError(403), "unavailable"], [new TdError(429), "unavailable"],
+      [new TdError(500), "unknown"], [new TdTimeoutError(), "unknown"], [new Error("Connection closed"), "unknown"]] as const) {
+      failure = error;
+      const confirm = await prepare(session);
+      const before = sent();
+      await expect(confirm()).resolves.toBe(outcome);
+      await expect(confirm()).resolves.toBe("changed");
+      expect(sent()).toBe(before + 1);
+    }
+  } finally { await session.close(); }
+});
+
+// The request reaches Telegram, the answer does not: the next review must read the gift again.
+test.each([["details removal", 1], ["transfer", 2], ["upgrade", 3], ["conversion", 4]] as const)(
+  "does not offer gift %s again when the lost request had succeeded", async (_, index) => {
+  const [, operation, gift, prepare] = unknownOutcomeGifts[index];
+  let done = false;
+  const { session, request } = harness((q) => {
+    const current = done ? { "@type": "receivedGift", received_gift_id: "fixture", is_saved: true,
+      gift: { "@type": "sentGiftUpgraded", gift: { "@type": "upgradedGift", title: "Fixture gift" } } } : gift();
+    switch (q["@type"]) {
+      case "getAuthorizationState": return { "@type": "authorizationStateReady" };
+      case "getMe": return { "@type": "user", id: 42 };
+      case "getChat": return { "@type": "chat", id: q.chat_id, title: "Fixture", type: { "@type": "chatTypePrivate", user_id: q.chat_id } };
+      case "getUser": return { "@type": "user", id: q.user_id, type: { "@type": "userTypeRegular" } };
+      case "getReceivedGift": return current;
+      case "getReceivedGifts": return { "@type": "receivedGifts", gifts: [current] };
+      case "getOption": return { "@type": "optionValueInteger", value: 86400 };
+      case "getGiftUpgradePreview": return { "@type": "giftUpgradePreview", models: [{ "@type": "upgradedGiftModel", name: "Fixture model" }] };
+      case operation: done = true; throw new TdTimeoutError();
+      default: throw new Error("Unexpected fixture query");
+    }
+  });
+  try {
+    await vi.waitFor(() => expect(session.status().state).toBe("ready"));
+    await session.profileGifts("42");
+    await expect((await prepare(session))()).resolves.toBe("unknown");
+    const review = [() => session.reviewDropGiftDetails("42", "fixture"),
+      () => session.reviewProfileGiftTransfer("42", "fixture", "43"),
+      () => session.reviewProfileGiftUpgrade("42", "fixture"),
+      () => session.reviewProfileGiftConversion("42", "fixture")][index - 1];
+    await expect(review()).resolves.toBeNull();
+    expect(request.mock.calls.filter(([q]) => q["@type"] === operation)).toHaveLength(1);
+  } finally { await session.close(); }
+});
