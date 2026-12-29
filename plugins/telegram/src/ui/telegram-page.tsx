@@ -1,3 +1,4 @@
+import { formatAmount } from "./format-amount.ts";
 import { authorName, ownReplyHeading } from "./author-name.ts";
 import { CurrentPostingRights } from "./message-delivery.tsx";
 import { useTelegramLocale } from "./i18n/index.tsx";
@@ -4349,14 +4350,14 @@ export function TelegramPage({ live, boundChat, draftStorage, navigation, connec
               setLongDraftDelivery((previous) => ({ ...previous, [activeId]: undefined }));
               setSendStatus((previous) => ({ ...previous, [activeId]: undefined }));
             }}>{tr("Allow retry after checking the conversation")}</button>}
-            {live && paidStars !== undefined && <span>{attachment?.delivery?.date ? tr("Paid messages cannot be scheduled.") : tr("{0} Stars per message", [paidStars])}</span>}
+            {live && paidStars !== undefined && <span>{attachment?.delivery?.date ? tr("Paid messages cannot be scheduled.") : tr("{0} Stars per message", [formatAmount(paidStars, uiLocale)])}</span>}
             {live && paidStars !== undefined && paidReviewKey !== undefined && paidReview?.key === paidReviewKey && paidReview.attachment === attachment && <>
               <button type="button" onClick={() => setPaidReview(undefined)}>{tr("Cancel")}</button>
               <button type="button" disabled={!!replyDeleted || archivePreparing || sendingDraft} onClick={() => {
                 if (archivePicker.current?.isPreparing()) return;
                 setPaidReview(undefined);
                 void sendLive(live, activeId, draft.trim(), replyTarget?.id, attachment, paidStars);
-              }}>{tr("Send for ")}{plural(paidStars, "{0} Stars", "{0} Stars", [paidStars])}</button>
+              }}>{tr("Send for ")}{plural(paidStars, "{0} Stars", "{0} Stars", [formatAmount(paidStars, uiLocale)])}</button>
             </>}
             {canChooseMessageEffect && live?.loadMessageEffects && <ComposerActionEntry primary keepOpen><MessageEffectPicker menu key={`message-effect:${activeId}`} chatId={activeId}
               load={live.loadMessageEffects} selected={draftEffects[activeId]} disabled={sendingDraft}
@@ -4421,7 +4422,7 @@ export function InviteResult({ url, invite, join, refresh }: {
     <strong><bdi>{invite.title}</bdi></strong>
     <p>{tr(invite.kind)}{invite.memberCount === undefined ? "" : plural(invite.memberCount, " · {0} members", " · {0} members", [invite.memberCount.toLocaleString(uiLocale)])}</p>
     {subscription && <p>{subscription.reusable ? tr("Already paid for the current subscription period.")
-      : plural(subscription.stars, "{0} Stars every {1}. Renews until canceled.", "{0} Stars every {1}. Renews until canceled.", [subscription.stars.toLocaleString(uiLocale), formatStarBillingPeriod(subscription.period, uiLocale)])}</p>}
+      : plural(subscription.stars, "{0} Stars every {1}. Renews until canceled.", "{0} Stars every {1}. Renews until canceled.", [formatAmount(subscription.stars, uiLocale), formatStarBillingPeriod(subscription.period, uiLocale)])}</p>}
     {invite.mode === "subscription" && !subscription?.reusable && !payable && <p>
       <a href={canonicalTelegramInviteLink(url)} target="_blank" rel="noopener noreferrer">{tr("Open in Telegram to review the subscription")}</a>
     </p>}

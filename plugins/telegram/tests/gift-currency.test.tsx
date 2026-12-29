@@ -1,6 +1,5 @@
 // @vitest-environment jsdom
 // Одна валюта (gram_cent_count, сотые доли) называется одним словом — Gram — в покупке и в объявлении, на обоих языках.
-// Число форматируется по локали системы (здесь en), а не по языку интерфейса.
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, expect, test } from "vitest";
 import { TelegramLocaleProvider } from "../src/ui/i18n/index.tsx";
@@ -11,7 +10,7 @@ const none = { collections: async () => [] };
 
 test.each([
   ["en", "Gifts", "Browse gift catalog", "Browse resale listings", "Review purchase with Gram", "Confirm resale purchase", "Send Cake to Anna for 1.25 Gram?"],
-  ["ru", "Подарки", "Открыть каталог подарков", "Посмотреть подарки на перепродаже", "Проверить покупку за Gram", "Купить", "Отправить Cake — получатель: Anna — цена: 1.25 Gram?"],
+  ["ru", "Подарки", "Открыть каталог подарков", "Посмотреть подарки на перепродаже", "Проверить покупку за Gram", "Купить", "Отправить Cake — получатель: Anna — цена: 1,25 Gram?"],
 ] as const)("names Gram when buying a listing (%s)", async (language, gifts, catalog, browse, review, group, question) => {
   render(<TelegramLocaleProvider preference={language}><ProfileGifts id="42" recipient="Anna" actions={{ ...none,
     catalog: async () => [{ id: "13", title: "Cake", stars: 100, premiumOnly: false, resale: { count: 1 } }],
@@ -28,7 +27,7 @@ test.each([
 
 test.each([
   ["en", "Gifts", "Manage gift resale", "Listed at 1.25 Gram."],
-  ["ru", "Подарки", "Управление перепродажей подарка", "Цена: 1.25 Gram."],
+  ["ru", "Подарки", "Управление перепродажей подарка", "Цена: 1,25 Gram."],
 ] as const)("names Gram for the own listing (%s)", async (language, gifts, manage, listed) => {
   render(<TelegramLocaleProvider preference={language}><ProfileGifts id="42" actions={{ ...none,
     reviewListing: async () => null, confirmListing: async () => "changed" as const,

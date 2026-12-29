@@ -1,3 +1,4 @@
+import { formatAmount } from "./format-amount.ts";
 import { useTelegramLocale } from "./i18n/index.tsx";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import type { InviteDraft, InviteEditExpected, InviteEditResult, InviteMembersPage, InvitePage, ManagedInvite } from "../core/contract.ts";
@@ -184,7 +185,7 @@ export function ChatInvites({ chatId, actions }: { chatId: string; actions: Chat
             const qrUrl = canonicalTelegramInviteLink(row.link);
             return <li key={row.link}>
               <bdi>{label}</bdi>
-              {row.pricing && <p>{plural(row.pricing.stars, "{0} Stars every {1}", "{0} Stars every {1}", [row.pricing.stars.toLocaleString(uiLocale), formatStarBillingPeriod(row.pricing.period, uiLocale)])}</p>}
+              {row.pricing && <p>{plural(row.pricing.stars, "{0} Stars every {1}", "{0} Stars every {1}", [formatAmount(row.pricing.stars, uiLocale), formatStarBillingPeriod(row.pricing.period, uiLocale)])}</p>}
               <p>{row.uses}{row.limit ? ` / ${row.limit}` : ""}{tr(" joined")}{row.expiredMembers !== undefined && plural(row.expiredMembers, " · {0} expired subscriptions", " · {0} expired subscriptions", [row.expiredMembers.toLocaleString(uiLocale)])}
                 {row.approval && plural(row.pending, " · {0} pending", " · {0} pending", [row.pending])}
                 {row.expires > 0 && tr(" · Expires {0}", [new Date(row.expires * 1000).toLocaleString(uiLocale)])}</p>
@@ -220,7 +221,7 @@ export function ChatInvites({ chatId, actions }: { chatId: string; actions: Chat
             <legend>{editing ? tr("Edit invite link") : tr("New invite link")}</legend>
             <label>{tr("Name ")}<input ref={nameInput} maxLength={32} value={draft.name} onChange={(event) => updateDraft({ name: event.target.value })} /></label>
             {editing?.original.pricing
-              ? <p>{plural(editing.original.pricing.stars, "{0} Stars every {1}", "{0} Stars every {1}", [editing.original.pricing.stars.toLocaleString(uiLocale), formatStarBillingPeriod(editing.original.pricing.period, uiLocale)])}</p>
+              ? <p>{plural(editing.original.pricing.stars, "{0} Stars every {1}", "{0} Stars every {1}", [formatAmount(editing.original.pricing.stars, uiLocale), formatStarBillingPeriod(editing.original.pricing.period, uiLocale)])}</p>
               : <><label>{tr("Expires ")}<input type="datetime-local" value={draft.expiry} onChange={(event) => updateDraft({ expiry: event.target.value })} /></label>
             <label><input type="checkbox" checked={draft.approval} onChange={(event) => updateDraft({ approval: event.target.checked })} />{tr(" Require approval")}</label>
             {!draft.approval && <label>{tr("Member limit ")}<input type="number" min={0} max={99_999} value={draft.limit}

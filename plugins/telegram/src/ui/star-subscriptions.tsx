@@ -1,3 +1,4 @@
+import { formatAmount, formatStarAmount } from "./format-amount.ts";
 import { useTelegramLocale } from "./i18n/index.tsx";
 import { useRef, useState } from "react";
 import type { StarAmount, StarRevenueSummary, StarSubscription, StarTransaction, StarTransactionDirection } from "../core/contract.ts";
@@ -12,19 +13,14 @@ export function formatStarBillingPeriod(seconds: number, locale: "en" | "ru") {
 type SubscriptionPage = { subscriptions: StarSubscription[]; next: string;
   balance?: { stars: number; nanostars: number }; requiredStars?: number };
 
-function formatStarBalance({ stars, nanostars }: StarAmount) {
-  const whole = new Intl.NumberFormat("en").format(stars === 0 && nanostars < 0 ? -0 : stars);
-  const fraction = String(Math.abs(nanostars)).padStart(9, "0").replace(/0+$/, "");
-  return fraction ? `${whole}.${fraction}` : whole;
-}
 
 function StarRevenueChart({ series }: { series: NonNullable<StarRevenueSummary["daily"]>[number] }) {
-  const { t: tr, plural } = useTelegramLocale();
+  const { locale: uiLocale, t: tr, plural } = useTelegramLocale();
   const [visible, setVisible] = useState(14);
   const points = series.points.slice(-visible).reverse();
   const scale = Math.max(1, ...points.map(({ stars }) => Math.abs(stars)));
   const dateFormat = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeZone: "UTC" });
-  const numberFormat = new Intl.NumberFormat(undefined, { maximumFractionDigits: 9 });
+  const numberFormat = { format: (value: number) => formatAmount(value, uiLocale, 9) };
   return <section aria-label={series.name}>
     <h4><bdi>{series.name}</bdi></h4>
     <ul>{points.map(({ date, stars }) => <li key={date}>
@@ -116,9 +112,9 @@ export function StarTransactions({ load, subscription, openSource, revenue, load
     {busy && <p role="status">{tr("Loading Stars transactions…")}</p>}
     {page === null && <p>{tr("Stars transactions are unavailable.")}</p>}
     {summary && <dl aria-label={tr("Channel Stars revenue summary")}>
-      <dt>{tr("Total earned")}</dt><dd>{plural(summary.total.stars + summary.total.nanostars / 1e9, "{0} Stars", "{0} Stars", [formatStarBalance(summary.total)])}</dd>
-      <dt>{tr("Current balance")}</dt><dd>{plural(summary.current.stars + summary.current.nanostars / 1e9, "{0} Stars", "{0} Stars", [formatStarBalance(summary.current)])}</dd>
-      <dt>{tr("Available to withdraw")}</dt><dd>{plural(summary.available.stars + summary.available.nanostars / 1e9, "{0} Stars", "{0} Stars", [formatStarBalance(summary.available)])}</dd>
+      <dt>{tr("Total earned")}</dt><dd>{plural(summary.total.stars + summary.total.nanostars / 1e9, "{0} Stars", "{0} Stars", [formatStarAmount(summary.total, uiLocale)])}</dd>
+      <dt>{tr("Current balance")}</dt><dd>{plural(summary.current.stars + summary.current.nanostars / 1e9, "{0} Stars", "{0} Stars", [formatStarAmount(summary.current, uiLocale)])}</dd>
+      <dt>{tr("Available to withdraw")}</dt><dd>{plural(summary.available.stars + summary.available.nanostars / 1e9, "{0} Stars", "{0} Stars", [formatStarAmount(summary.available, uiLocale)])}</dd>
       <dt>{tr("Withdrawal status")}</dt><dd>{!summary.withdrawalEnabled ? tr("Unavailable")
         : summary.nextWithdrawalIn > 0 ? tr("Cooldown: {0}", [formatStarBillingPeriod(summary.nextWithdrawalIn, uiLocale)]) : tr("Enabled")}</dd>
     </dl>}
@@ -126,12 +122,12 @@ export function StarTransactions({ load, subscription, openSource, revenue, load
       <summary>{tr("Daily Stars revenue")}</summary>
       {summary.daily.map((series, index) => <StarRevenueChart key={index} series={series} />)}
     </details>}
-    {!summary && revenue && page?.balance && <p>{tr("Channel balance: ")}{plural(page.balance.stars + page.balance.nanostars / 1e9, "{0} Stars", "{0} Stars", [formatStarBalance(page.balance)])}</p>}
+    {!summary && revenue && page?.balance && <p>{tr("Channel balance: ")}{plural(page.balance.stars + page.balance.nanostars / 1e9, "{0} Stars", "{0} Stars", [formatStarAmount(page.balance, uiLocale)])}</p>}
     {page && !page.transactions.length && <p>{tr("No Stars transactions on this page.")}</p>}
     {page && !!page.transactions.length && <ul aria-label={tr("Stars transactions")}>
       {page.transactions.map((row) => <li key={JSON.stringify([row.id, row.date, row.refund])}>
         {row.refund ? tr("Refund · ") : ""}{row.label}{row.product && <> · <bdi>{row.product}</bdi></>}
-        <div>{plural(row.amount.stars + row.amount.nanostars / 1e9, "{0} Stars", "{0} Stars", [formatStarBalance(row.amount)])}{" · "}{new Date(row.date * 1000).toLocaleString(uiLocale)}</div>
+        <div>{plural(row.amount.stars + row.amount.nanostars / 1e9, "{0} Stars", "{0} Stars", [formatStarAmount(row.amount, uiLocale)])}{" · "}{new Date(row.date * 1000).toLocaleString(uiLocale)}</div>
         <StarTransactionDetails row={row} openSource={openSource} />
       </li>)}
     </ul>}
@@ -198,12 +194,12 @@ export function StarSubscriptions({ load, edit, loadTransactions, openSource }: 
     {busy && <p role="status">{tr("Loading Stars subscriptions…")}</p>}
     {status && <p role="status">{tr(status)}</p>}
     {page === null && <p>{tr("Stars subscriptions are unavailable.")}</p>}
-    {page?.balance && <p>{tr("Balance: ")}{plural(page.balance.stars + page.balance.nanostars / 1e9, "{0} Stars", "{0} Stars", [formatStarBalance(page.balance)])}</p>}
-    {!!page?.requiredStars && <p>{tr("Needed for upcoming renewals: ")}{plural(page.requiredStars, "{0} Stars", "{0} Stars", [page.requiredStars.toLocaleString(uiLocale)])}</p>}
+    {page?.balance && <p>{tr("Balance: ")}{plural(page.balance.stars + page.balance.nanostars / 1e9, "{0} Stars", "{0} Stars", [formatStarAmount(page.balance, uiLocale)])}</p>}
+    {!!page?.requiredStars && <p>{tr("Needed for upcoming renewals: ")}{plural(page.requiredStars, "{0} Stars", "{0} Stars", [formatAmount(page.requiredStars, uiLocale)])}</p>}
     {page && !page.subscriptions.length && <p>{tr("No subscriptions on this page.")}</p>}
     {page && !!page.subscriptions.length && <ul aria-label={tr("Stars subscriptions")}>
       {page.subscriptions.map((row) => <li key={row.id}>
-        <bdi>{row.title}</bdi> · {plural(row.stars, "{0} Stars every {1}", "{0} Stars every {1}", [row.stars.toLocaleString(uiLocale), formatStarBillingPeriod(row.period, uiLocale)])}
+        <bdi>{row.title}</bdi> · {plural(row.stars, "{0} Stars every {1}", "{0} Stars every {1}", [formatAmount(row.stars, uiLocale), formatStarBillingPeriod(row.period, uiLocale)])}
         {row.expires > 0 && <p>{tr("Paid through ")}{new Date(row.expires * 1000).toLocaleDateString(uiLocale)}</p>}
         <p>{row.canceledByBot ? tr("Canceled by bot") : row.canceled ? tr("Renewal canceled") : row.expiring ? tr("Expiring") : tr("Renewal enabled")}</p>
         {loadTransactions && <>

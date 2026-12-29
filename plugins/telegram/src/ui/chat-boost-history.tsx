@@ -1,3 +1,4 @@
+import { formatAmount } from "./format-amount.ts";
 import { useTelegramLocale } from "./i18n/index.tsx";
 import { useRef, useState } from "react";
 import type { ChatBoostPage } from "../core/contract.ts";
@@ -64,7 +65,7 @@ export function ChatBoostHistory({ id, load }: { id: string; load: LoadChatBoost
         {page.boosts.map((boost) => <li key={boost.id}>
           {boost.name && <><bdi>{boost.name}</bdi> · </>}
           {tr(boostSources[boost.source])} · {boost.count} {plural(boost.count, "boost", "boosts")}
-          {boost.stars && <> · {plural(boost.stars, "{0} Stars", "{0} Stars", [boost.stars.toLocaleString(uiLocale)])}</>}
+          {boost.stars && <> · {plural(boost.stars, "{0} Stars", "{0} Stars", [formatAmount(boost.stars, uiLocale)])}</>}
           {boost.unclaimed && tr(" · Unclaimed")}
           {boost.startedAt > 0 && <>{tr(" · Applied ")}<BoostDate seconds={boost.startedAt} /></>}
           {tr(" · Expires ")}<BoostDate seconds={boost.expiresAt} />

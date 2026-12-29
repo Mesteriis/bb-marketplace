@@ -1,3 +1,4 @@
+import { formatAmount } from "./format-amount.ts";
 import { ownReplyHeading } from "./author-name.ts";
 import { useUnsavedWork } from "./unsaved-work.ts";
 import { useTelegramLocale } from "./i18n/index.tsx";
@@ -1242,7 +1243,7 @@ export function MediaComposer({ actions, voice, audio, videoNote, otherMedia, ph
       {!fileAlbum && albumCost !== undefined && album.length >= 2 && <p>
         {deliveryTime ? tr("Paid messages cannot be scheduled.")
           : albumCost > maxPaidAlbumStars ? tr("This album exceeds Telegram’s Stars limit.")
-            : tr("{0} Stars per item, {1} Stars total", [paidMessageStars, albumCost])}
+            : tr("{0} Stars per item, {1} Stars total", [formatAmount(paidMessageStars!, uiLocale), formatAmount(albumCost, uiLocale)])}
       </p>}
       {albumEffects && canApplyAlbumEffect && album.length >= 2 && <MessageEffectPicker
         {...albumEffects} subject="album" selected={albumEffect} choose={setAlbumEffect} disabled={busy} />}
@@ -1304,8 +1305,8 @@ export function MediaComposer({ actions, voice, audio, videoNote, otherMedia, ph
           return albumDelivery ? albumActions.sendAlbum(sharedCaption, photos, albumDelivery) : albumActions.sendAlbum(sharedCaption, photos);
         }, albumReply)}>{fileAlbum ? documents ? scheduledMedia ? tr("Schedule document album") : tr("Send document album")
           : scheduledMedia ? tr("Schedule audio album") : tr("Send audio album")
-          : albumCost !== undefined && album.length >= 2 ? plural(albumCost, "Send album for {0} Stars", "Send album for {0} Stars", [albumCost]) : paidStars === undefined ? scheduledMedia ? tr("Schedule album") : tr("Send album")
-          : plural(paidStars, "{0} {1} for {2} Stars", "{0} {1} for {2} Stars", [deliveryTime ? tr("Schedule") : tr("Publish"), tr(album.length === 1 ? album[0]!.kind : "album"), paidStars.toLocaleString(uiLocale)])}</button>
+          : albumCost !== undefined && album.length >= 2 ? plural(albumCost, "Send album for {0} Stars", "Send album for {0} Stars", [formatAmount(albumCost, uiLocale)]) : paidStars === undefined ? scheduledMedia ? tr("Schedule album") : tr("Send album")
+          : plural(paidStars, "{0} {1} for {2} Stars", "{0} {1} for {2} Stars", [deliveryTime ? tr("Schedule") : tr("Publish"), tr(album.length === 1 ? album[0]!.kind : "album"), formatAmount(paidStars, uiLocale)])}</button>
     </>}
     {panel === "voice" && <VoiceNoteControls note={note} capture={capture} disabled={busy} scheduled={!!deliveryTime}
       record={() => record("voice")} choose={(file) => void chooseVoice(file)}

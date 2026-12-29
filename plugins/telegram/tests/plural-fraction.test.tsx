@@ -27,5 +27,5 @@ test("agrees the amount of a single transaction", async () => {
   ] }) as never} /></TelegramLocaleProvider>);
   fireEvent.click(screen.getByRole("button", { name: "Показать операции со звёздами" }));
   const list = await screen.findByRole("list", { name: "Операции со звёздами" });
-  expect(Array.from(list.querySelectorAll("li > div"), (row) => row.textContent?.split(" · ")[0])).toEqual(["1.5 звезды", "1 звезда"]);
+  expect(Array.from(list.querySelectorAll("li > div"), (row) => row.textContent?.split(" · ")[0])).toEqual(["1,5 звезды", "1 звезда"]);
 });

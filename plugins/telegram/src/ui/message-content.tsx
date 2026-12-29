@@ -1,3 +1,4 @@
+import { formatAmount } from "./format-amount.ts";
 import type { VoiceTranscriptData } from "../core/contract.ts";
 import { MessageSquare } from "lucide-react";
 import { useTelegramLocale } from "./i18n/index.tsx";
@@ -84,7 +85,7 @@ function PaidMediaPurchase({ chatId, messageId, stars }: { chatId: string; messa
   }
   return <>
     {review ? <div role="group" aria-label={tr("Review paid media purchase")}>
-      <p>{tr("Spend ")}{stars.toLocaleString(uiLocale)}{tr(" Stars to unlock this media?")}</p>
+      <p>{tr("Spend ")}{formatAmount(stars, uiLocale)}{tr(" Stars to unlock this media?")}</p>
       <button type="button" className="mtg-action" disabled={busy} onClick={() => void confirm()}>{tr("Confirm media purchase")}</button>
       <button type="button" className="mtg-action" disabled={busy} onClick={() => setReview(false)}>{tr("Cancel media purchase")}</button>
     </div> : result !== "paid" && result !== "pending" && <button type="button" className="mtg-action"
@@ -279,7 +280,7 @@ function MessageBody({ chatId, message, autoplayLimits, mediaTimestamp, replyPla
       styles={message.styles} customEmoji={message.customEmoji} />;
     return <>{preamble}{message.captionAboveMedia && caption}
       <section aria-label={tr("Paid media")}>
-        {locked && <p>{tr("Locked · ")}{plural(stars, "{0} Stars", "{0} Stars", [stars.toLocaleString(uiLocale)])}</p>}
+        {locked && <p>{tr("Locked · ")}{plural(stars, "{0} Stars", "{0} Stars", [formatAmount(stars, uiLocale)])}</p>}
         <ul>{items.map((item, index) => <li key={`${index}:${item.reference?.fileId ?? item.kind}`}>
           <PaidAttachment item={item} chatId={chatId} messageId={message.id}
             loadPhoto={actionable ? loadPhoto : undefined} loadVideoStream={actionable ? loadVideoStream : undefined} />

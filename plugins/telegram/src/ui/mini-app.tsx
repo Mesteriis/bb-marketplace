@@ -1,3 +1,4 @@
+import { formatAmount } from "./format-amount.ts";
 import { MiniAppConsole, miniAppConsoleEvents, type MiniAppConsoleEvent } from "./mini-app-console.tsx";
 import { readMiniAppLaunchPreference, saveMiniAppLaunchPreference, type MiniAppLaunchPreference } from "./mini-app-launch-preferences.ts";
 import { useTelegramLocale } from "./i18n/index.tsx";
@@ -1918,7 +1919,7 @@ export function MiniAppDialog({ target, launch, close, closeSession, sendData, h
     {invoice && !confirmClose && <section aria-label={tr("Mini App invoice")}>
       <h3><bdi>{invoice.details.title}</bdi></h3>
       {invoice.details.description && <p dir="auto">{invoice.details.description}</p>}
-      <p>{plural(invoice.details.stars, "{0} Stars", "{0} Stars", [invoice.details.stars.toLocaleString(uiLocale)])}{invoice.details.billingPeriodSeconds
+      <p>{plural(invoice.details.stars, "{0} Stars", "{0} Stars", [formatAmount(invoice.details.stars, uiLocale)])}{invoice.details.billingPeriodSeconds
         ? tr(" every {0}", [formatStarBillingPeriod(invoice.details.billingPeriodSeconds, uiLocale)]) : ""}</p>
       {invoice.details.billingPeriodSeconds && <p>{tr("Telegram will charge this amount again each billing period until you cancel.")}</p>}
       {sessionActions?.payInvoice
