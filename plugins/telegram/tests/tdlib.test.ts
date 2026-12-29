@@ -7472,6 +7472,7 @@ test("opens a channel's linked direct messages and rechecks that a text send is 
   expect(review).toEqual({ userId: "8", name: "Fixture 8", role: "left" });
   await expect(session.changeChannelInboxBan("-42", "-43", "7", review)).resolves.toBe("changed");
   expect(request.mock.calls.filter(([query]) => query["@type"] === "setChatMemberStatus")).toHaveLength(0);
+  await expectUnconfirmed(request, "setChatMemberStatus", "unavailable", () => session.changeChannelInboxBan("-42", "-43", "8", review));
   await expect(session.changeChannelInboxBan("-42", "-43", "8", review)).resolves.toBe("updated");
   const banned = (await session.channelInboxBan("-42", "-43", "8"))!;
   expect(banned).toMatchObject({ role: "banned", expires: 0 });
@@ -9315,6 +9316,7 @@ test("processes the community request queue only when all pages match the review
     await expect(session.decideCommunityAddRequests({ ...input, expected: expected.slice(0, 1) })).resolves.toBe("changed");
     expect(request.mock.calls.some(([query]) => query["@type"] === "processCommunityAddChatRequests")).toBe(false);
     secondDate--;
+    await expectUnconfirmed(request, "processCommunityAddChatRequests", "unavailable", () => session.decideCommunityAddRequests(input));
     await expect(session.decideCommunityAddRequests(input)).resolves.toBe("saved");
     expect(request).toHaveBeenCalledWith({ "@type": "processCommunityAddChatRequests", community_id: 7, approve: true });
     expect(request).toHaveBeenCalledWith({ "@type": "getCommunityAddChatRequests", community_id: 7, offset: "second", limit: 20 });
@@ -9354,6 +9356,7 @@ test("processes only a matching pending community chat request for an administra
     allowed = false;
     await expect(session.decideCommunityAddRequest(decision)).resolves.toBe("unavailable");
     allowed = true;
+    await expectUnconfirmed(request, "processCommunityAddChatRequest", "unavailable", () => session.decideCommunityAddRequest(decision));
     await expect(session.decideCommunityAddRequest(decision)).resolves.toBe("saved");
     expect(request.mock.calls.flatMap(([query]) => query["@type"] === "processCommunityAddChatRequest" ? [query] : [])).toEqual([
       { "@type": "processCommunityAddChatRequest", community_id: 7, chat_id: -42, approve: true },
@@ -9553,7 +9556,9 @@ test("changes community membership only for authorized, current chat references"
     allowed = false;
     await expect(session.changeCommunityChat({ id: "7", chat: "-42", action: "remove", expectedHidden: true })).resolves.toBe("unavailable");
     allowed = true;
+    await expectUnconfirmed(request, "addCommunityChat", "unavailable", () => session.changeCommunityChat({ id: "7", chat: "-43", action: "add", hidden: false }));
     await expect(session.changeCommunityChat({ id: "7", chat: "-43", action: "add", hidden: false })).resolves.toBe("saved");
+    await expectUnconfirmed(request, "removeCommunityChat", "unavailable", () => session.changeCommunityChat({ id: "7", chat: "-42", action: "remove", expectedHidden: true }));
     await expect(session.changeCommunityChat({ id: "7", chat: "-42", action: "remove", expectedHidden: true })).resolves.toBe("saved");
     expect(request.mock.calls.map(([query]) => query).filter(({ "@type": type }) => type === "addCommunityChat" || type === "removeCommunityChat"))
       .toEqual([{ "@type": "addCommunityChat", community_id: 7, chat_id: -43, is_hidden: false },

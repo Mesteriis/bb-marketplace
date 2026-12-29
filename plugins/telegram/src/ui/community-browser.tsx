@@ -40,10 +40,10 @@ export type CommunityActions = {
     stream: (id: string, video: CommunityAvatarVideo) => Promise<string> };
   notifications?: (id: string) => Promise<ChatNotificationState | null>;
   changeNotification?: (input: CommunityNotificationChange) => Promise<"saved" | "changed" | "unavailable">;
-  changeChat?: (input: CommunityChatChange) => Promise<"saved" | "requested" | "changed" | "unavailable">;
+  changeChat?: (input: CommunityChatChange) => Promise<"saved" | "requested" | "changed" | "unavailable" | "unknown">;
   requests?: (id: string, offset: string) => Promise<CommunityRequests | null>;
-  decideAll?: (input: CommunityRequestBatch) => Promise<"saved" | "changed" | "unavailable">;
-  decide?: (input: CommunityRequestDecision) => Promise<"saved" | "changed" | "unavailable">;
+  decideAll?: (input: CommunityRequestBatch) => Promise<"saved" | "changed" | "unavailable" | "unknown">;
+  decide?: (input: CommunityRequestDecision) => Promise<"saved" | "changed" | "unavailable" | "unknown">;
 };
 
 function CommunityFolders({ id, actions }: { id: string; actions: NonNullable<CommunityActions["folders"]> }) {
@@ -383,7 +383,10 @@ function CommunityRequestQueue({ id, requests, decide, decideAll, refresh }: {
     try {
       const result = await decideAll(batch);
       if (result === "unavailable") setError("Could not process these requests.");
-      else {
+      else if (result === "unknown") {
+        await load("");
+        setError("Could not confirm. Check the pending requests before retrying.");
+      } else {
         setNotice(result === "changed" ? "The pending requests changed in Telegram. Review the updated queue."
           : batch.approve ? "Pending requests approved." : "Pending requests declined.");
         await load("");
@@ -419,7 +422,10 @@ function CommunityRequestQueue({ id, requests, decide, decideAll, refresh }: {
         try {
           const result = await decide(review.input);
           if (result === "unavailable") setError("Could not process the request.");
-          else {
+          else if (result === "unknown") {
+            await load("");
+            setError("Could not confirm. Check the pending requests before retrying.");
+          } else {
             setNotice(result === "changed" ? "The request changed in Telegram." : review.input.approve ? "Request approved." : "Request declined.");
             await load("");
             if (result === "saved" && review.input.approve) refresh();
@@ -507,7 +513,8 @@ function CommunityMembership({ group, chats, candidates, changeChat, refresh }: 
             setAvailable((current) => current?.filter(({ id }) => id !== review.input.chat));
             setChat("");
           }
-          else setError(result === "changed" ? "The chat list changed in Telegram. Reload before trying again." : "Could not update the chat list.");
+          else setError(result === "changed" ? "The chat list changed in Telegram. Reload before trying again."
+            : result === "unknown" ? "Could not confirm. Check the chat list before retrying." : "Could not update the chat list.");
         } catch { setError("Telegram did not confirm the change. Reload before trying again."); }
         finally { setBusy(false); }
       }}>{review.input.action === "add" ? canAddDirectly ? tr("Confirm add chat") : tr("Send chat suggestion") : tr("Confirm remove chat")}</button>

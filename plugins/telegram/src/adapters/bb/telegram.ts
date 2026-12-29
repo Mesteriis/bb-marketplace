@@ -13735,7 +13735,7 @@ export function createTelegram(
         return "saved";
       } finally { changingCommunity = false; }
     },
-    async changeCommunityChat(input: CommunityChatChange): Promise<"saved" | "requested" | "changed" | "unavailable"> {
+    async changeCommunityChat(input: CommunityChatChange): Promise<"saved" | "requested" | "changed" | "unavailable" | "unknown"> {
       const parsed = communityChatChange.safeParse(input);
       if (!parsed.success || state.state !== "ready" || changingCommunity) return "unavailable";
       const change = parsed.data;
@@ -13762,14 +13762,16 @@ export function createTelegram(
           }
         }
         if (state !== initial) return "unavailable";
-        const result = await request(change.action === "add"
-          ? { "@type": "addCommunityChat", community_id, chat_id, is_hidden: change.hidden }
-          : { "@type": "removeCommunityChat", community_id, chat_id }).catch((error: unknown) => {
-          if (change.action === "add" && error instanceof TdError && error.communityRequestCreated) return undefined;
-          throw error;
-        });
-        if (result === undefined) return "requested";
-        if (result["@type"] !== "ok") return "unavailable";
+        try {
+          const result = await request(change.action === "add"
+            ? { "@type": "addCommunityChat", community_id, chat_id, is_hidden: change.hidden }
+            : { "@type": "removeCommunityChat", community_id, chat_id });
+          if (result["@type"] !== "ok" || state !== initial) return "unknown";
+        } catch (error) {
+          // Telegram answers with this error when it turned the addition into a request to the administrators.
+          if (change.action === "add" && error instanceof TdError && error.communityRequestCreated) return "requested";
+          return rejectedByTelegram(error) ? "unavailable" : "unknown";
+        }
         notifyChatChanged();
         return "saved";
       } finally { changingCommunity = false; }
@@ -13791,7 +13793,7 @@ export function createTelegram(
       }));
       return state.state === "ready" ? { next: page.next, requests } : null;
     },
-    async decideCommunityAddRequests(input: CommunityRequestBatch): Promise<"saved" | "changed" | "unavailable"> {
+    async decideCommunityAddRequests(input: CommunityRequestBatch): Promise<"saved" | "changed" | "unavailable" | "unknown"> {
       const parsed = communityRequestBatch.safeParse(input);
       if (!parsed.success || state.state !== "ready" || changingCommunity) return "unavailable";
       const { id, expected, approve } = parsed.data;
@@ -13817,13 +13819,12 @@ export function createTelegram(
         } while (offset);
         if (state.state !== "ready") return "unavailable";
         if (reviewed.size) return "changed";
-        const result = await request({ "@type": "processCommunityAddChatRequests", community_id, approve });
-        if (result["@type"] !== "ok") return "unavailable";
-        notifyChatChanged();
-        return "saved";
+        const sent = await dispatch({ "@type": "processCommunityAddChatRequests", community_id, approve });
+        if (sent !== "refused") notifyChatChanged();
+        return changeOutcome(sent, "saved" as const);
       } finally { changingCommunity = false; }
     },
-    async decideCommunityAddRequest(input: CommunityRequestDecision): Promise<"saved" | "changed" | "unavailable"> {
+    async decideCommunityAddRequest(input: CommunityRequestDecision): Promise<"saved" | "changed" | "unavailable" | "unknown"> {
       const parsed = communityRequestDecision.safeParse(input);
       if (!parsed.success || state.state !== "ready" || changingCommunity) return "unavailable";
       const { id, chat, date, sender, hidden, offset, approve } = parsed.data;
@@ -13836,8 +13837,7 @@ export function createTelegram(
         const page = await communityRequestPage(community_id, offset);
         if (!page || state.state !== "ready") return "unavailable";
         if (!page.requests.some((row) => row.chat === chat && row.date === date && row.sender === sender && row.hidden === hidden)) return "changed";
-        const result = await request({ "@type": "processCommunityAddChatRequest", community_id, chat_id, approve });
-        return result["@type"] === "ok" ? "saved" : "unavailable";
+        return changeOutcome(await dispatch({ "@type": "processCommunityAddChatRequest", community_id, chat_id, approve }), "saved" as const);
       } finally { changingCommunity = false; }
     },
     async profileAudio(id: string, offset: number): Promise<ProfileAudioPage | null> {
@@ -14895,8 +14895,7 @@ export function createTelegram(
         notifyChatChanged();
         return "updated";
       } catch (error) {
-        return !dispatched || !accepted && error instanceof TdError && error.code >= 400 && error.code < 500
-          ? "unavailable" : "unknown";
+        return !dispatched || !accepted && rejectedByTelegram(error) ? "unavailable" : "unknown";
       } finally {
         changingInboxBans.delete(key);
       }

@@ -6455,5 +6455,6 @@
   "Do not pay": "Не оплачивать",
   "Could not confirm. Check the setting before retrying.": "Не удалось подтвердить. Проверьте настройку перед повтором.",
   "Could not confirm. Check the bot access before retrying.": "Не удалось подтвердить. Проверьте доступ бота перед повтором.",
-  "Could not confirm. Check the folder before retrying.": "Не удалось подтвердить. Проверьте папку перед повтором."
+  "Could not confirm. Check the folder before retrying.": "Не удалось подтвердить. Проверьте папку перед повтором.",
+  "Could not confirm. Check the pending requests before retrying.": "Не удалось подтвердить. Проверьте заявки перед повтором."
 }
