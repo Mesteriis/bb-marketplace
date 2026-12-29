@@ -359,11 +359,7 @@ function CommunityRequestQueue({ id, requests, decide, decideAll, refresh }: {
       setPage((current) => next && offset && current ? {
         ...next, requests: [...current.requests, ...next.requests.filter((row) => !current.requests.some(({ chat }) => chat === row.chat))],
       } : next);
-      return true;
-    } catch {
-      setError("Could not load pending requests.");
-      return false;
-    }
+    } catch { setError("Could not load pending requests."); }
   }
 
   async function fetch(offset: string) {
@@ -388,9 +384,8 @@ function CommunityRequestQueue({ id, requests, decide, decideAll, refresh }: {
       const result = await decideAll(batch);
       if (result === "unavailable") setError("Could not process these requests.");
       else if (result === "unknown") {
-        const read = await load("");
+        await load("");
         setError("Could not confirm. Check the pending requests before retrying.");
-        if (!read) setNotice("Could not load pending requests.");
       } else {
         setNotice(result === "changed" ? "The pending requests changed in Telegram. Review the updated queue."
           : batch.approve ? "Pending requests approved." : "Pending requests declined.");
@@ -428,9 +423,8 @@ function CommunityRequestQueue({ id, requests, decide, decideAll, refresh }: {
           const result = await decide(review.input);
           if (result === "unavailable") setError("Could not process the request.");
           else if (result === "unknown") {
-            const read = await load("");
+            await load("");
             setError("Could not confirm. Check the pending requests before retrying.");
-            if (!read) setNotice("Could not load pending requests.");
           } else {
             setNotice(result === "changed" ? "The request changed in Telegram." : review.input.approve ? "Request approved." : "Request declined.");
             await load("");
