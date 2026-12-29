@@ -131,7 +131,7 @@ export function StarTransactions({ load, subscription, openSource, revenue, load
     {page && !!page.transactions.length && <ul aria-label={tr("Stars transactions")}>
       {page.transactions.map((row) => <li key={JSON.stringify([row.id, row.date, row.refund])}>
         {row.refund ? tr("Refund · ") : ""}{row.label}{row.product && <> · <bdi>{row.product}</bdi></>}
-        <div>{formatStarBalance(row.amount)}{tr(" Stars · ")}{new Date(row.date * 1000).toLocaleString(uiLocale)}</div>
+        <div>{plural(row.amount.stars + row.amount.nanostars / 1e9, "{0} Stars", "{0} Stars", [formatStarBalance(row.amount)])}{" · "}{new Date(row.date * 1000).toLocaleString(uiLocale)}</div>
         <StarTransactionDetails row={row} openSource={openSource} />
       </li>)}
     </ul>}

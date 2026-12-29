@@ -43,8 +43,9 @@ export function makeTelegramTranslator(language: TelegramLanguage): Translate {
   const rules = new Intl.PluralRules(language);
   const plural: Plural = (count, one, other, values) => {
     const forms = language === "ru" ? (russianForms as Record<string, string[]>)[keyOf(other)] : undefined;
-    // Fractions fall under "other" and read like the numbers 2 to 4.
-    const category = rules.select(count);
+    // Fractions fall under "other" and read like the numbers 2 to 4. PluralRules rounds to three digits
+    // first, which would read 1.000000005 as one, so a fraction never reaches it.
+    const category = Number.isInteger(count) ? rules.select(count) : "other";
     const form = forms?.[category === "one" ? 0 : category === "many" ? 2 : 1];
     return form ? fill(inPlaceOf(other, form.trim()), values) : translate(count === 1 ? one : other, values);
   };
