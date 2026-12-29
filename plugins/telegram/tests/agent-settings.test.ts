@@ -1,4 +1,5 @@
 import { localMigrations } from "../src/adapters/bb/local-store.ts";
+import { unconfirmedGiftSendMigration } from "../src/adapters/bb/unconfirmed-gift-sends.ts";
 import { embedMigration } from "../src/adapters/bb/embed-resources.ts";
 import { miniAppAgentTool } from "../src/adapters/bb/mini-app-agent.ts";
 import { miniAppDeviceStorageMigration, miniAppLocationAccessMigration } from "../src/adapters/bb/mini-app-device-storage.ts";
@@ -156,7 +157,7 @@ test.runIf(process.platform === "darwin")("switches account databases and refuse
   let secondAccountId = 8;
   let transcriptionSignal: AbortSignal | undefined;
   try {
-    for (const sql of [...channelPostReceiptMigrations, privateHistoryMigration, privateMediaMigration, miniAppDeviceStorageMigration, miniAppLocationAccessMigration, embedMigration, ...localMigrations]) database.exec(sql);
+    for (const sql of [...channelPostReceiptMigrations, privateHistoryMigration, privateMediaMigration, miniAppDeviceStorageMigration, miniAppLocationAccessMigration, embedMigration, ...localMigrations, unconfirmedGiftSendMigration]) database.exec(sql);
     vi.spyOn(bb.storage, "database").mockReturnValue(database);
     vi.spyOn(bb.storage, "migrate").mockImplementation(() => {});
     vi.spyOn(tdjson, "findTdjsonLibrary").mockReturnValue("fixture");
