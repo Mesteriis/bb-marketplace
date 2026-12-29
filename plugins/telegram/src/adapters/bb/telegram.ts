@@ -61,7 +61,7 @@ import type { SavedSourcePage, ForwardAlbum, ForwardPresentation, ScheduledAlbum
 import { chatMemberInviteLimit, type ChatMemberInviteOutcome, type NewChatAudience, type NewChatPrivacy } from "../../core/contract.ts";
 import type { PersonalChannelChange, PersonalChannelSettings } from "../../core/contract.ts";
 import { readTelegramFile, streamTelegramFile } from "./telegram-file.ts";
-import { canonicalTelegramBotStartLink, canonicalTelegramFolderInviteLink, canonicalTelegramInviteLink, canonicalTelegramMessageLink, canonicalTelegramPublicChatLink, canonicalTelegramWallpaperLink, isTelegramInviteLink, publicChatReference } from "../../core/public-chat-reference.ts";
+import { canonicalTelegramBotStartLink, canonicalTelegramFolderInviteLink, canonicalTelegramInviteLink, telegramInviteCode, canonicalTelegramMessageLink, canonicalTelegramPublicChatLink, canonicalTelegramWallpaperLink, isTelegramInviteLink, publicChatReference } from "../../core/public-chat-reference.ts";
 import type { InstantViewJoinTarget } from "../../core/contract.ts";
 import { maskSpoilers, previewMessageText } from "../../core/message-spoilers.ts";
 import type { AntiSpamReportResult } from "../../core/contract.ts";
@@ -15920,7 +15920,8 @@ export function createTelegram(
         const subscribing = expected.mode === "subscription";
         // The in-memory records of a session without a database belong to its one account.
         const account = options.invitePayments ? await accountId().catch((error) => { if (subscribing) throw error; return ""; }) : "";
-        const inviteHash = createHash("sha256").update(invite_link).digest("hex");
+        const code = telegramInviteCode(invite_link)!;
+        const inviteHash = createHash("sha256").update(code).digest("hex");
         const unconfirmed = invitePayments.find(account, inviteHash);
         // The invite read again may show that the unconfirmed payment went through: joining then costs nothing.
         const alreadyPaid = subscribing && !!unconfirmed && (current.subscription?.reusable === true
@@ -15933,9 +15934,9 @@ export function createTelegram(
               || terms.reusable !== reviewed.reusable || terms.payable !== reviewed.payable) return "refused";
             if (!terms.reusable) {
               if (!terms.payable || !read?.formId) return "refused";
-              if (payingSubscriptionInvites.has(invite_link)) return "unknown";
+              if (payingSubscriptionInvites.has(code)) return "unknown";
               if (unconfirmed && !repeatPayment) return "confirm_repeat";
-              payingSubscriptionInvites.add(invite_link);
+              payingSubscriptionInvites.add(code);
               try {
                 // Stored before the Stars can leave, so a restart cannot forget the attempt.
                 if (!unconfirmed) invitePayments.save(account, { inviteHash, stars: terms.stars, createdAt: Date.now() });
@@ -15954,7 +15955,7 @@ export function createTelegram(
                 if (!unconfirmed) invitePayments.clear(account, inviteHash);
                 return "refused";
               } finally {
-                payingSubscriptionInvites.delete(invite_link);
+                payingSubscriptionInvites.delete(code);
               }
             }
           }

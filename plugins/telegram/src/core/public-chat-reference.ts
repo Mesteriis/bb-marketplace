@@ -279,6 +279,11 @@ export function canonicalTelegramInviteLink(value: string): string | undefined {
   return hash ? `https://t.me/+${hash}` : undefined;
 }
 
+// `+CODE`, `joinchat/CODE` and `tg://join?invite=CODE` name one invitation; the case of the code is part of it.
+export function telegramInviteCode(value: string): string | undefined {
+  return canonicalTelegramInviteLink(value)?.replace(/^https:\/\/t\.me\/(?:\+|joinchat\/)/, "");
+}
+
 export function isTelegramInviteLink(value: string): boolean {
   return canonicalTelegramInviteLink(value) !== undefined;
 }

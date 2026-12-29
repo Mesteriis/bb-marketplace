@@ -25997,3 +25997,44 @@ test("drops the record when a fresh preview already shows membership", async () 
   await expect(joiner.pay()).resolves.toBe("subscribed");
   await joiner.session.close();
 });
+
+test.each(["https://t.me/+fixtureinvite", "https://t.me/+fixtureinvite/", "t.me/+fixtureinvite", "HTTPS://T.ME/+fixtureinvite",
+  "https://t.me/joinchat/fixtureinvite", "t.me/JoinChat/fixtureinvite/", "tg://join?invite=fixtureinvite", "TG://JOIN?invite=fixtureinvite"])(
+  "knows the same invitation written as %s", async (form) => {
+  const { store } = invitePaymentStore();
+  const joiner = await paidJoiner(store);
+  await expect(joiner.pay()).resolves.toBe("unknown");
+  await expect(joiner.session.joinInvite(form, paidTarget)).resolves.toBe("confirm_repeat");
+  expect(joiner.telegram.payments).toBe(1);
+  await joiner.session.close();
+});
+
+test("sends one payment when two forms of an invitation are confirmed at once", async () => {
+  const { store } = invitePaymentStore();
+  const joiner = await paidJoiner(store);
+  await expect(Promise.all([joiner.pay(), joiner.session.joinInvite("https://t.me/joinchat/fixtureinvite", paidTarget)]))
+    .resolves.toEqual(["unknown", "unknown"]);
+  expect(joiner.telegram.payments).toBe(1);
+  await joiner.session.close();
+});
+
+// Forms the parser does not read a code from: nothing is checked and nothing is paid.
+test.each(["http://t.me/+fixtureinvite", "https://www.t.me/+fixtureinvite", "https://telegram.me/+fixtureinvite",
+  "https://telegram.dog/joinchat/fixtureinvite", "https://t.me/+fixtureinvite?start=1", "https://t.me/+fixtureinvite#top",
+  "tg://join?invite=fixtureinvite&x=1", "tg://join?x=1&invite=fixtureinvite", " https://t.me/+fixtureinvite"])(
+  "never pays for an invitation written as %s", async (form) => {
+  const { store } = invitePaymentStore();
+  const joiner = await paidJoiner(store);
+  await expect(joiner.session.joinInvite(form, paidTarget)).resolves.toBe("refused");
+  expect(joiner.telegram.payments).toBe(0);
+  await joiner.session.close();
+});
+
+test("keeps the letter case of an invitation code", async () => {
+  const { store } = invitePaymentStore();
+  const joiner = await paidJoiner(store);
+  await expect(joiner.pay()).resolves.toBe("unknown");
+  await expect(joiner.session.joinInvite("https://t.me/+FixtureInvite", paidTarget)).resolves.toBe("unknown");
+  expect(joiner.telegram.payments).toBe(2);
+  await joiner.session.close();
+});
