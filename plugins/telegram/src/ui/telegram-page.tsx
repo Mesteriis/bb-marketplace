@@ -4394,7 +4394,7 @@ const joinMessages: Record<ChatJoinResult | "joining", string> = {
   unknown: "Telegram did not confirm membership. Check before trying again.",
 };
 
-function InviteResult({ url, invite, join, refresh }: {
+export function InviteResult({ url, invite, join, refresh }: {
   url: string;
   invite: InvitePreview;
   join?: Live["joinInvite"];
@@ -4418,7 +4418,7 @@ function InviteResult({ url, invite, join, refresh }: {
     && status !== "requested" && status !== "joined" && status !== "subscribed" && status !== "verification_required" && !(payable && status === "unknown");
   return <>
     <strong><bdi>{invite.title}</bdi></strong>
-    <p>{invite.kind}{invite.memberCount === undefined ? "" : plural(invite.memberCount, " · {0} members", " · {0} members", [invite.memberCount.toLocaleString(uiLocale)])}</p>
+    <p>{tr(invite.kind)}{invite.memberCount === undefined ? "" : plural(invite.memberCount, " · {0} members", " · {0} members", [invite.memberCount.toLocaleString(uiLocale)])}</p>
     {subscription && <p>{subscription.reusable ? tr("Already paid for the current subscription period.")
       : plural(subscription.stars, "{0} Stars every {1}. Renews until canceled.", "{0} Stars every {1}. Renews until canceled.", [subscription.stars.toLocaleString(uiLocale), formatStarBillingPeriod(subscription.period, uiLocale)])}</p>}
     {invite.mode === "subscription" && !subscription?.reusable && !payable && <p>

@@ -258,6 +258,7 @@ function WelcomeMessageBody({ chatId, message, showKind, reviewing, stickerArtwo
   chatId: string; message: WelcomeMessage; showKind: boolean; reviewing?: boolean;
   stickerArtwork?: WelcomeStickerActions["artwork"]; mediaActions?: WelcomeMediaActions;
 }) {
+  const { t: tr } = useTelegramLocale();
   const messageId = String(message.id);
   if (message.rich) return <WelcomeRichMessage key={message.revision} chatId={chatId} message={message} mediaActions={mediaActions} />;
   if (message.contact) return <SharedContactCard contact={message.contact} chatId={chatId} messageId={messageId} actionable={false} />;
@@ -266,7 +267,7 @@ function WelcomeMessageBody({ chatId, message, showKind, reviewing, stickerArtwo
     ? <WelcomeSticker key={message.revision} chatId={chatId} message={message} label={message.sticker.label} artwork={stickerArtwork} />
     : <p><bdi>{message.sticker.label}</bdi></p>;
   if (message.text) return <div dir="auto"><MessageText text={message.text} styles={message.styles} links={reviewing ? undefined : message.links} /></div>;
-  return showKind ? <p>{message.kind}</p> : null;
+  return showKind ? <p>{tr(message.kind)}</p> : null;
 }
 
 function WelcomeRichMessage({ chatId, message, mediaActions }: {
