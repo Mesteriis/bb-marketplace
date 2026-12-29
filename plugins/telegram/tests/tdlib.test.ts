@@ -1,7 +1,7 @@
 import type { createMiniAppSecureStorage } from "../src/adapters/bb/mini-app-secure-storage.ts";
 import { createMiniAppDeviceStorage, miniAppDeviceStorageMigration, createMiniAppLocationAccess, miniAppLocationAccessMigration } from "../src/adapters/bb/mini-app-device-storage.ts";
 import { maxMiniAppDeviceStorageBytes, maxPlaybackBytes, schemas, type ScheduledEdit } from "../src/core/contract.ts";
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { gzipSync } from "node:zlib";
 import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
@@ -16,7 +16,7 @@ import { channelPostReceiptMigrations, createChannelPostReceipts, type ChannelPo
 import { agentFindChatsTool, agentHistoryTool, agentSearchMessagesTool, registerAgentHistory } from "../src/adapters/bb/agent-read.ts";
 import { agentSendTool, registerAgentSend } from "../src/adapters/bb/agent-send.ts";
 import { createReplyTokens } from "../src/adapters/bb/reply-tokens.ts";
-import { createUnconfirmedGiftSends, unconfirmedGiftSendMigration } from "../src/adapters/bb/unconfirmed-gift-sends.ts";
+import { createUnconfirmedGiftSends, unconfirmedGiftSendMigrations } from "../src/adapters/bb/unconfirmed-gift-sends.ts";
 import { createPrivateHistory, privateHistoryMigration, privateMediaMigration } from "../src/adapters/bb/private-history.ts";
 import { videoNoteAudio } from "../src/adapters/bb/local-transcription.ts";
 import * as localTranscription from "../src/adapters/bb/local-transcription.ts";
@@ -25374,7 +25374,7 @@ test.each([["details removal", 1], ["transfer", 2], ["upgrade", 3], ["conversion
 
 function giftAttemptStore() {
   const database = new Database(":memory:");
-  database.exec(unconfirmedGiftSendMigration);
+  for (const sql of unconfirmedGiftSendMigrations) database.exec(sql);
   return createUnconfirmedGiftSends(database);
 }
 
@@ -25397,7 +25397,8 @@ function giftSender(giftAttempts: ReturnType<typeof createUnconfirmedGiftSends>,
     if (result.state !== "available" || !result.confirmation) throw new Error("Missing fixture confirmation");
     return { ...result, confirmation: result.confirmation };
   };
-  const send = async (repeat?: boolean, chat = "43") => fixture.session.confirmGiftSend(chat, "13", (await quote(chat)).confirmation, undefined, repeat);
+  const send = async (repeat?: boolean, chat = "43", attempt: string = randomUUID()) =>
+    fixture.session.confirmGiftSend(chat, "13", (await quote(chat)).confirmation, undefined, repeat, attempt);
   const sent = () => fixture.request.mock.calls.filter(([query]) => query["@type"] === "sendGift").length;
   const ready = () => vi.waitFor(() => expect(fixture.session.status().state).toBe("ready"));
   return { ...fixture, quote, send, sent, ready };
@@ -25425,8 +25426,10 @@ test("does not send a gift again after a lost answer without the repeat confirma
       expect(sent()).toBe(++count);
     }
     answer = () => ({ "@type": "ok" });
-    await expect(send(true)).resolves.toBe("sent");
+    const shown = randomUUID();
+    await expect(send(true, "43", shown)).resolves.toBe("sent");
     expect(await quote()).not.toHaveProperty("unconfirmed");
+    await session.acknowledgeGiftSend(shown);
     // A refused first attempt leaves nothing behind.
     answer = () => { throw new TdError(400); };
     await expect(send()).resolves.toBe("unavailable");
@@ -25448,7 +25451,7 @@ test("keeps the gift block for another client of the same store until sign-out",
     await vi.waitFor(() => expect(second.request).toHaveBeenCalledWith({ "@type": "logOut" }));
     second.auth("authorizationStateClosed");
     await signingOut;
-    expect(store.has("42", "43", "13")).toBe(false);
+    expect(store.find("42", "43", "13")).toBeUndefined();
   } finally { await first.session.close(); await second.session.close(); }
 });
 
@@ -25494,4 +25497,70 @@ test("reports a paid album as failed only when Telegram rejected it", async () =
     await session.close();
     await rm(directory, { recursive: true, force: true });
   }
+});
+
+test("answers a repeated attempt number from the record without sending again", async () => {
+  let answer: () => TdObject = () => ({ "@type": "ok" });
+  const { session, quote, sent, ready } = giftSender(giftAttemptStore(), () => answer());
+  const send = (confirmation: string, attempt: string, chat = "43") =>
+    session.confirmGiftSend(chat, "13", confirmation, undefined, false, attempt);
+  try {
+    await ready();
+    const delivered = randomUUID();
+    const one = await quote();
+    await expect(send(one.confirmation, delivered)).resolves.toBe("sent");
+    // The answer was lost and the same dialog retries.
+    await expect(send(one.confirmation, delivered)).resolves.toBe("sent");
+    expect(sent()).toBe(1);
+    // A number belongs to one gift and recipient.
+    await expect(send((await quote("44")).confirmation, delivered, "44")).resolves.toBe("unavailable");
+    expect(sent()).toBe(1);
+    const lost = randomUUID();
+    answer = () => { throw new TdTimeoutError(); };
+    const other = await quote("45");
+    await expect(send(other.confirmation, lost, "45")).resolves.toBe("unknown");
+    await expect(send(other.confirmation, lost, "45")).resolves.toBe("unknown");
+    expect(sent()).toBe(2);
+  } finally { await session.close(); }
+});
+
+test("asks again for a delivered gift until the page acknowledges this very send", async () => {
+  const store = giftAttemptStore();
+  let answer: () => TdObject = () => ({ "@type": "ok" });
+  const first = giftSender(store, () => answer());
+  const second = giftSender(store, () => ({ "@type": "ok" }));
+  const [lost, fresh, refused, unanswered] = [randomUUID(), randomUUID(), randomUUID(), randomUUID()];
+  try {
+    await first.ready();
+    await second.ready();
+    await expect(first.send(false, "43", lost)).resolves.toBe("sent");
+    // A new dialog or another window: a new number, so the server asks first.
+    await expect(second.send()).resolves.toBe("alreadySent");
+    expect(second.sent()).toBe(0);
+    expect(await second.quote()).toMatchObject({ sentAt: expect.any(Number) });
+    await expect(second.send(true, "43", fresh)).resolves.toBe("sent");
+    await expect(first.session.acknowledgeGiftSend(lost)).resolves.toBe(false);
+    // A refused repeat of a delivered gift keeps the delivered record.
+    answer = () => { throw new TdError(400); };
+    await expect(first.send(true, "43", refused)).resolves.toBe("unavailable");
+    expect(await first.quote()).toMatchObject({ sentAt: expect.any(Number) });
+    await expect(first.session.acknowledgeGiftSend(fresh)).resolves.toBe(true);
+    await expect(first.session.acknowledgeGiftSend(fresh)).resolves.toBe(false);
+    expect(await first.quote()).not.toHaveProperty("sentAt");
+    // An unknown outcome cannot be acknowledged away.
+    answer = () => { throw new TdTimeoutError(); };
+    await expect(first.send(false, "43", unanswered)).resolves.toBe("unknown");
+    await expect(first.session.acknowledgeGiftSend(unanswered)).resolves.toBe(false);
+    await expect(first.send()).resolves.toBe("unconfirmed");
+  } finally { await first.session.close(); await second.session.close(); }
+});
+
+test("reads a block stored before delivery receipts as an unknown outcome", () => {
+  const database = new Database(":memory:");
+  database.exec(unconfirmedGiftSendMigrations[0]!);
+  database.exec("INSERT INTO telegram_unconfirmed_gift_sends VALUES ('42', '43', '13', 100, 1)");
+  database.exec(unconfirmedGiftSendMigrations[1]!);
+  const store = createUnconfirmedGiftSends(database);
+  expect(store.find("42", "43", "13")).toEqual({ chatId: "43", giftId: "13", stars: 100, createdAt: 1, sentAt: null, attemptId: null });
+  expect(unconfirmedGiftSendMigrations).toHaveLength(2);
 });

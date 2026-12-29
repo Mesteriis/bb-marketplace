@@ -12946,6 +12946,9 @@ export function createTelegram(
       }));
       return flags.some(Boolean);
     },
+    async acknowledgeGiftSend(attemptId: string) {
+      return !!options.giftAttempts?.acknowledge(await accountId(), attemptId);
+    },
     async giftCatalog(id: string): Promise<GiftCatalog> {
       await profileGiftOwner(id);
       return readGiftCatalog(id);
@@ -12953,16 +12956,23 @@ export function createTelegram(
     async giftQuote(id: string, giftId: string): Promise<GiftQuote> {
       const quote = await checkGiftQuote(id, giftId);
       if (quote.state !== "available" || !quote.owner) return quote;
-      const unconfirmed = options.giftAttempts?.has(await accountId(), id, giftId);
+      const earlier = options.giftAttempts?.find(await accountId(), id, giftId);
       const confirmation = storeGiftConfirmation({ kind: "catalog", id, giftId, stars: quote.stars,
         upgradeStars: quote.upgradeStars, owner: JSON.stringify(quote.owner), expires: Date.now() + 60_000 });
       return { state: "available", stars: quote.stars, upgradeStars: quote.upgradeStars, textLimit: quote.textLimit, confirmation,
-        ...(unconfirmed && { unconfirmed: true as const }) };
+        ...(earlier && (earlier.sentAt === null ? { unconfirmed: true as const } : { sentAt: earlier.sentAt })) };
     },
-    async confirmGiftSend(id: string, giftId: string, confirmation: string, input?: GiftSendOptions, repeatUnconfirmed = false): Promise<GiftCatalogSendResult> {
+    async confirmGiftSend(id: string, giftId: string, confirmation: string, input?: GiftSendOptions, repeatUnconfirmed = false, attemptId: string = randomUUID()): Promise<GiftCatalogSendResult> {
       const parsed = giftSendOptions.safeParse(input ?? { text: "", upgrade: false });
       if (!parsed.success) return "unavailable";
       const { text, upgrade, showSenderPublicly } = parsed.data;
+      const attempts = options.giftAttempts;
+      // Without the account the record cannot be checked, so nothing is sent.
+      const account = attempts && await accountId().catch(() => null);
+      if (account === null) return "unavailable";
+      // A number seen before is a retry of a lost answer: report what happened, send nothing.
+      const known = account ? attempts!.findAttempt(account, attemptId) : undefined;
+      if (known) return known.chatId !== id || known.giftId !== giftId ? "unavailable" : known.sentAt === null ? "unknown" : "sent";
       const pending = pendingGifts.get(confirmation);
       if (pending?.kind !== "catalog" || pending.id !== id || pending.giftId !== giftId) return "changed";
       pendingGifts.delete(confirmation);
@@ -12973,17 +12983,16 @@ export function createTelegram(
         || JSON.stringify(quote.owner) !== pending.owner
         || pending.expires <= Date.now() || state.state !== "ready") return "changed";
       if (Array.from(text).length > (quote.textLimit ?? 0)) return "unavailable";
-      const attempts = options.giftAttempts;
-      // Without the account the block cannot be checked, so nothing is sent.
-      const account = attempts && await accountId().catch(() => null);
-      if (account === null) return "unavailable";
       const key = JSON.stringify([account, id, giftId]);
-      const earlierUnknown = !!account && attempts!.has(account, id, giftId);
-      if (sendingGifts.has(key) || earlierUnknown && !repeatUnconfirmed) return "unconfirmed";
+      const earlier = account ? attempts!.find(account, id, giftId) : undefined;
+      if (sendingGifts.has(key)) return "unconfirmed";
+      if (earlier && !repeatUnconfirmed) return earlier.sentAt === null ? "unconfirmed" : "alreadySent";
       sendingGifts.add(key);
       try {
+        const record = { chatId: id, giftId, attemptId, sentAt: null as number | null, createdAt: Date.now(),
+          stars: pending.stars + (upgrade ? pending.upgradeStars ?? 0 : 0) };
         // Written before the request: a restart during the send leaves the outcome unknown, not forgotten.
-        if (account && !earlierUnknown) attempts!.record(account, id, giftId, pending.stars + (upgrade ? pending.upgradeStars ?? 0 : 0), Date.now());
+        if (account) attempts!.save(account, record);
         let outcome: GiftSendResult;
         try {
           const result = await request({
@@ -12994,8 +13003,12 @@ export function createTelegram(
         } catch (error) {
           outcome = refusedGiftOutcome(error);
         }
-        // A refused repeat says nothing about the earlier attempt, so its record stays.
-        if (account && (outcome === "sent" || outcome === "unavailable" && !earlierUnknown)) attempts!.clear(account, id, giftId);
+        if (account && outcome === "sent") attempts!.save(account, { ...record, sentAt: Date.now() });
+        // A refused repeat says nothing about the earlier send, so its record comes back.
+        else if (account && outcome === "unavailable") {
+          if (earlier) attempts!.save(account, earlier);
+          else attempts!.clear(account, id, giftId);
+        }
         return outcome;
       } finally {
         sendingGifts.delete(key);

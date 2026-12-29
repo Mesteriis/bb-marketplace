@@ -13,7 +13,8 @@ export type ProfileGiftActions = {
   reviewBid?: (id: string, bid: GiftAuctionBid) => Promise<string | null>;
   confirmBid?: (id: string, confirmation: string) => Promise<GiftSendResult>;
   auction?: (id: string, giftId: string, auctionId: string) => Promise<GiftAuctionView | null>;
-  send?: (id: string, giftId: string, confirmation: string, options: GiftSendOptions, repeatUnconfirmed?: true) => Promise<GiftCatalogSendResult>;
+  send?: (id: string, giftId: string, confirmation: string, options: GiftSendOptions, attemptId: string, repeatUnconfirmed?: true) => Promise<GiftCatalogSendResult>;
+  acknowledge?: (attemptId: string) => Promise<boolean>;
   quote?: (id: string, giftId: string) => Promise<GiftQuote>;
   reviewResale?: (id: string, payment: GiftResalePayment) => Promise<string | null>;
   confirmResale?: (id: string, confirmation: string) => Promise<GiftSendResult>;
@@ -378,7 +379,7 @@ function BrowseGiftCatalog({ id, recipient, load, actions, shortcut }: {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(false);
 
-  const [verification, setVerification] = useState<{ gift: string; quote?: GiftQuote; error?: boolean }>();
+  const [verification, setVerification] = useState<{ gift: string; quote?: GiftQuote; error?: boolean; attempt?: string }>();
 
   async function check(gift: string) {
     if (!actions.quote) return;
@@ -386,33 +387,47 @@ function BrowseGiftCatalog({ id, recipient, load, actions, shortcut }: {
     setOptions({ text: "", upgrade: false });
     setSendResult(undefined);
     setVerification({ gift });
-    try { setVerification({ gift, quote: await actions.quote(id, gift) }); }
+    // The number travels with every try of this dialog, so a retry after a lost answer cannot send twice.
+    try { setVerification({ gift, quote: await actions.quote(id, gift), attempt: crypto.randomUUID() }); }
     catch { setVerification({ gift, error: true }); }
   }
 
   const [options, setOptions] = useState<GiftSendOptions>({ text: "", upgrade: false });
   const [confirming, setConfirming] = useState(false);
   const [sending, setSending] = useState(false);
-  const [sendResult, setSendResult] = useState<{ gift: string; result: GiftCatalogSendResult }>();
+  const [sendResult, setSendResult] = useState<{ gift: string; result: GiftCatalogSendResult; attempt: string; retry?: () => void }>();
   const checking = verification !== undefined && !verification.quote && !verification.error;
 
-  async function send(repeat?: true) {
-    const quote = verification?.quote;
-    if (sending || !verification || quote?.state !== "available" || !quote.confirmation
-      || !(repeat ? quote.unconfirmed : confirming && !quote.unconfirmed) || !actions.send || !recipient) return;
-    const gift = verification.gift;
+  async function dispatch(gift: string, attempt: string, call: () => Promise<GiftCatalogSendResult>) {
     setSending(true);
-    setConfirming(false);
-    setVerification(undefined);
+    setSendResult(undefined);
     try {
-      const result = await actions.send(id, gift, quote.confirmation, options, ...(repeat ? [repeat] : []));
-      setSendResult({ gift, result });
+      setSendResult({ gift, attempt, result: await call() });
     } catch {
-      setSendResult({ gift, result: "unknown" });
+      // The answer was lost: the same number asks the server what happened.
+      setSendResult({ gift, attempt, result: "unknown", retry: () => void dispatch(gift, attempt, call) });
     } finally {
       setSending(false);
     }
   }
+
+  async function send(repeat?: true) {
+    const quote = verification?.quote;
+    const send = actions.send;
+    const attempt = verification?.attempt;
+    if (sending || !verification || !attempt || quote?.state !== "available" || !quote.confirmation
+      || !(repeat ? quote.unconfirmed || quote.sentAt : confirming && !quote.unconfirmed && !quote.sentAt) || !send || !recipient) return;
+    const gift = verification.gift;
+    const confirmation = quote.confirmation;
+    setConfirming(false);
+    setVerification(undefined);
+    await dispatch(gift, attempt, () => send(id, gift, confirmation, options, attempt, ...(repeat ? [repeat] : [])));
+  }
+
+  // Acknowledged only once "Gift sent." is on screen; a result nobody saw keeps the server record.
+  useEffect(() => {
+    if (open && sendResult?.result === "sent") void actions.acknowledge?.(sendResult.attempt).catch(() => {});
+  }, [open, sendResult]);
 
   async function browse() {
     setBusy(true);
@@ -471,13 +486,15 @@ function BrowseGiftCatalog({ id, recipient, load, actions, shortcut }: {
                     onChange={(event) => setOptions({ ...options, upgrade: event.target.checked })} />{plural(verification.quote.upgradeStars, "Pay {0} Stars for the gift upgrade", "Pay {0} Stars for the gift upgrade", [money(verification.quote.upgradeStars)])}</label>}
                 <label><input type="checkbox" checked={options.showSenderPublicly === true}
                   onChange={(event) => setOptions({ ...options, showSenderPublicly: event.currentTarget.checked })} />{tr("Show my name and gift message publicly")}</label>
-                {verification.quote.unconfirmed ? <div role="group" aria-label={tr("Repeat gift send")}>
+                {verification.quote.unconfirmed || verification.quote.sentAt ? <div role="group" aria-label={tr("Repeat gift send")}>
                   <p>{fill(tr("Send {0} to {1} for {2}?"), [<bdi key="gift">{gift.title}</bdi>, <bdi key="to">{recipient}</bdi>, plural(verification.quote.stars + (options.upgrade ? verification.quote.upgradeStars ?? 0 : 0), "{0} Stars", "{0} Stars",
                     [money(verification.quote.stars + (options.upgrade ? verification.quote.upgradeStars ?? 0 : 0))])])}</p>
-                  <p role="alert">{tr("Could not find out whether the gift was sent and the Stars charged. Check your balance and the recipient's gifts. Send again? Stars may be charged twice.")}</p>
+                  <p role="alert">{verification.quote.sentAt
+                    ? tr("This gift was already sent to this recipient on {0}. Send another one?", [new Intl.DateTimeFormat(uiLocale, { dateStyle: "medium", timeStyle: "short" }).format(verification.quote.sentAt)])
+                    : tr("Could not find out whether the gift was sent and the Stars charged. Check your balance and the recipient's gifts. Send again? Stars may be charged twice.")}</p>
                   <button type="button" className="mtg-action" autoFocus onClick={() => setVerification(undefined)}>{tr("Don't send")}</button>
                   <button type="button" className="mtg-action" onClick={() => void send(true)}
-                    disabled={Array.from(options.text).length > (verification.quote.textLimit ?? 0)}>{tr("Send again")}</button>
+                    disabled={Array.from(options.text).length > (verification.quote.textLimit ?? 0)}>{verification.quote.sentAt ? tr("Send another one") : tr("Send again")}</button>
                 </div> : <button type="button" className="mtg-action" onClick={() => setConfirming(true)}
                   disabled={Array.from(options.text).length > (verification.quote.textLimit ?? 0)}>{tr("Review gift send")}</button>}
               </>)}
@@ -485,7 +502,10 @@ function BrowseGiftCatalog({ id, recipient, load, actions, shortcut }: {
             : sendResult.result === "changed" ? tr("The price or confirmation changed. Check availability again.")
               : sendResult.result === "unknown" ? tr("Telegram did not confirm delivery. Check your Stars balance and the gift before retrying.")
                 : sendResult.result === "unconfirmed" ? tr("The outcome of the previous attempt is unknown. Check availability again.")
+                : sendResult.result === "alreadySent" ? tr("This gift was already sent. Check availability again.")
                 : tr("The gift could not be sent.")}</p>}
+          {sendResult?.gift === gift.id && sendResult.retry && <button type="button" className="mtg-action" disabled={sending}
+            onClick={sendResult.retry}>{tr("Retry")}</button>}
         </div>
       </li>)}</ul>}
     </>}

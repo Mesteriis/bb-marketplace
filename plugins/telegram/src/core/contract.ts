@@ -2709,7 +2709,9 @@ const giftQuote = z.discriminatedUnion("state", [
   z.object({ state: z.literal("available"), stars: z.number().int().nonnegative(), confirmation: z.uuid().optional(),
     upgradeStars: z.number().int().positive().optional(), textLimit: z.number().int().min(0).max(1024).optional(),
     /** An earlier send of this gift to this chat has an unknown outcome. */
-    unconfirmed: z.literal(true).optional() }),
+    unconfirmed: z.literal(true).optional(),
+    /** This gift already went to this chat, but no page confirmed showing that. */
+    sentAt: z.number().int().optional() }),
   z.object({ state: z.literal("unavailable"), reason: z.string().min(1).max(512) }),
 ]);
 export type GiftQuote = z.infer<typeof giftQuote>;
@@ -2717,7 +2719,7 @@ export const giftSendOptions = z.object({ text: z.string().max(2048), upgrade: z
 export type GiftSendOptions = z.infer<typeof giftSendOptions>;
 const giftSendResult = z.enum(["sent", "changed", "unavailable", "unknown"]);
 export type GiftSendResult = z.infer<typeof giftSendResult>;
-const giftCatalogSendResult = z.enum([...giftSendResult.options, "unconfirmed"]);
+const giftCatalogSendResult = z.enum([...giftSendResult.options, "unconfirmed", "alreadySent"]);
 export type GiftCatalogSendResult = z.infer<typeof giftCatalogSendResult>;
 const giftAuctionTime = z.number().int().positive().max(2147483647);
 const giftAuctionView = z.discriminatedUnion("state", [
@@ -4361,7 +4363,8 @@ export const schemas = {
     output: giftAuctionView.nullable() },
   searchGiftResale: { input: giftResaleQuery.extend({ id: chatId }), output: giftResalePage },
   confirmGiftSend: { input: z.object({ id: chatId, giftId: catalogGiftId, confirmation: z.uuid(), options: giftSendOptions.optional(),
-    repeatUnconfirmed: z.boolean().optional() }), output: giftCatalogSendResult },
+    repeatUnconfirmed: z.boolean().optional(), attemptId: z.uuid().optional() }), output: giftCatalogSendResult },
+  acknowledgeGiftSend: { input: z.object({ attemptId: z.uuid() }), output: z.boolean() },
   giftQuote: { input: z.object({ id: chatId, giftId: catalogGiftId }), output: giftQuote },
   chatGiftButton: { input: z.object({ id: chatId }), output: z.boolean() },
   giftCatalog: { input: z.object({ id: chatId }), output: giftCatalog },

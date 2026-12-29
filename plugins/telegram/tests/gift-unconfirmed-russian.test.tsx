@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 // «Не подтверждено» после траты звёзд или смены владельца: совет проверить баланс и подарок перед повтором, на обоих языках.
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
-import { afterEach, expect, test } from "vitest";
+import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { afterEach, expect, test, vi } from "vitest";
 import { TelegramLocaleProvider } from "../src/ui/i18n/index.tsx";
 import { ProfileGifts } from "../src/ui/profile-gifts.tsx";
 import ru from "../src/ui/i18n/ru.json";
@@ -66,4 +66,27 @@ test.each([
   fireEvent.click(screen.getByRole("button", { name: t(review, "Review bid") }));
   fireEvent.click(await screen.findByRole("button", { name: t(confirm, "Confirm auction bid") }));
   expect(await screen.findByText(text)).toBeTruthy();
+});
+
+test.each([
+  ["en", "Gifts", "Browse gift catalog", "Check availability for Cake", "Repeat gift send", "Don't send", "Send another one"],
+  ["ru", "Подарки", "Открыть каталог подарков", "Проверить наличие Cake", "Повторная отправка подарка", "Не отправлять", "Отправить ещё один"],
+] as const)("says when this gift was already sent (%s)", async (language, gifts, catalog, check, group, keep, again) => {
+  const sentAt = Date.UTC(2026, 11, 29, 12, 30);
+  const when = new Intl.DateTimeFormat(language, { dateStyle: "medium", timeStyle: "short" }).format(sentAt);
+  const text = language === "en" ? `This gift was already sent to this recipient on ${when}. Send another one?`
+    : `Этот подарок этому получателю уже отправлен ${when}. Отправить ещё один?`;
+  const send = vi.fn(async () => "unavailable" as const);
+  render(<TelegramLocaleProvider preference={language}><ProfileGifts id="42" recipient="Anna" actions={{ collections: async () => [],
+    catalog: async () => [{ id: "13", title: "Cake", stars: 100, premiumOnly: false }],
+    quote: async () => ({ state: "available" as const, stars: 100, confirmation, sentAt }), send,
+    load: async () => ({ total: 0, gifts: [], next: null }) }} /></TelegramLocaleProvider>);
+  fireEvent.click(screen.getByRole("button", { name: gifts }));
+  fireEvent.click(screen.getByRole("button", { name: catalog }));
+  fireEvent.click(await screen.findByRole("button", { name: check }));
+  const dialog = await screen.findByRole("group", { name: group });
+  expect(screen.getByRole("alert").textContent).toBe(text);
+  expect(document.activeElement).toBe(within(dialog).getByRole("button", { name: keep }));
+  fireEvent.click(within(dialog).getByRole("button", { name: again }));
+  expect(send).toHaveBeenCalledExactlyOnceWith("42", "13", confirmation, { text: "", upgrade: false }, expect.any(String), true);
 });

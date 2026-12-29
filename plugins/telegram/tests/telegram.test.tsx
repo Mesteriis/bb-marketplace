@@ -18411,7 +18411,7 @@ test("shows the gift catalog prices and supply only when requested", async () =>
   fireEvent.click(screen.getByRole("button", { name: "Confirm gift send" }));
   await screen.findByText("Gift sent.");
   expect(send).toHaveBeenCalledExactlyOnceWith("42", "13", confirmation,
-    { text: "Fixture message", upgrade: true, showSenderPublicly: true });
+    { text: "Fixture message", upgrade: true, showSenderPublicly: true }, expect.any(String));
 });
 
 test("asks separately before repeating a gift whose outcome is unknown", async () => {
@@ -18436,7 +18436,27 @@ test("asks separately before repeating a gift whose outcome is unknown", async (
   check();
   fireEvent.click(within(await screen.findByRole("group", { name: "Repeat gift send" })).getByRole("button", { name: "Send again" }));
   await screen.findByText("Gift sent.");
-  expect(send).toHaveBeenCalledExactlyOnceWith("42", "13", confirmation, { text: "", upgrade: false }, true);
+  expect(send).toHaveBeenCalledExactlyOnceWith("42", "13", confirmation, { text: "", upgrade: false }, expect.any(String), true);
+});
+
+test("retries a lost answer with the same number and acknowledges only a shown delivery", async () => {
+  const acknowledge = vi.fn(async () => true);
+  const send = vi.fn().mockRejectedValueOnce(new Error("Connection lost")).mockResolvedValue("sent");
+  render(<ProfileGifts id="42" recipient="Fixture recipient" actions={{ catalog: async () => [{ id: "13", title: "Fixture catalog gift", stars: 100, premiumOnly: false }],
+    quote: async () => ({ state: "available" as const, stars: 100, confirmation: "8f04bc37-1ea2-442a-85af-184b82bc9017" }),
+    send, acknowledge, collections: async () => [], load: async () => ({ total: 0, gifts: [], next: null }) }} />);
+  fireEvent.click(screen.getByRole("button", { name: "Gifts" }));
+  fireEvent.click(screen.getByRole("button", { name: "Browse gift catalog" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Check availability for Fixture catalog gift" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Review gift send" }));
+  fireEvent.click(screen.getByRole("button", { name: "Confirm gift send" }));
+  const retry = await screen.findByRole("button", { name: "Retry" });
+  expect(acknowledge).not.toHaveBeenCalled();
+  fireEvent.click(retry);
+  await screen.findByText("Gift sent.");
+  expect(send).toHaveBeenCalledTimes(2);
+  expect(send.mock.calls[1]).toEqual(send.mock.calls[0]);
+  await waitFor(() => expect(acknowledge).toHaveBeenCalledExactlyOnceWith(send.mock.calls[0]![4]));
 });
 
 test("applies a profile emoji only after selecting it and saving a duration", async () => {
