@@ -464,7 +464,7 @@ function BrowseGiftCatalog({ id, recipient, load, actions, shortcut }: {
                 </label>}
                 {!!verification.quote.upgradeStars && <label>
                   <input type="checkbox" checked={options.upgrade}
-                    onChange={(event) => setOptions({ ...options, upgrade: event.target.checked })} />{tr("Pay {0} Stars for the gift upgrade", [catalogNumber.format(verification.quote.upgradeStars)])}</label>}
+                    onChange={(event) => setOptions({ ...options, upgrade: event.target.checked })} />{plural(verification.quote.upgradeStars, "Pay {0} Stars for the gift upgrade", "Pay {0} Stars for the gift upgrade", [catalogNumber.format(verification.quote.upgradeStars)])}</label>}
                 <label><input type="checkbox" checked={options.showSenderPublicly === true}
                   onChange={(event) => setOptions({ ...options, showSenderPublicly: event.currentTarget.checked })} />{tr("Show my name and gift message publicly")}</label>
                 <button type="button" className="mtg-action" onClick={() => setConfirming(true)}

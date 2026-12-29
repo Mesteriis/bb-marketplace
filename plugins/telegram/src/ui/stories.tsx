@@ -810,7 +810,7 @@ export function ProfileStories({ id, actions, archive = false, album, management
   </section>;
 }
 
-function StoryActivity({ load, personal, pause }: {
+export function StoryActivity({ load, personal, pause }: {
   load: (offset?: string, filter?: StoryActivityFilter) => Promise<StoryInteractionPage>;
   personal: boolean;
   pause: () => void;
@@ -877,7 +877,7 @@ function StoryActivity({ load, personal, pause }: {
     {failed && <p role="alert">{tr("Could not load story activity.")}</p>}
     {page && !page.rows.length && !pending && !page.next && <p>{tr("No story activity available.")}</p>}
     {!!page?.rows.length && <ul aria-label={tr("Story interactions")}>{page.rows.map(({ key, name, date, kind, emoji, customEmoji }) => <li key={key}>
-      <bdi>{name}</bdi> · {{ view: "Viewed", reaction: "Reacted", forward: "Forwarded", repost: "Reposted" }[kind]} {emoji}
+      <bdi>{name}</bdi> · {tr({ view: "Viewed", reaction: "Reacted", forward: "Forwarded", repost: "Reposted" }[kind])} {emoji}
       {customEmoji && (loadEmoji ? <InlineCustomEmoji id={customEmoji} label={tr("Custom emoji")} load={loadEmoji} /> : tr("Custom emoji"))}
       {" · "}<time dateTime={new Date(date * 1000).toISOString()}>{new Date(date * 1000).toLocaleString(uiLocale)}</time>
     </li>)}</ul>}
