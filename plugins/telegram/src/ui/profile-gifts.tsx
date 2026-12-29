@@ -449,8 +449,8 @@ function BrowseGiftCatalog({ id, recipient, load, actions, shortcut }: {
           {verification?.gift === gift.id && verification.quote?.state === "available" && verification.quote.confirmation
             && recipient && actions.send && (confirming
               ? <div role="group" aria-label={tr("Confirm gift")}>
-                <p>{tr("Send ")}<bdi>{gift.title}</bdi>{tr(" to ")}<bdi>{recipient}</bdi>{tr(" for ")}{plural(verification.quote.stars + (options.upgrade ? verification.quote.upgradeStars ?? 0 : 0), "{0} Stars", "{0} Stars",
-                  [catalogNumber.format(verification.quote.stars + (options.upgrade ? verification.quote.upgradeStars ?? 0 : 0))])}?</p>
+                <p>{fill(tr("Send {0} to {1} for {2}?"), [<bdi key="gift">{gift.title}</bdi>, <bdi key="to">{recipient}</bdi>, plural(verification.quote.stars + (options.upgrade ? verification.quote.upgradeStars ?? 0 : 0), "{0} Stars", "{0} Stars",
+                  [catalogNumber.format(verification.quote.stars + (options.upgrade ? verification.quote.upgradeStars ?? 0 : 0))])])}</p>
                 {options.upgrade && <p>{tr("Includes the gift upgrade.")}</p>}
                 <p>{options.showSenderPublicly ? tr("Your name and gift message can be shown publicly.")
                   : tr("Only the recipient can see your name and gift message.")}</p>
@@ -571,7 +571,7 @@ function GiftTransferReview({ source, gift, title, actions, busy, cancel, confir
   }
   return <div role="group" aria-label={tr("Gift transfer")}>
     {review ? <>
-      <p>{tr("Transfer ")}<bdi>{title}</bdi>{tr(" to ")}<bdi>{review.name}</bdi>? {review.stars
+      <p>{fill(tr("Transfer {0} to {1}?"), [<bdi key="gift">{title}</bdi>, <bdi key="to">{review.name}</bdi>])} {review.stars
         ? tr("You will pay {0} Stars.", [catalogNumber.format(review.stars)]) : tr("Telegram charges no fee.")}</p>
       <button type="button" className="mtg-action" disabled={busy} onClick={() => confirm(review.confirmation)}>{tr("Confirm gift transfer")}</button>
       <button type="button" className="mtg-action" disabled={busy} onClick={() => setReview(undefined)}>{tr("Choose another recipient")}</button>

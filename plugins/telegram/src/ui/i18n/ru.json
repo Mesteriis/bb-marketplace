@@ -2356,7 +2356,6 @@
   "Folders": "Папки",
   "Follow invitation rules": "Действуют правила приглашений",
   "Font": "Шрифт",
-  "for": "— цена:",
   "for everyone who uses this pack.": "у всех, кто пользуется этим набором.",
   "for everyone?": "у всех?",
   "for the message.": "в тексте.",
@@ -5247,7 +5246,6 @@
   "Transcribe": "Расшифровать",
   "Transcribe locally": "Расшифровать на этом Mac",
   "Transcribing on this Mac…": "Расшифровка на этом Mac…",
-  "Transfer": "Передать",
   "Transfer from": "Переносится из:",
   "Translate": "Перевести",
   "Translate chat": "Перевести чат",
@@ -6328,5 +6326,6 @@
   "Place a bid of {0} Stars for {1}?": "Сделать ставку в звёздах: {0} — получатель: {1}?",
   "You receive {0}% of the sale price.": "Вы получите {0}% от цены продажи.",
   "Delete {0}? Its gifts will stay on the profile.": "Удалить {0}? Его подарки останутся в профиле.",
-  "Permanently remove the original sender, recipient and message from {0} for {1}?": "Навсегда убрать отправителя, получателя и сообщение из подарка {0} — цена: {1}?"
+  "Permanently remove the original sender, recipient and message from {0} for {1}?": "Навсегда убрать отправителя, получателя и сообщение из подарка {0} — цена: {1}?",
+  "Transfer {0} to {1}?": "Передать {0} — получатель: {1}?"
 }
