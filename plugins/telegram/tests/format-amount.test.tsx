@@ -4,7 +4,7 @@ import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, expect, test } from "vitest";
 import { formatAmount, formatStarAmount } from "../src/ui/format-amount.ts";
 import { TelegramLocaleProvider } from "../src/ui/i18n/index.tsx";
-import { ProfileGifts } from "../src/ui/profile-gifts.tsx";
+import { CollectibleGiftDialog, ProfileGifts } from "../src/ui/profile-gifts.tsx";
 import { StarSubscriptions } from "../src/ui/star-subscriptions.tsx";
 
 afterEach(cleanup);
@@ -43,4 +43,11 @@ test.each([
   fireEvent.click(await screen.findByRole("button", { name: manage }));
   expect(screen.getByText((_text, element) => element?.tagName === "P" && element.textContent === listed)).toBeTruthy();
   expect(screen.getByRole<HTMLInputElement>("textbox", { name: field }).value).toBe(prefill);
+});
+
+test.each([["ru", "<0,1%", "0,5%"], ["en", "<0.1%", "0.5%"]] as const)("writes a rarity below a tenth of a percent like the other rarities (%s)", (language, tiny, half) => {
+  Object.defineProperty(HTMLDialogElement.prototype, "showModal", { configurable: true, value(this: HTMLDialogElement) { this.open = true; } });
+  const { container } = render(<TelegramLocaleProvider preference={language}><CollectibleGiftDialog close={() => {}}
+    gift={{ slug: "Cake-7", title: "Cake", details: { model: { name: "A", rarity: 0 }, symbol: { name: "B", rarity: 5 } } }} /></TelegramLocaleProvider>);
+  expect(Array.from(container.querySelectorAll("dd"), (row) => row.textContent)).toEqual([`A · ${tiny}`, `B · ${half}`]);
 });

@@ -71,7 +71,7 @@ function CollectibleAttributes({ details }: { details: CollectibleDetails }) {
       {entries.map(([label, value]) => value && <Fragment key={label}>
         <dt>{tr(label)}</dt>
         <dd><bdi>{value.name}</bdi>{value.rarity !== undefined && <> · {
-          typeof value.rarity === "number" ? value.rarity === 0 ? "<0.1%" : `${money(value.rarity / 10)}%` : tr(rarityNames[value.rarity])
+          typeof value.rarity === "number" ? value.rarity === 0 ? `<${money(0.1)}%` : `${money(value.rarity / 10)}%` : tr(rarityNames[value.rarity])
         }</>}</dd>
       </Fragment>)}
       {details.supply && <><dt>{tr("Minted")}</dt><dd>{money(details.supply.minted)}{tr(" of ")}{money(details.supply.limit)}</dd></>}
