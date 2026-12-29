@@ -11302,7 +11302,9 @@ export function createTelegram(
           destination.topicId, delivery);
       return result;
     } catch (error) {
-      return error instanceof TdError ? result = { state: "failed" } : result;
+      // When Stars are at stake only a rejection proves the album did not go; before dispatch the result is already "failed".
+      const spends = paidStars !== undefined || pricePerMessage !== undefined;
+      return error instanceof TdError && (!spends || [400, 403, 429].includes(error.code)) ? result = { state: "failed" } : result;
     } finally {
       if (result.state !== "unknown") await Promise.allSettled(staging.map((item) => item.dispose()));
       outgoingAttachment = false;

@@ -25463,3 +25463,31 @@ test("sends one of two simultaneous confirmations of the same gift", async () =>
     expect(sent()).toBe(1);
   } finally { await session.close(); }
 });
+
+test("reports a paid album as failed only when Telegram rejected it", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "makosh-paid-album-refusal-"));
+  const jpeg = Buffer.from([0xff, 0xd8, 0xff, 0xc0, 0, 8, 8, 0, 1, 0, 1, 1, 0xff, 0xd9]).toString("base64");
+  let failure: Error = new TdError(400);
+  const { session } = harness((query) => {
+    switch (query["@type"]) {
+      case "getAuthorizationState": return { "@type": "authorizationStateReady" };
+      case "getChat": return { "@type": "chat", id: -42, type: { "@type": "chatTypeSupergroup", supergroup_id: 42, is_channel: true } };
+      case "getSupergroup": return { "@type": "supergroup", id: 42, is_channel: true, status: { "@type": "chatMemberStatusCreator", is_member: true } };
+      case "getSupergroupFullInfo": return { "@type": "supergroupFullInfo", has_paid_media_allowed: true };
+      case "getOption": return { "@type": "optionValueInteger", value: "100" };
+      case "sendMessage": throw failure;
+      default: throw new Error("Unexpected fixture query");
+    }
+  }, undefined, directory);
+  try {
+    await vi.waitFor(() => expect(session.status().state).toBe("ready"));
+    for (const [error, state] of [[new TdError(400), "failed"], [new TdError(403), "failed"], [new TdError(429), "failed"],
+      [new TdError(500), "unknown"], [new TdTimeoutError(), "unknown"]] as const) {
+      failure = error;
+      await expect(session.sendPhotoAlbum("-42", "", [jpeg], undefined, undefined, undefined, { paidStars: 42 })).resolves.toBe(state);
+    }
+  } finally {
+    await session.close();
+    await rm(directory, { recursive: true, force: true });
+  }
+});
