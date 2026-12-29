@@ -88,5 +88,5 @@ test("has whole Russian phrases for the remaining conversation labels", () => {
   expect([ru("Original message unavailable"), ru("Earlier message"), ru("Close GIFs"), ru("Close stickers"), ru("Load live photo video"), ru("{0} emoji status actions", ["⭐"]), ru("{0} Open emoji pack", ["⭐"]),
     ru("Created @{0} with {1} as its managing bot.", ["demo_bot", "Мастер"]), ru("Downloading {0}", ["a.pdf"])])
     .toEqual(["Исходное сообщение недоступно", "Предыдущее сообщение", "Закрыть GIF", "Закрыть стикеры", "Загрузить видео Live-фотографии", "⭐: действия эмодзи-статуса", "⭐: открыть набор эмодзи",
-      "Бот @demo_bot создан, управляющий бот — Мастер.", "Скачивается a.pdf"]);
+      "Бот @demo_bot создан, управляющий бот — Мастер.", "Загружается a.pdf"]);
 });

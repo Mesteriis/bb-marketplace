@@ -31,7 +31,7 @@ const blockTypes = {
   rule: "Divider", math: "Formula", buttons: "Button row", photo: "Photo", video: "Video", document: "File",
 };
 const blockTypeOptions = Object.entries(blockTypes) as [Block["kind"], string][];
-const slashQuery = (text: string) => !/[\r\n]/.test(text) && /^\/[a-z -]{0,32}$/i.test(text)
+const slashQuery = (text: string) => !/[\r\n]/.test(text) && /^\/[\p{L}\p{M} -]{0,32}$/u.test(text)
   ? text.slice(1).trim().toLowerCase() : undefined;
 
 const inlineStyles = {
@@ -764,7 +764,7 @@ export function RichMessageComposer({ load, send, disabled, scheduled, initial, 
       const selectionContainsButton = selection?.id === id && inlineButtons?.some(overlaps(selection.start, selection.end));
       const query = slashMenu?.blockId === id && !disabled && kind === "paragraph" ? slashQuery(text) : undefined;
       const slashOptions = query === undefined ? [] : typeOptions.filter(([type, label]) =>
-        !typeDisabled(type) && label.toLowerCase().includes(query));
+        !typeDisabled(type) && [tr(label), label].some((name) => ` ${name.toLowerCase()}`.includes(` ${query}`)));
       const activeOption = Math.min(slashMenu?.active ?? 0, slashOptions.length - 1);
       return <div key={id} data-rich-editor-block>
       {existingMedia ? <>

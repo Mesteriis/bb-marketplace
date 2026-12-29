@@ -25,3 +25,39 @@ test("has Russian names for styles, button kinds and previews", () => {
     .toEqual(["Предпросмотр: Абзац", "Предпросмотр подписи кнопки 1", "Предпросмотр подписи таблицы в блоке 2", "Предпросмотр абзаца цитаты 3", "Предпросмотр автора цитаты в блоке 4",
       "Предпросмотр подписи встроенной кнопки 5", "Предпросмотр с оформлением: подпись к альбому", "Предпросмотр правки с оформлением"]);
 });
+
+// Меню по «/» показывает русские названия — по ним же и должно искать; английские остаются запасными.
+async function slash(typed: string) {
+  show();
+  const editor = (await screen.findAllByRole<HTMLTextAreaElement>("textbox"))[0]!;
+  fireEvent.change(editor, { target: { value: typed } });
+  return screen.queryAllByRole("option").filter((option) => option.tagName === "BUTTON").map((option) => option.textContent);
+}
+
+test.each([
+  ["/заг", ["Заголовок"]],
+  ["/ЗАГ", ["Заголовок"]],
+  ["/hea", ["Заголовок"]],
+  ["/таб", ["Таблица"]],
+])("finds a block by %s", async (typed, found) => {
+  expect(await slash(typed)).toEqual(found);
+});
+
+// Совпадение с начала слова: «ц» внутри «Абзац» не считается.
+test("finds every quote block by its Russian first letter", async () => {
+  expect(await slash("/ц")).toEqual(["Цитата", "Блок цитаты", "Раскрывающаяся цитата"]);
+});
+
+test.each(["/xyz", "/ыыы"])("shows the empty menu for %s", async (typed) => {
+  expect(await slash(typed)).toEqual([]);
+  expect(screen.getByRole("status").textContent).toBe("Подходящих блоков нет.");
+});
+
+test("offers the whole list for a bare slash", async () => {
+  expect((await slash("/")).length).toBeGreaterThan(10);
+});
+
+test.each(["сло/во", "wo/rd", "/1", "/заг\nстрока"])("does not open the menu for %j", async (typed) => {
+  expect(await slash(typed)).toEqual([]);
+  expect(screen.queryByRole("status")).toBeNull();
+});
