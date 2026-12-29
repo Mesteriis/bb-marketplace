@@ -1,3 +1,4 @@
+import { authorName } from "./author-name.ts";
 import { useTelegramLocale } from "./i18n/index.tsx";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentProps, type KeyboardEvent, type ReactNode } from "react";
 import { channelInboxSearchFilter, type ChannelInboxBan, type ChannelInboxSearchFilter, type ChannelInboxTopic, type ChannelInboxTopics, type ClearChatDateRange, type ClearChatDateResult, type ContextDirection, type HistoryPage, type MessageSearchDateRange, type MessageSearchFilter, type MessageSearchPage, type MessageSender, type SendResult } from "../core/contract.ts";
@@ -826,7 +827,7 @@ function ChannelInboxThread({ channelId, inboxId, topic, load, loadMessage, edit
   const replyTarget = messages.find(({ id }) => id === replyId);
   const replyControls = replyId && <div className="mtg-reply-preview">
     <div>
-      <span>{tr("Replying to ")}<bdi>{replyTarget?.author ?? tr("an earlier message")}</bdi></span>
+      <span>{tr("Replying to ")}<bdi>{replyTarget ? authorName(replyTarget, tr) : tr("an earlier message")}</bdi></span>
       {quote && <p>{quote.text}</p>}
       {replyTarget?.canQuote && <SelectReplyQuote key={replyId} text={replyTarget.text} layout={replyTarget.richMessage}
         quote={quote} disabled={sending || clearing}
@@ -908,7 +909,7 @@ function ChannelInboxThread({ channelId, inboxId, topic, load, loadMessage, edit
           const replyText = replyUnavailable ? tr("Original message unavailable") : message.replyQuote ?? tr("Earlier message");
           return <li key={message.id} data-context-object data-message-id={message.id} className="mtg-channel-inbox-message">
             {selection.checkbox(message)}
-            <div><strong><bdi>{message.author}</bdi></strong> <MessageTimestamp message={message} /></div>
+            <div><strong><bdi>{authorName(message, tr)}</bdi></strong> <MessageTimestamp message={message} /></div>
             {(replyId || message.replyQuote) && <blockquote className="mtg-reply-quote">
               {canOpenReply ? <button type="button" className="mtg-open-reply" aria-label={tr("Open original message")}
                 onClick={(event) => {

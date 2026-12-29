@@ -1,3 +1,4 @@
+import { authorName } from "./author-name.ts";
 import { useTelegramLocale } from "./i18n/index.tsx";
 import { X } from "lucide-react";
 import { createContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
@@ -57,7 +58,7 @@ export function MessageInspector({ scope, workspace, children }: { scope: string
         onClick={close}><X size={17} aria-hidden="true" /></Button>
     </header>
     <dl>
-      {message.author && <div><dt>{tr("Author")}</dt><dd><bdi>{message.author}</bdi></dd></div>}
+      {message.author && <div><dt>{tr("Author")}</dt><dd><bdi>{authorName(message, tr)}</bdi></dd></div>}
       {(message.time || message.timestamp) && <div><dt>{tr("Sent")}</dt><dd>{message.time || new Date(message.timestamp! * 1000).toLocaleString(uiLocale)}</dd></div>}
       {message.edited && <div><dt>{tr("Edited")}</dt><dd>{message.editedAt ? new Date(message.editedAt * 1000).toLocaleString(uiLocale) : tr("Edited")}</dd></div>}
       {message.viewCount !== undefined && <div><dt>{tr("Views")}</dt><dd>{message.viewCount.toLocaleString(uiLocale)}</dd></div>}

@@ -1,3 +1,4 @@
+import { authorName } from "./author-name.ts";
 import { useTelegramLocale } from "./i18n/index.tsx";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { HistoryPage } from "../core/contract.ts";
@@ -50,7 +51,7 @@ export function ChatPreview({ chat, load, loadPhoto, close, open }: {
         const text = message.oneView ? tr(message.oneView === "photo" ? "One-view photo" : "One-view video")
           : caption ? maskSpoilers(caption, message.styles, tr("[Spoiler]")) : photo ? undefined : displayMessagePreview(message, tr);
         return <li key={message.id} className="mtg-chat-preview-message">
-          <div><strong><bdi>{message.author}</bdi></strong><time>{message.time}</time></div>
+          <div><strong><bdi>{authorName(message, tr)}</bdi></strong><time>{message.time}</time></div>
           {photo && <PhotoPreview chatId={chat.id} messageId={message.id} dimensions={message.photoDimensions}
             spoiler={message.photoSpoiler} load={photo} />}
           {text && <p><bdi>{text}</bdi></p>}

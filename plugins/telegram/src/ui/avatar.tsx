@@ -1,3 +1,4 @@
+import { authorName } from "./author-name.ts";
 import { useTelegramLocale } from "./i18n/index.tsx";
 import { useEffect, useRef, useState } from "react";
 import type { TelegramPhoto } from "../core/contract.ts";
@@ -94,19 +95,20 @@ export function MessageAuthor({ message, chat, load, search }: {
 }) {
   const { t: tr } = useTelegramLocale();
   const profile = message.authorAvatar;
+  const name = authorName(message, tr);
   const contact = !profile && !message.outgoing && chat?.subtitle === "Direct message" ? chat : undefined;
   const id = profile?.id ?? contact?.id ?? "";
   const fileId = profile?.fileId ?? contact?.avatarFileId;
-  const initials = message.author.trim().split(/\s+/).slice(0, 2).map((word) => Array.from(word)[0]).join("").toUpperCase();
+  const initials = name.trim().split(/\s+/).slice(0, 2).map((word) => Array.from(word)[0]).join("").toUpperCase();
   return <div className="mtg-message-author">
     <Avatar key={`${profile?.user === true}:${id}:${fileId}`} user={profile?.user} load={load}
       chat={{ id, avatarFileId: fileId, avatarJpeg: profile?.preview ?? contact?.avatarJpeg,
         color: chat?.color ?? "#246dbd", initials }} />
     {search
       ? <button type="button" className="mtg-author-search" title={tr("Search messages by this author")}
-        aria-label={tr("Search messages by {0}", [message.author])} onClick={(event) => search(event.currentTarget)}>
-        <strong><bdi>{message.author}</bdi></strong>
+        aria-label={tr("Search messages by {0}", [name])} onClick={(event) => search(event.currentTarget)}>
+        <strong><bdi>{name}</bdi></strong>
       </button>
-      : <strong><bdi>{message.author}</bdi></strong>}
+      : <strong><bdi>{name}</bdi></strong>}
   </div>;
 }

@@ -1,3 +1,4 @@
+import { authorName } from "./author-name.ts";
 import { CurrentPostingRights } from "./message-delivery.tsx";
 import { useTelegramLocale } from "./i18n/index.tsx";
 import { HeldUntilPainted } from "./held-until-painted.tsx";
@@ -3761,7 +3762,7 @@ export function TelegramPage({ live, boundChat, draftStorage, navigation, connec
                 <MessageAuthor message={message} chat={active} load={live?.loadAvatar}
                   search={live?.searchMessages && active?.subtitle === "Group" && !message.retained && message.sender
                     ? () => setSearchView((previous) => ({
-                      chatId: activeId, author: { sender: message.sender!, name: message.author },
+                      chatId: activeId, author: { sender: message.sender!, name: authorName(message, tr) },
                       revision: (previous?.revision ?? 0) + 1,
                     }))
                     : undefined} />;
@@ -3965,7 +3966,7 @@ export function TelegramPage({ live, boundChat, draftStorage, navigation, connec
           {selection.toolbar}
           <div className="mtg-compose-region" hidden={selection.active} ref={composerRegion}>
           {!overlayOpen && !edit && replyTarget && <div className="mtg-reply-preview">
-            <div><strong>{replyDeleted ? tr("Original message was deleted") : tr("Replying to {0}{1}", [replyTarget.author, externalReply ? tr(" in another conversation") : ""])}</strong>
+            <div><strong>{replyDeleted ? tr("Original message was deleted") : tr("Replying to {0}{1}", [authorName(replyTarget, tr), externalReply ? tr(" in another conversation") : ""])}</strong>
               {!replyDeleted && (!externalReply || replyTarget.selectedQuote) && <p>{replyTarget.selectedQuote?.text ?? displayMessagePreview(replyTarget, tr)}</p>}
               {!replyDeleted && !externalReply && canSendText && !attachment && !currentAttachmentStatus?.preparing && replyTarget.canQuote &&
                 <SelectReplyQuote key={replyTarget.id} text={replyTarget.text} layout={replyTarget.richMessage} quote={replyTarget.selectedQuote}

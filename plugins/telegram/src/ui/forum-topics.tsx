@@ -1,3 +1,4 @@
+import { authorName } from "./author-name.ts";
 import { useViewedChat, type ReportViewedChat } from "./viewed-chat.ts";
 import { useTelegramLocale } from "./i18n/index.tsx";
 import { ComposerActionMenu, ComposerActions } from "./composer-actions.tsx";
@@ -778,7 +779,7 @@ export function ForumTopics({ setViewedChat, chatId, chat, loadAvatar, loadMessa
           onSent={reply && (() => setReplies((previous) => previous[selected.id] === reply
             ? { ...previous, [selected.id]: undefined } : previous))} allowVisibleVotes send={sendPoll} />}
         {reply && <div className="mtg-reply-preview">
-          <div><strong>{replyDeleted ? tr("Original message was deleted") : tr("Replying to {0}{1}", [reply.author, externalReply ? tr(" in another conversation") : ""])}</strong>
+          <div><strong>{replyDeleted ? tr("Original message was deleted") : tr("Replying to {0}{1}", [authorName(reply, tr), externalReply ? tr(" in another conversation") : ""])}</strong>
             {!replyDeleted && (!externalReply || reply.selectedQuote) && <p>{reply.selectedQuote?.text ?? displayMessagePreview(reply, tr)}</p>}
             {!replyDeleted && !externalReply && !attachment && sendTopicText && reply.canQuote &&
               <SelectReplyQuote key={reply.id} text={reply.text} layout={reply.richMessage} quote={reply.selectedQuote}
@@ -1771,7 +1772,7 @@ function TopicHistory({ chatId, chat, loadGroupEmoji, loadAvatar, loadMessageLin
             {item.author && <MessageAuthor message={item} chat={chat} load={loadAvatar}
               search={messageActions?.searchMessages && !item.retained && item.sender ? (button) => {
                 authorTrigger.current = button;
-                setAuthor({ sender: item.sender!, name: item.author });
+                setAuthor({ sender: item.sender!, name: authorName(item, tr) });
                 setAuthorRevision((revision) => revision + 1);
                 setOriginal(undefined);
                 setSearchMode("author");

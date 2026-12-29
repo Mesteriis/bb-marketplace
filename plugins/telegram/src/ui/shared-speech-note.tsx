@@ -1,3 +1,4 @@
+import { authorName } from "./author-name.ts";
 import { Captions, Copy, MessageSquare, Pause, Play, Video, X } from "lucide-react";
 import { createPortal } from "react-dom";
 import { useContext, useEffect, useRef, useState, type ReactNode } from "react";
@@ -59,7 +60,7 @@ export function SharedSpeechNote({ chatId, chat, message, loadAvatar, loadMedia,
       <span className="mtg-speech-date"><MessageTimestamp message={message} /></span>
       {unread && <span className="mtg-speech-unplayed" role="img" aria-label={tr("Unplayed note")} />}
       <button type="button" className="mtg-speech-icon" data-note-inspect data-search-result={message.id}
-        title={tr("Open note details")} aria-label={tr("Open note details for {0}", [message.author])}
+        title={tr("Open note details")} aria-label={tr("Open note details for {0}", [authorName(message, tr)])}
         aria-expanded={selected} onClick={inspect}><Captions size={17} /></button>
     </div>
     <MediaPlayer chatId={chatId} messageId={message.id} playbackFileId={doc.playbackFileId}

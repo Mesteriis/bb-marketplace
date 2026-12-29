@@ -6979,7 +6979,7 @@ test("keeps the draft when Escape cancels a topic reply", async () => {
   await openTopic();
   const { topic } = await topicHistory();
   fireEvent.click(within(topic.getByText("Topic message").closest("li")!).getByRole("button", { name: "Reply" }));
-  expect(screen.getByText("Replying to Fixture")).toBeTruthy();
+  expect(screen.getByText("Replying to You")).toBeTruthy();
   const replyDraft = screen.getByRole<HTMLTextAreaElement>("textbox", { name: "Write a topic message" });
   expect(document.activeElement).toBe(replyDraft);
   fireEvent.change(replyDraft, { target: { value: "Unsent topic reply" } });
