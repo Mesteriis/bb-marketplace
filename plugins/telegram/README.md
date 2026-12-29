@@ -205,7 +205,7 @@ current Stars fee for a transferable collectible.
 **Review removal of gift details** shows the fee and asks for confirmation
 before permanently removing the original sender, recipient and message.
 **Manage gift resale** lists an eligible personal collectible in Stars or
-TON, changes its price, or takes it off sale after review.
+Gram, changes its price, or takes it off sale after review.
 Under **Settings → Profile → Receiving gifts**, choose whether to always show
 the gift button. Telegram Premium accounts can also choose which gift types to accept.
 If the gift supports an upgrade, you can prepay it for the recipient.

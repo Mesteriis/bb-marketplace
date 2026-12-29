@@ -18538,7 +18538,7 @@ test("updates channel gift notification settings after Telegram accepts the chan
   expect(notifications).toHaveBeenCalledExactlyOnceWith("-42", true, false);
 });
 
-test("reviews the resale price in TON and the proceeds percentage before listing", async () => {
+test("reviews the resale price in Gram and the proceeds percentage before listing", async () => {
   const reviewListing = vi.fn(async () => ({ price: { currency: "gram" as const, amount: 125 }, earningsPerMille: 850, confirmation: "quote" }));
   const confirmListing = vi.fn(async () => "saved" as const);
   render(<ProfileGifts id="42" actions={{ reviewListing, confirmListing, collections: async () => [], load: async () => ({

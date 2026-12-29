@@ -481,7 +481,7 @@ function BrowseGiftCatalog({ id, recipient, load, actions, shortcut }: {
 }
 
 function giftListingPrice(price: GiftResalePrice, plural: ReturnType<typeof useTelegramLocale>["plural"]) {
-  return price.currency === "stars" ? plural(price.amount, "{0} Stars", "{0} Stars", [catalogNumber.format(price.amount)]) : `${catalogNumber.format(price.amount / 100)} TON`;
+  return price.currency === "stars" ? plural(price.amount, "{0} Stars", "{0} Stars", [catalogNumber.format(price.amount)]) : `${catalogNumber.format(price.amount / 100)} Gram`;
 }
 
 function GiftListingEditor({ source, gift, current, review, confirm, busy, cancel }: {
@@ -520,7 +520,7 @@ function GiftListingEditor({ source, gift, current, review, confirm, busy, cance
     </> : <>
       <label>{tr("Currency ")}<select value={currency} disabled={loading || busy}
         onChange={(event) => { setCurrency(event.currentTarget.value === "gram" ? "gram" : "stars"); setAmount(""); }}>
-        <option value="stars">{tr("Stars")}</option><option value="gram">{tr("TON")}</option>
+        <option value="stars">{tr("Stars")}</option><option value="gram">{tr("Gram")}</option>
       </select></label>
       <label>{tr("Resale price ")}<input inputMode={currency === "stars" ? "numeric" : "decimal"} maxLength={20} value={amount}
         disabled={loading || busy} onChange={(event) => setAmount(event.currentTarget.value)} /></label>

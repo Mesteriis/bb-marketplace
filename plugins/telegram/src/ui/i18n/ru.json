@@ -5212,7 +5212,6 @@
   "to your Telegram profile?": "в профиль Telegram?",
   "Today": "Сегодня",
   "Toggle fullscreen for a focused video": "Включить или выключить полноэкранный режим видео",
-  "TON": "TON",
   "Tool": "Инструмент",
   "Top": "Верх",
   "Top Stars reactions": "Лучшие платные реакции",
@@ -6326,5 +6325,6 @@
   "You receive {0}% of the sale price.": "Вы получите {0}% от цены продажи.",
   "Delete {0}? Its gifts will stay on the profile.": "Удалить {0}? Его подарки останутся в профиле.",
   "Permanently remove the original sender, recipient and message from {0} for {1}?": "Навсегда убрать отправителя, получателя и сообщение из подарка {0} — цена: {1}?",
-  "Transfer {0} to {1}?": "Передать {0} — получатель: {1}?"
+  "Transfer {0} to {1}?": "Передать {0} — получатель: {1}?",
+  "Gram": "Gram"
 }
