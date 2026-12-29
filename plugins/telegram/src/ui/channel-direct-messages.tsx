@@ -1,4 +1,4 @@
-import { authorName } from "./author-name.ts";
+import { authorName, ownReplyHeading } from "./author-name.ts";
 import { useTelegramLocale } from "./i18n/index.tsx";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentProps, type KeyboardEvent, type ReactNode } from "react";
 import { channelInboxSearchFilter, type ChannelInboxBan, type ChannelInboxSearchFilter, type ChannelInboxTopic, type ChannelInboxTopics, type ClearChatDateRange, type ClearChatDateResult, type ContextDirection, type HistoryPage, type MessageSearchDateRange, type MessageSearchFilter, type MessageSearchPage, type MessageSender, type SendResult } from "../core/contract.ts";
@@ -827,7 +827,7 @@ function ChannelInboxThread({ channelId, inboxId, topic, load, loadMessage, edit
   const replyTarget = messages.find(({ id }) => id === replyId);
   const replyControls = replyId && <div className="mtg-reply-preview">
     <div>
-      <span>{tr("Replying to ")}<bdi>{replyTarget ? authorName(replyTarget, tr) : tr("an earlier message")}</bdi></span>
+      <span>{replyTarget?.outgoing ? ownReplyHeading(false, tr) : <>{tr("Replying to ")}<bdi>{replyTarget?.author ?? tr("an earlier message")}</bdi></>}</span>
       {quote && <p>{quote.text}</p>}
       {replyTarget?.canQuote && <SelectReplyQuote key={replyId} text={replyTarget.text} layout={replyTarget.richMessage}
         quote={quote} disabled={sending || clearing}

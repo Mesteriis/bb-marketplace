@@ -1,4 +1,4 @@
-import { authorName } from "./author-name.ts";
+import { ownReplyHeading } from "./author-name.ts";
 import { useUnsavedWork } from "./unsaved-work.ts";
 import { useTelegramLocale } from "./i18n/index.tsx";
 import { Camera, ContactRound, FileAudio, FileImage, Files, FileText, Images, ListChecks, MapPin, Mic, Music, Sticker, type LucideIcon } from "lucide-react";
@@ -893,7 +893,8 @@ export function MediaComposer({ actions, voice, audio, videoNote, otherMedia, ph
         }} />{tr(" Send media when online")}</label>}
       {whenOnline && !onlineAllowed && <p role="status">{tr("Sending when online is unavailable here. Clear the option to continue.")}</p>}
     </details>}
-    {activeReplyOverride?.reply && <p className="mtg-send-status">{tr("Replying to ")}<bdi>{authorName(activeReplyOverride.reply, tr)}</bdi>{activeReplyOverride.reply.origin ? tr(" in another conversation") : ""}
+    {activeReplyOverride?.reply && <p className="mtg-send-status">{activeReplyOverride.reply.outgoing ? ownReplyHeading(!!activeReplyOverride.reply.origin, tr)
+      : <>{tr("Replying to ")}<bdi>{activeReplyOverride.reply.author}</bdi>{activeReplyOverride.reply.origin ? tr(" in another conversation") : ""}</>}
       {activeReplyOverride.reply.selectedQuote && <q>{activeReplyOverride.reply.selectedQuote.text}</q>}
     </p>}
     {activeReplyOverride && !activeReplyOverride.reply && draftContext?.reply && <p className="mtg-send-status">{tr("This draft has no reply.")}</p>}

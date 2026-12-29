@@ -878,7 +878,7 @@ export function ConversationSearch({ chatId, chat, loadAvatar, initialMessage, i
         refresh={() => startSearch("", "pinned")} />}
     {activityStatus === "saved" && <p role="status">{tr("Marked as read.")}</p>}
     {activityStatus === "failed" && <p role="alert">{tr("Telegram could not mark the activity as read.")}</p>}
-    {author && <p>{tr("From ")}<strong><bdi>{author.name}</bdi></strong>{" "}
+    {author && <p>{tr("Author: ")}<strong><bdi>{author.name}</bdi></strong>{" "}
       <button type="button" className="mtg-action" onClick={() => {
         setAuthor(undefined);
         startSearch(text.trim(), filter);

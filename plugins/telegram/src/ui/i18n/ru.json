@@ -6303,5 +6303,9 @@
   "Comment sent. Telegram refused the forward.": "Комментарий отправлен. Telegram отклонил пересылку.",
   "Comment sent. Telegram did not confirm the forward. Check the destination before retrying.": "Комментарий отправлен. Telegram не подтвердил пересылку. Перед повтором проверьте чат получателя.",
   "Dice": "Кубик",
-  "Invoice": "Счёт"
+  "Invoice": "Счёт",
+  "Replying to your message": "Ответ на ваше сообщение",
+  "Replying to your message in another conversation": "Ответ на ваше сообщение в другом чате",
+  "Author:": "Автор:",
+  "Open your note details": "Открыть расшифровку вашего сообщения"
 }
