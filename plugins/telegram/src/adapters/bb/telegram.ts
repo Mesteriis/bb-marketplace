@@ -9138,9 +9138,9 @@ export function createTelegram(
         notifyMessagesDeleted({ id: inboxId, messageIds: target.ids.map(String) });
         notifyChatChanged();
       }
-      return "deleted";
+      return target.initial === state ? "deleted" : "unknown";
     } catch (error) {
-      return !dispatched || error instanceof TdError && error.code >= 400 && error.code < 500 ? "refused" : "unknown";
+      return !dispatched || rejectedByTelegram(error) ? "refused" : "unknown";
     } finally {
       historyDeletions.delete(key);
     }
@@ -9192,6 +9192,7 @@ export function createTelegram(
     } catch {
       return "refused";
     }
+    const initial = state;
     try {
       const result = await request({
         "@type": "deleteMessages", chat_id: Number(id), message_ids: ids.map(Number), revoke: scope === "everyone",
@@ -9205,9 +9206,9 @@ export function createTelegram(
       }
       notifyMessagesDeleted({ id: String(Number(id)), messageIds: ids });
       notifyChatChanged();
-      return "deleted";
+      return state === initial ? "deleted" : "unknown";
     } catch (error) {
-      return error instanceof TdError ? "refused" : "unknown";
+      return rejectedByTelegram(error) ? "refused" : "unknown";
     }
   }
 
@@ -14902,9 +14903,9 @@ export function createTelegram(
           : { "@type": "deleteDirectMessagesChatTopicHistory", chat_id, topic_id });
         if (result["@type"] !== "ok") return "unknown";
         if (initial === state) notifyChatChanged();
-        return "deleted";
+        return initial === state ? "deleted" : "unknown";
       } catch (error) {
-        return !dispatched || error instanceof TdError && error.code >= 400 && error.code < 500 ? "refused" : "unknown";
+        return !dispatched || rejectedByTelegram(error) ? "refused" : "unknown";
       } finally {
         historyDeletions.delete(key);
       }
@@ -17178,21 +17179,25 @@ export function createTelegram(
       }
     },
     async leaveChat(chatId: string, name: string, expectedOwner: boolean): Promise<"left" | "refused" | "unknown"> {
+      let dispatched = false;
       try {
         const current = await chatLeaveOptions(chatId, name);
         if (!current || current.owner !== expectedOwner || state.state !== "ready") return "refused";
+        const initial = state;
+        dispatched = true;
         const result = await request({ "@type": "leaveChat", chat_id: Number(chatId) });
         if (result["@type"] !== "ok") return "unknown";
         notifyChatChanged();
-        return "left";
+        return state === initial ? "left" : "unknown";
       } catch (error) {
-        return error instanceof TdError ? "refused" : "unknown";
+        return !dispatched || rejectedByTelegram(error) ? "refused" : "unknown";
       }
     },
     createPrivateChatSpace,
     async deleteOwnedChatSpace(id: string, title: string, kind: "Group" | "Channel"): Promise<"deleted" | "refused" | "not_owner" | "not_deletable" | "unknown"> {
       requireReady();
       const chat_id = Number(id);
+      let dispatched = false;
       try {
         const chat = await request({ "@type": "getChat", chat_id });
         const type = object(chat.type);
@@ -17209,12 +17214,14 @@ export function createTelegram(
           if (version.value !== "1.8.0") return "not_deletable";
           if (state.state !== "ready") return "refused";
         }
+        const initial = state;
+        dispatched = true;
         const result = await request({ "@type": "deleteChat", chat_id });
         if (result["@type"] !== "ok") return "unknown";
         notifyChatChanged();
-        return "deleted";
+        return state === initial ? "deleted" : "unknown";
       } catch (error) {
-        return error instanceof TdError ? "refused" : "unknown";
+        return !dispatched || rejectedByTelegram(error) ? "refused" : "unknown";
       }
     },
     forumTopicName,
@@ -17276,6 +17283,7 @@ export function createTelegram(
       const chat_id = Number(chatId);
       if (!Number.isSafeInteger(chat_id) || !chat_id || !Number.isInteger(topicId) || topicId < 1
         || (chat_id < 0 && topicId === 1) || topicId > 2147483647) return "refused";
+      let dispatched = false;
       try {
         const chat = await request({ "@type": "getChat", chat_id });
         const type = object(chat.type);
@@ -17291,12 +17299,14 @@ export function createTelegram(
         const info = object(topic.info);
         if (topic["@type"] !== "forumTopic" || info?.["@type"] !== "forumTopicInfo" || info.chat_id !== chat_id
           || info.forum_topic_id !== topicId || info.is_general === true || info.name !== name || state.state !== "ready") return "refused";
+        const initial = state;
+        dispatched = true;
         const result = await request({ "@type": "deleteForumTopic", chat_id, forum_topic_id: topicId });
         if (result["@type"] !== "ok") return "unknown";
         notifyChatChanged();
-        return "deleted";
+        return state === initial ? "deleted" : "unknown";
       } catch (error) {
-        return error instanceof TdError && error.code >= 400 && error.code < 500 ? "refused" : "unknown";
+        return !dispatched || rejectedByTelegram(error) ? "refused" : "unknown";
       }
     },
     async markForumTopicRead(chatId: string, topicId: number): Promise<boolean> {
@@ -20018,12 +20028,14 @@ export function createTelegram(
       if (start > end) return "refused";
       const initial = state;
       historyDeletions.add(id);
+      let dispatched = false;
       try {
         const access = await clearDateAccess(id);
         if (!access.scopes.includes(scope) || initial !== state) return "refused";
         const history = access.privateChat ? options.privateHistory : undefined;
         const account = history ? await archiveAccount() : undefined;
         if (initial !== state) return "refused";
+        dispatched = true;
         const result = await request({ "@type": "deleteChatMessagesByDate", chat_id: Number(id), min_date: start, max_date: end, revoke: scope === "everyone" });
         if (result["@type"] !== "ok") return "unknown";
         try {
@@ -20033,14 +20045,14 @@ export function createTelegram(
               notifyMessagesDeleted({ id, messageIds: ids.slice(offset, offset + 200) });
             }
           }
-          return "deleted";
+          return state === initial ? "deleted" : "unknown";
         } catch {
           return "localUnconfirmed";
         } finally {
           if (state === initial) notifyChatChanged();
         }
       } catch (error) {
-        return error instanceof TdError ? "refused" : "unknown";
+        return !dispatched || rejectedByTelegram(error) ? "refused" : "unknown";
       } finally {
         historyDeletions.delete(id);
       }

@@ -2428,6 +2428,7 @@ test("clears only the reviewed date range and removes matching private copies af
   archive.mark("7", "43", "21", "deleted");
   let kind = "chatTypePrivate";
   let accepted = false;
+  let failure: Error | undefined;
   const onDelete = vi.fn();
   const { session, request } = harness((query) => {
     switch (query["@type"]) {
@@ -2436,6 +2437,7 @@ test("clears only the reviewed date range and removes matching private copies af
       case "getChat": return { "@type": "chat", id: query.chat_id, type: { "@type": kind },
         can_be_deleted_only_for_self: true, can_be_deleted_for_all_users: true };
       case "deleteChatMessagesByDate":
+        if (failure) throw failure;
         if (!accepted) throw new TdError(403);
         return { "@type": "ok" };
       default: throw new Error("Unexpected fixture query");
@@ -2465,6 +2467,11 @@ test("clears only the reviewed date range and removes matching private copies af
     expect(onDelete).toHaveBeenCalledExactlyOnceWith({ id: "42", messageIds: ["12", "13"] });
     expect(purged()).toEqual(["14", "11"]);
     expect(archive.page("7", "43", 0, 0)).toHaveLength(1);
+    for (const [error, outcome] of deletionFailures()) {
+      failure = error;
+      await expect(session.clearChatByDate("42", range, "self")).resolves.toBe(outcome);
+      await expect(session.clearChatByDate("42", range, "everyone")).resolves.toBe(outcome);
+    }
   } finally { await session.close(); db.close(); }
 });
 
@@ -3558,15 +3565,20 @@ test("collects all main and archived chats, deduplicates moved dialogs and count
   expect(request.mock.calls.filter(([query]) => query["@type"] === "getChat")).toHaveLength(3);
 });
 
+const deletionFailures = (): [Error, "refused" | "unknown"][] => [[new TdError(400), "refused"], [new TdError(403), "refused"],
+  [new TdError(429), "refused"], [new TdError(404), "unknown"], [new TdError(500), "unknown"], [new TdTimeoutError(), "unknown"],
+  [new Error("Connection closed"), "unknown"]];
+
 test("deletes a selection in one request only when every message supports the scope", async () => {
   let canRevoke = false;
+  let failure: Error | undefined;
   const notify = vi.fn();
   const { session, request } = harness((query) => {
     switch (query["@type"]) {
       case "getAuthorizationState": return { "@type": "authorizationStateReady" };
       case "getMessage": return { "@type": "message", id: query.message_id, chat_id: query.chat_id,
         can_be_deleted_only_for_self: true, can_be_deleted_for_all_users: query.message_id === 9 || canRevoke };
-      case "deleteMessages": return { "@type": "ok" };
+      case "deleteMessages": if (failure) throw failure; return { "@type": "ok" };
       default: throw new Error("Unexpected test query");
     }
   }, notify);
@@ -3580,6 +3592,12 @@ test("deletes a selection in one request only when every message supports the sc
   await expect(session.deleteSelectedMessages("-42", ids, "everyone")).resolves.toBe("deleted");
   expect(request).toHaveBeenLastCalledWith({ "@type": "deleteMessages", chat_id: -42, message_ids: [9, 10], revoke: true });
   expect(notify).toHaveBeenCalledExactlyOnceWith({ id: "-42", messageIds: ids });
+  for (const [error, outcome] of deletionFailures()) {
+    failure = error;
+    await expect(session.deleteSelectedMessages("-42", ids, "everyone")).resolves.toBe(outcome);
+    await expect(session.deleteSelectedMessages("-42", ids, "self")).resolves.toBe(outcome);
+    await expect(session.deleteMessage("-42", "9", "everyone")).resolves.toBe(outcome);
+  }
 });
 
 test("finds the earliest incoming message beyond the live unread boundary", async () => {
@@ -7181,6 +7199,7 @@ test("does not dispatch an approved send after the selected Telegram sender chan
 
 test("opens a channel's linked direct messages and rechecks that a text send is free", async () => {
   let channelBacklink = -42;
+  let failure: Error | undefined;
   let paid = 0;
   let admin = false;
   let manageDirect = false;
@@ -7242,6 +7261,7 @@ test("opens a channel's linked direct messages and rechecks that a text send is 
       case "deleteDirectMessagesChatTopicMessagesByDate":
       case "deleteDirectMessagesChatTopicHistory":
       case "deleteMessages":
+        if (failure) throw failure;
         return { "@type": "ok" };
       case "getChatMember": return { "@type": "chatMember", member_id: query.member_id,
         status: inboxSenderBanned ? { "@type": "chatMemberStatusBanned", banned_until_date: 0 } : { "@type": "chatMemberStatusLeft" } };
@@ -7563,6 +7583,15 @@ test("opens a channel's linked direct messages and rechecks that a text send is 
     "@type": "editMessageCaption", chat_id: -43, message_id: 8,
     caption: { "@type": "formattedText", text: "Revised caption", entities: [] }, show_caption_above_media: true,
   }]]);
+  admin = true;
+  manageDirect = true;
+  canDeleteInboxMessage = true;
+  for (const [error, outcome] of deletionFailures()) {
+    failure = error;
+    await expect(session.deleteChannelInboxMessage("-42", "-43", "8", "8")).resolves.toBe(outcome);
+    await expect(session.clearChannelInboxHistory("-42", "-43", "8", { start: 1704067200, end: 1704153599 })).resolves.toBe(outcome);
+    await expect(session.clearChannelInboxHistory("-42", "-43", "8", null)).resolves.toBe(outcome);
+  }
 });
 
 test("announces and refreshes channel inbox messages in the exact selected topic", async () => {
@@ -25706,4 +25735,55 @@ test("acknowledges a delivered send in both tables", () => {
   expect(store.acknowledge("7", "attempt")).toBe(false);
   expect(store.acknowledge("42", "attempt")).toBe(true);
   expect(database.prepare(rollbackQueries.has).get("42", "43", "13")).toBeUndefined();
+});
+
+test.each(deletionFailures())("reports leaving or deleting a chat refused only when Telegram rejected it (%o)", async (error, outcome) => {
+  const { session } = harness((query) => {
+    switch (query["@type"]) {
+      case "getAuthorizationState": return { "@type": "authorizationStateReady" };
+      case "getMe": return { "@type": "user", id: 42 };
+      case "getChat": return { "@type": "chat", id: -42, title: "Fixture", can_be_deleted_for_all_users: true,
+        type: { "@type": "chatTypeSupergroup", supergroup_id: 42, is_channel: false } };
+      case "getSupergroup": return { "@type": "supergroup", id: 42, is_forum: true,
+        status: { "@type": "chatMemberStatusCreator", is_member: true } };
+      case "getForumTopic": return { "@type": "forumTopic", info: { "@type": "forumTopicInfo", chat_id: -42, forum_topic_id: 7, name: "Topic" } };
+      case "leaveChat": case "deleteChat": case "deleteForumTopic": throw error;
+      default: throw new Error(`Unexpected fixture query ${query["@type"]}`);
+    }
+  });
+  try {
+    await vi.waitFor(() => expect(session.status().state).toBe("ready"));
+    await expect(session.leaveChat("-42", "Fixture", true)).resolves.toBe(outcome);
+    await expect(session.deleteOwnedChatSpace("-42", "Fixture", "Group")).resolves.toBe(outcome);
+    await expect(session.deleteForumTopic("-42", 7, "Topic")).resolves.toBe(outcome);
+  } finally { await session.close(); }
+});
+
+test.each([
+  ["deleteMessage", "deleteMessages"], ["leaveChat", "leaveChat"], ["deleteOwnedChatSpace", "deleteChat"], ["deleteForumTopic", "deleteForumTopic"],
+] as const)("reports %s as unknown when the session changed before the answer was handled", async (method, operation) => {
+  let lose = () => {};
+  const { session, auth } = harness((query) => {
+    switch (query["@type"]) {
+      case "getAuthorizationState": return { "@type": "authorizationStateReady" };
+      case "getMe": return { "@type": "user", id: 42 };
+      case "getMessage": return { "@type": "message", id: query.message_id, chat_id: query.chat_id, can_be_deleted_only_for_self: true, can_be_deleted_for_all_users: true };
+      case "getChat": return { "@type": "chat", id: -42, title: "Fixture", can_be_deleted_for_all_users: true,
+        type: { "@type": "chatTypeSupergroup", supergroup_id: 42, is_channel: false } };
+      case "getSupergroup": return { "@type": "supergroup", id: 42, is_forum: true,
+        status: { "@type": "chatMemberStatusCreator", is_member: true } };
+      case "getForumTopic": return { "@type": "forumTopic", info: { "@type": "forumTopicInfo", chat_id: -42, forum_topic_id: 7, name: "Topic" } };
+      case operation: lose(); return { "@type": "ok" };
+      default: throw new Error(`Unexpected fixture query ${query["@type"]}`);
+    }
+  });
+  lose = () => auth("authorizationStateLoggingOut");
+  try {
+    await vi.waitFor(() => expect(session.status().state).toBe("ready"));
+    const call = { deleteMessage: () => session.deleteMessage("-42", "9", "everyone"),
+      leaveChat: () => session.leaveChat("-42", "Fixture", true),
+      deleteOwnedChatSpace: () => session.deleteOwnedChatSpace("-42", "Fixture", "Group"),
+      deleteForumTopic: () => session.deleteForumTopic("-42", 7, "Topic") }[method];
+    await expect(call()).resolves.toBe("unknown");
+  } finally { await session.close(); }
 });
