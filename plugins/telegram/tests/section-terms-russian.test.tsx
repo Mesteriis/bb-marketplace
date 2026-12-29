@@ -37,3 +37,15 @@ test.each([
 test("leaves no «Mini App» in the Russian dictionary", () => {
   expect(Object.values(ru as Record<string, string>).filter((value) => /Mini App|ини приложен/i.test(value))).toEqual([]);
 });
+
+test("names the sidebar with one term", () => {
+  const values = Object.values(ru as Record<string, string>);
+  expect(values.filter((value) => /боков\S* меню/i.test(value))).toEqual([]);
+});
+
+test.each([
+  ["Could not save incoming call settings. Reload to check its current value.", "Не удалось сохранить настройки входящих звонков. Обновите, чтобы проверить текущее значение."],
+  ["Granted access for this session", "Доступ выдан на этот сеанс"],
+])("words %s", (english, russian) => {
+  expect(makeTelegramTranslator("ru")(english)).toBe(russian);
+});
