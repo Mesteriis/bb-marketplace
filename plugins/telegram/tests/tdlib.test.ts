@@ -1543,6 +1543,9 @@ test("launches the confirmed side-menu Mini App without binding a chat", async (
 
 test.each([false, true])("launches validated Mini App links without granting messaging access (string main URL: %s)", async (stringMainUrl) => {
   let sameOrigin = false;
+  // Set by the money cases at the end: the request reaches Telegram and fails this way.
+  let failure: Error | undefined;
+  let beforeAnswer = () => {};
   let destination = "https://app.example.com/#fixture";
   let main = false;
   let hasMain = true;
@@ -1554,7 +1557,7 @@ test.each([false, true])("launches validated Mini App links without granting mes
   let emojiAccess = false;
   const miniAppStorage = vi.fn<ReturnType<typeof createMiniAppDeviceStorage>>(() => ({ status: "ok", value: "stored fixture" }));
   const miniAppSecureStorage = vi.fn<ReturnType<typeof createMiniAppSecureStorage>>(async () => ({ status: "ok", value: "secure fixture" }));
-  const { session, request } = harness((query) => {
+  const { session, request, auth } = harness((query) => {
     switch (query["@type"]) {
       case "getAuthorizationState": return { "@type": "authorizationStateReady" };
       case "getInternalLinkType": {
@@ -1570,6 +1573,7 @@ test.each([false, true])("launches validated Mini App links without granting mes
         expect(query.user_id).toBe(54);
         return { "@type": "chat", id: 54, type: { "@type": "chatTypePrivate", user_id: 54 } };
       case "sendMessage": {
+        if (failure) throw failure;
         expect(query.chat_id).toBe(54);
         expect(query.input_message_content).toMatchObject({ "@type": "inputMessageContact",
           contact: { user_id: 42, first_name: "Fixture", phone_number: "12025550101" } });
@@ -1615,7 +1619,7 @@ test.each([false, true])("launches validated Mini App links without granting mes
           product_info: { "@type": "productInfo", title: "Fixture invoice",
             description: { "@type": "formattedText", text: "Fixture product" } } };
       }
-      case "sendPaymentForm": return { "@type": "paymentResult", success: true, verification_url: "" };
+      case "sendPaymentForm": if (failure) throw failure; return { "@type": "paymentResult", success: true, verification_url: "" };
       case "getStarSubscriptions":
         return { "@type": "starSubscriptions", next_offset: "next-subscriptions", required_star_count: 42,
           star_amount: { "@type": "starAmount", star_count: 1, nanostar_count: 5 }, subscriptions: [{
@@ -1623,7 +1627,7 @@ test.each([false, true])("launches validated Mini App links without granting mes
           pricing: { "@type": "starSubscriptionPricing", period: 2592000, star_count: 42 },
           type: { "@type": "starSubscriptionTypeBot", title: "Fixture subscription", is_canceled_by_bot: false },
         }] };
-      case "editStarSubscription": return { "@type": "ok" };
+      case "editStarSubscription": if (failure) throw failure; beforeAnswer(); return { "@type": "ok" };
       case "getStarTransactions":
         return { "@type": "starTransactions", next_offset: "next-transactions", transactions: [{
           "@type": "starTransaction", id: "fixture-transaction", date: 1800000000, is_refund: true,
@@ -1798,6 +1802,28 @@ test.each([false, true])("launches validated Mini App links without granting mes
       .toEqual({ url: destination, session: expect.any(String), mode: "fullScreen" });
     expect(request).toHaveBeenLastCalledWith(expect.objectContaining({ "@type": "getWebAppLinkUrl",
       parameters: expect.objectContaining({ mode: { "@type": "webAppOpenModeFullScreen" } }) }));
+      // Money: only 400, 403 and 429 prove Telegram refused; anything else may have gone through.
+    const current = (await session.launchMiniApp("tg://resolve?domain=FixtureBot&appname=App&startapp=fixture"))!.session;
+    for (const [error, invoiceOutcome, phoneOutcome, subscriptionOutcome] of [
+      [new TdError(400), "failed", "failed", "unavailable"], [new TdError(403), "failed", "failed", "unavailable"],
+      [new TdError(429), "failed", "failed", "unavailable"], [new TdError(404), "pending", "unknown", "unknown"],
+      [new TdError(500), "pending", "unknown", "unknown"], [new TdTimeoutError(), "pending", "unknown", "unknown"],
+    ] as const) {
+      failure = undefined;
+      const review = await session.previewMiniAppInvoice(current, "fixture");
+      const phone = await session.previewMiniAppPhone(current);
+      failure = error;
+      await expect(session.payMiniAppInvoice(current, review!.confirmation)).resolves.toBe(invoiceOutcome);
+      await expect(session.shareMiniAppPhone(current, phone!.confirmation)).resolves.toBe(phoneOutcome);
+      await expect(session.editStarSubscription("", listed, true)).resolves.toBe(subscriptionOutcome);
+    }
+    failure = undefined;
+    // Accepted by Telegram, but the session changed before the answer was handled.
+    beforeAnswer = () => auth("authorizationStateLoggingOut");
+    await expect(session.editStarSubscription("", listed, true)).resolves.toBe("unknown");
+    beforeAnswer = () => {};
+    failure = undefined;
+    auth("authorizationStateReady");
     expect(await session.launchMiniApp("tg://resolve?domain=FixtureBot&domain=OtherBot&appname=App")).toBeNull();
     sameOrigin = true;
     expect(await session.launchMiniApp(named)).toBeNull();
@@ -1817,7 +1843,7 @@ test.each([false, true])("launches validated Mini App links without granting mes
     expect(await session.launchProfileMiniApp("54")).toBeNull();
     destination = "https://app.example.com/#main";
     if (!stringMainUrl) {
-      sameOrigin = true;
+    sameOrigin = true;
       const originBound = { url: destination, session: expect.any(String), mode: "compact", requireSameOrigin: true };
       expect(await session.launchProfileMiniApp("54")).toEqual(originBound);
       sameOrigin = false;
@@ -12032,6 +12058,65 @@ test("commits a reviewed paid reaction and does not retry an ambiguous commit", 
   await expect(session.sendPaidReaction("-42", "13", 4, false)).resolves.toBe("unknown");
   await expect(session.sendPaidReaction("-42", "13", 4, false)).resolves.toBe("unknown");
   expect(mutations()).toHaveLength(6);
+});
+
+test.each([[400, "failed"], [403, "failed"], [429, "failed"], [404, "unknown"], [500, "unknown"]] as const)(
+  "reports a paid reaction refused only when Telegram rejected it (%i)", async (code, outcome) => {
+  const { session } = harness((query) => {
+    switch (query["@type"]) {
+      case "getAuthorizationState": return { "@type": "authorizationStateReady" };
+      case "getMessageAvailableReactions": return { "@type": "availableReactions", top_reactions: [
+        { "@type": "availableReaction", type: { "@type": "reactionTypePaid" } }] };
+      case "getOption": return { "@type": "optionValueInteger", value: "10" };
+      case "getMessage": return { "@type": "message", id: query.message_id, chat_id: query.chat_id };
+      case "addPendingPaidMessageReaction": throw new TdError(code);
+      default: throw new Error("Unexpected fixture query");
+    }
+  });
+  try {
+    await vi.waitFor(() => expect(session.status().state).toBe("ready"));
+    await expect(session.sendPaidReaction("-42", "13", 4, true)).resolves.toBe(outcome);
+  } finally { await session.close(); }
+});
+
+test.each([[400, "failed"], [403, "failed"], [429, "failed"], [404, "pending"], [500, "pending"]] as const)(
+  "reports a paid media purchase refused only when Telegram rejected it (%i)", async (code, outcome) => {
+  const { session } = harness((query) => {
+    switch (query["@type"]) {
+      case "getAuthorizationState": return { "@type": "authorizationStateReady" };
+      case "getMessage": return { "@type": "message", id: 10, chat_id: -42, content: { "@type": "messagePaidMedia", star_count: 12,
+        media: [{ "@type": "paidMediaPreview" }] } };
+      case "getPaymentForm": return { "@type": "paymentForm", id: "1", type: { "@type": "paymentFormTypeStars", star_count: 12 } };
+      case "sendPaymentForm": throw new TdError(code);
+      default: throw new Error("Unexpected fixture query");
+    }
+  });
+  try {
+    await vi.waitFor(() => expect(session.status().state).toBe("ready"));
+    await expect(session.purchasePaidMedia("-42", "10", 12)).resolves.toBe(outcome);
+  } finally { await session.close(); }
+});
+
+// sendMessage answers with the local, pending message; Telegram's refusal comes later as messageSendingStateFailed
+// (td_api.tl at the pinned commit). So an error from the call itself means nothing was queued, and no Stars leave.
+test.each([[new TdError(400), "failed"], [new TdError(500), "failed"], [new TdTimeoutError(), "unknown"]] as const)(
+  "keeps a paid text message that was never queued as not sent (%o)", async (error, state) => {
+  const { session } = harness((query) => {
+    switch (query["@type"]) {
+      case "getAuthorizationState": return { "@type": "authorizationStateReady" };
+      case "getChat": return { "@type": "chat", id: 43, type: { "@type": "chatTypePrivate", user_id: 43 } };
+      case "getUser": return { "@type": "user", id: 43, type: { "@type": "userTypeRegular" } };
+      case "getUserFullInfo": return { "@type": "userFullInfo" };
+      case "canSendMessageToUser": return { "@type": "canSendMessageToUserResultUserHasPaidMessages", outgoing_paid_message_star_count: 4 };
+      case "sendMessage": throw error;
+      default: throw new Error(`Unexpected fixture query ${query["@type"]}`);
+    }
+  });
+  try {
+    await vi.waitFor(() => expect(session.status().state).toBe("ready"));
+    await expect(session.sendText("43", "Fixture", undefined, undefined, undefined, undefined, undefined, undefined,
+      { paidStars: 4 })).resolves.toEqual({ state });
+  } finally { await session.close(); }
 });
 
 test("sets or removes only allowed emoji reactions for the exact Telegram message", async () => {

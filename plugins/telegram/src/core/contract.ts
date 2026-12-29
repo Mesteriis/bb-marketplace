@@ -3220,7 +3220,7 @@ export const schemas = {
       balance: starAmount.optional(),
       requiredStars: z.number().int().nonnegative().optional() }).nullable() },
   editStarSubscription: { input: z.object({ offset: starSubscriptionOffset, expected: starSubscription, cancel: z.boolean() }),
-    output: z.enum(["saved", "changed", "unavailable"]) },
+    output: z.enum(["saved", "changed", "unavailable", "unknown"]) },
   starTransactions: { input: z.object({ offset: starSubscriptionOffset, direction: starTransactionDirection,
     subscription: starSubscription.shape.id.optional(), ownerChat: chatId.optional() }),
     output: z.object({ transactions: z.array(starTransaction).max(50), next: starSubscriptionOffset, balance: starAmount.optional() }).nullable() },

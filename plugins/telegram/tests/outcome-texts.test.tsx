@@ -94,3 +94,16 @@ test.each([["lost answer", lost], ["refusal", vi.fn().mockResolvedValue(false)]]
   await waitFor(() => expect(screen.queryByText("Fixture app", { exact: false })).toBeNull());
   expect(load).toHaveBeenCalledTimes(2);
 });
+
+// After "unknown" the list is read again: show what Telegram has, and keep the advice only while it shows no change.
+test.each([["lost answer", lost], ["unknown", async () => "unknown"]] as const)(
+  "shows that the renewal was canceled when the list read again says so (%s)", async (_, edit) => {
+  let canceled = false;
+  render(<StarSubscriptions edit={(async () => { canceled = true; return edit(); }) as never}
+    load={async () => ({ subscriptions: [{ ...subscription, canceled }], next: "" }) as never} />);
+  fireEvent.click(screen.getByRole("button", { name: "Show Stars subscriptions" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Cancel renewal" }));
+  fireEvent.click(screen.getByRole("button", { name: "Confirm cancel renewal" }));
+  expect(await screen.findByText("Renewal canceled.")).toBeTruthy();
+  expect(screen.queryByText("Could not confirm. Check your subscriptions before retrying.")).toBeNull();
+});

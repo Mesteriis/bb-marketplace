@@ -140,7 +140,7 @@ export function StarTransactions({ load, subscription, openSource, revenue, load
 
 export function StarSubscriptions({ load, edit, loadTransactions, openSource }: {
   load: (offset: string) => Promise<SubscriptionPage | null>;
-  edit: (offset: string, expected: StarSubscription, cancel: boolean) => Promise<"saved" | "changed" | "unavailable">;
+  edit: (offset: string, expected: StarSubscription, cancel: boolean) => Promise<"saved" | "changed" | "unavailable" | "unknown">;
   loadTransactions?: (offset: string, direction: StarTransactionDirection, subscription: string) => ReturnType<LoadStarTransactions>;
   openSource?: OpenStarTransactionSource;
 }) {
@@ -177,10 +177,14 @@ export function StarSubscriptions({ load, edit, loadTransactions, openSource }: 
     try {
       const result = await edit(offset, review, !review.canceled).catch(() => "lost" as const);
       setReview(undefined);
-      setStatus(result === "saved" ? review.canceled ? "Renewal enabled." : "Renewal canceled."
+      const next = await load(offset).catch(() => null);
+      setPage(next);
+      // An unconfirmed change that the list read again already shows did happen.
+      const applied = result === "saved" || result !== "changed"
+        && next?.subscriptions.find(({ id }) => id === review.id)?.canceled === !review.canceled;
+      setStatus(applied ? review.canceled ? "Renewal enabled." : "Renewal canceled."
         : result === "changed" ? "The subscription changed. Review the current details."
         : "Could not confirm. Check your subscriptions before retrying.");
-      setPage(await load(offset).catch(() => null));
     } finally {
       pending.current = false;
       setBusy(false);

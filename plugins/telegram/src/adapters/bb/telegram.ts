@@ -2401,9 +2401,9 @@ function ownText(item: unknown, chatId: string, ownerId: string): OwnNote[] {
   return note ? [note] : [];
 }
 
-// Only these codes prove Telegram rejected a gift operation; after a 5xx, timeout or disconnect it may have happened.
-const refusedGiftOutcome = (error: unknown) =>
-  error instanceof TdError && [400, 403, 429].includes(error.code) ? "unavailable" as const : "unknown" as const;
+// Only these codes prove Telegram rejected an operation; after a 5xx, timeout or disconnect it may have happened.
+const rejectedByTelegram = (error: unknown) => error instanceof TdError && [400, 403, 429].includes(error.code);
+const refusedGiftOutcome = (error: unknown) => rejectedByTelegram(error) ? "unavailable" as const : "unknown" as const;
 
 export function createTelegram(
   options: Options,
@@ -15394,7 +15394,7 @@ export function createTelegram(
         const pending = await request({ "@type": "addPendingPaidMessageReaction", ...target, star_count: stars,
           type: asChat === undefined ? { "@type": anonymous ? "paidReactionTypeAnonymous" : "paidReactionTypeRegular" }
             : { "@type": "paidReactionTypeChat", chat_id: Number(asChat) } }).catch((error: unknown) => {
-          if (error instanceof TdError && error.code >= 400 && error.code < 500) uncertain = false;
+          if (rejectedByTelegram(error)) uncertain = false;
           throw error;
         });
         if (pending["@type"] !== "ok" || state.state !== "ready") return "unknown" as const;
@@ -16522,8 +16522,13 @@ export function createTelegram(
         const row = page.subscriptions.find(({ id }) => id === expected.id);
         if (!row || row.canceledByBot || row.canceled !== expected.canceled || row.title !== expected.title
           || row.stars !== expected.stars || row.period !== expected.period || row.expires !== expected.expires) return "changed" as const;
-        const result = await request({ "@type": "editStarSubscription", subscription_id: row.id, is_canceled: cancel });
-        return result["@type"] === "ok" ? "saved" as const : "unavailable" as const;
+        const initial = state;
+        try {
+          const result = await request({ "@type": "editStarSubscription", subscription_id: row.id, is_canceled: cancel });
+          return result["@type"] === "ok" && state === initial ? "saved" as const : "unknown" as const;
+        } catch (error) {
+          return rejectedByTelegram(error) ? "unavailable" as const : "unknown" as const;
+        }
       } finally { editingStarSubscriptions.delete(expected.id); }
     },
     async purchasePaidMedia(chatId: string, messageId: string, stars: number) {
@@ -16553,7 +16558,7 @@ export function createTelegram(
           notifyChatChanged();
           return "paid" as const;
         } catch (error) {
-          return error instanceof TdError && error.code >= 400 && error.code < 500 ? "failed" as const : "pending" as const;
+          return rejectedByTelegram(error) ? "failed" as const : "pending" as const;
         }
       } catch {
         return "failed" as const;
@@ -16596,7 +16601,7 @@ export function createTelegram(
           payment_form_id: review.formId, order_info_id: "", shipping_option_id: "", credentials: null, tip_amount: 0 });
         return result["@type"] === "paymentResult" && result.success === true ? "paid" as const : "pending" as const;
       } catch (error) {
-        return error instanceof TdError && error.code >= 400 && error.code < 500 ? "failed" as const : "pending" as const;
+        return rejectedByTelegram(error) ? "failed" as const : "pending" as const;
       }
     },
     async previewMiniAppPhone(session: string) {
@@ -16623,6 +16628,7 @@ export function createTelegram(
         && (miniAppSessions.get(session) ?? replyMiniApps.get(session)) === current;
       if (!active()) return "failed" as const;
       miniAppPhoneReviews.delete(session);
+      let dispatched = false;
       try {
         const own = await request({ "@type": "getMe" });
         const phone = own.phone_number;
@@ -16633,12 +16639,15 @@ export function createTelegram(
         const chatId = chat.id;
         if (!active() || chat["@type"] !== "chat" || peer?.["@type"] !== "chatTypePrivate" || peer.user_id !== current.botId
           || typeof chatId !== "number" || !Number.isSafeInteger(chatId) || chatId <= 0) return "failed" as const;
+        dispatched = true;
         const result = await sendContent(chatId, { "@type": "inputMessageContact",
           contact: { "@type": "contact", phone_number: phone, first_name: typeof own.first_name === "string" ? own.first_name : "",
             last_name: typeof own.last_name === "string" ? own.last_name : "", vcard: "", user_id: own.id },
         }, undefined, active);
         return result.state;
-      } catch (error) { return error instanceof TdError ? "failed" as const : "unknown" as const; }
+      } catch (error) {
+        return dispatched && !rejectedByTelegram(error) ? "unknown" as const : "failed" as const;
+      }
     },
     async miniAppWriteAccess(session: string, confirm: boolean) {
       const current = miniAppSessions.get(session) ?? replyMiniApps.get(session);
