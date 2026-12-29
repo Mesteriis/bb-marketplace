@@ -236,6 +236,7 @@ export default async function activate(bb: BbPluginApi) {
       const directory = tdlibDirectory(database.name, selected);
       const key = selected === "primary" ? sessionKey : createHmac("sha256", Buffer.from(sessionKey, "base64"))
         .update(`makosh-telegram/tdlib/${selected}`).digest("base64");
+      // Migrations are matched by position: add new ones only at the very end, never inside localMigrations or earlier.
       bb.storage.migrate(database, [...channelPostReceiptMigrations, privateHistoryMigration, privateMediaMigration, miniAppDeviceStorageMigration, miniAppLocationAccessMigration, embedMigration, ...localMigrations, ...unconfirmedGiftSendMigrations]);
       const channelPosts = createChannelPostReceipts(database, sessionKey);
       const privateHistory = createPrivateHistory(database, sessionKey);

@@ -25555,12 +25555,46 @@ test("asks again for a delivered gift until the page acknowledges this very send
   } finally { await first.session.close(); await second.session.close(); }
 });
 
-test("reads a block stored before delivery receipts as an unknown outcome", () => {
-  const database = new Database(":memory:");
-  database.exec(unconfirmedGiftSendMigrations[0]!);
-  database.exec("INSERT INTO telegram_unconfirmed_gift_sends VALUES ('42', '43', '13', 100, 1)");
-  database.exec(unconfirmedGiftSendMigrations[1]!);
+// The queries of f28e429a2, the build a rollback lands on, word for word.
+const rollbackQueries = {
+  has: "SELECT 1 FROM telegram_unconfirmed_gift_sends WHERE account_id = ? AND chat_id = ? AND gift_id = ?",
+  record: "INSERT OR REPLACE INTO telegram_unconfirmed_gift_sends VALUES (?, ?, ?, ?, ?)",
+  clear: "DELETE FROM telegram_unconfirmed_gift_sends WHERE account_id = ? AND chat_id = ? AND gift_id = ?",
+  clearAccount: "DELETE FROM telegram_unconfirmed_gift_sends WHERE account_id = ?",
+};
+
+test("keeps gift blocks visible to both sides of a rollback", () => {
+  const { bb } = createFakePluginHost();
+  const database = bb.storage.database();
+  const [published] = unconfirmedGiftSendMigrations;
+  bb.storage.migrate(database, [published!]);
+  database.prepare(rollbackQueries.record).run("42", "43", "13", 100, 1);
+  bb.storage.migrate(database, unconfirmedGiftSendMigrations);
   const store = createUnconfirmedGiftSends(database);
   expect(store.find("42", "43", "13")).toEqual({ chatId: "43", giftId: "13", stars: 100, createdAt: 1, sentAt: null, attemptId: null });
-  expect(unconfirmedGiftSendMigrations).toHaveLength(2);
+  // Back on the old build: it opens the database, and it sees what the new build recorded.
+  bb.storage.migrate(database, [published!]);
+  const sent = { chatId: "44", giftId: "13", stars: 100, createdAt: 2, sentAt: 3, attemptId: "attempt" };
+  store.save("42", sent);
+  expect(database.prepare(rollbackQueries.has).get("42", "44", "13")).toBeTruthy();
+  // Forward again: a send the old build recorded over it counts as unknown, whatever was kept beside it.
+  database.prepare(rollbackQueries.record).run("42", "44", "13", 100, 4);
+  expect(store.find("42", "44", "13")).toEqual({ chatId: "44", giftId: "13", stars: 100, createdAt: 4, sentAt: null, attemptId: null });
+  expect(store.findAttempt("42", "attempt")).toBeUndefined();
+  expect(store.acknowledge("42", "attempt")).toBe(false);
+  database.prepare(rollbackQueries.clear).run("42", "44", "13");
+  expect(store.find("42", "44", "13")).toBeUndefined();
+  database.prepare(rollbackQueries.clearAccount).run("42");
+  expect(store.find("42", "43", "13")).toBeUndefined();
+});
+
+test("acknowledges a delivered send in both tables", () => {
+  const database = new Database(":memory:");
+  for (const sql of unconfirmedGiftSendMigrations) database.exec(sql);
+  const store = createUnconfirmedGiftSends(database);
+  store.save("42", { chatId: "43", giftId: "13", stars: 100, createdAt: 2, sentAt: 3, attemptId: "attempt" });
+  expect(store.findAttempt("42", "attempt")).toMatchObject({ chatId: "43", sentAt: 3 });
+  expect(store.acknowledge("7", "attempt")).toBe(false);
+  expect(store.acknowledge("42", "attempt")).toBe(true);
+  expect(database.prepare(rollbackQueries.has).get("42", "43", "13")).toBeUndefined();
 });
