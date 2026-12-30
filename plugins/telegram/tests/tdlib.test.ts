@@ -21255,6 +21255,8 @@ test("returns scheduled media for its topic without exposing protected attachmen
 
 const videoTestBin = ["/opt/homebrew/bin", "/usr/local/bin"].find((bin) =>
   existsSync(`${bin}/ffmpeg`) && existsSync(`${bin}/ffprobe`));
+// Tests that run real ffmpeg or ffprobe: the 5 s default is not enough on a loaded machine.
+const mediaTestTimeout = 30_000;
 
 test.skipIf(!videoTestBin)("sets validated video avatars on the exact profile, group, channel or community using the reviewed frame", async () => {
   const directory = await mkdtemp(join(tmpdir(), "makosh-upload-video-avatar-"));
@@ -21347,7 +21349,7 @@ test.skipIf(!videoTestBin)("sets validated video avatars on the exact profile, g
     await session.close();
     await rm(directory, { recursive: true, force: true });
   }
-});
+}, mediaTestTimeout);
 
 test.skipIf(!videoTestBin).each(["audio", "gif", "QuickTime", "MP4"] as const)("streams local %s with its own posting permission and caption", async (sourceKind) => {
   const directory = await mkdtemp(join(tmpdir(), "makosh-local-media-"));
@@ -21461,7 +21463,7 @@ test.skipIf(!videoTestBin).each(["audio", "gif", "QuickTime", "MP4"] as const)("
     await session.close();
     await rm(directory, { recursive: true, force: true });
   }
-});
+}, mediaTestTimeout);
 
 test.skipIf(!videoTestBin)("keeps audio album tracks in order and stages them atomically", async () => {
   const directory = await mkdtemp(join(tmpdir(), "makosh-audio-album-"));
@@ -21532,7 +21534,7 @@ test.skipIf(!videoTestBin)("keeps audio album tracks in order and stages them at
     await session.close();
     await rm(directory, { recursive: true, force: true });
   }
-});
+}, mediaTestTimeout);
 
 test.skipIf(!videoTestBin)("accepts a bounded VP9 WebM sticker, rejects audio and high frame rate, and stages the original", async () => {
   const directory = await mkdtemp(join(tmpdir(), "makosh-sticker-webm-"));
@@ -21577,7 +21579,7 @@ test.skipIf(!videoTestBin)("accepts a bounded VP9 WebM sticker, rejects audio an
         format: { "@type": "stickerFormatWebm" }, emojis: "🐱", keywords: [] }] })]);
     expect(staged && existsSync(staged)).toBe(false);
   } finally { await session.close(); await rm(directory, { recursive: true, force: true }); }
-});
+}, mediaTestTimeout);
 
 test.skipIf(!videoTestBin)("streams a verified photo and motion clip as one Live Photo", async () => {
   const directory = await mkdtemp(join(tmpdir(), "makosh-upload-live-photo-"));
@@ -21640,7 +21642,7 @@ test.skipIf(!videoTestBin)("streams a verified photo and motion clip as one Live
     await session.close();
     await rm(directory, { recursive: true, force: true });
   }
-});
+}, mediaTestTimeout);
 
 test.skipIf(!videoTestBin).each([
   ["mp4", "video", "inputMessageVideo"],
@@ -21679,7 +21681,7 @@ test.skipIf(!videoTestBin).each([
     await session.close();
     await rm(directory, { recursive: true, force: true });
   }
-});
+}, mediaTestTimeout);
 
 test.skipIf(!videoTestBin).each(["chat", "shortcut", "channel inbox"])("normalizes a synthetic clip to a square Telegram video note for %s", async (destination) => {
   const directory = await mkdtemp(join(tmpdir(), "makosh-video-note-"));
@@ -21755,7 +21757,7 @@ test.skipIf(!videoTestBin).each(["chat", "shortcut", "channel inbox"])("normaliz
     await session.close();
     await rm(directory, { recursive: true, force: true });
   }
-});
+}, mediaTestTimeout);
 
 test.skipIf(!videoTestBin).each(["ogg", "webm", "mp4"] as const)(
   "sends a packed waveform with a synthetic %s voice note", async (format) => {
@@ -21802,7 +21804,7 @@ test.skipIf(!videoTestBin).each(["ogg", "webm", "mp4"] as const)(
       await session.close();
       await rm(directory, { recursive: true, force: true });
     }
-  },
+  }, mediaTestTimeout,
 );
 
 test.skipIf(!videoTestBin)("extracts audio from a video note for local transcription", async () => {
@@ -21815,7 +21817,7 @@ test.skipIf(!videoTestBin)("extracts audio from a video note for local transcrip
     expect(audio.subarray(0, 4).toString()).toBe("OggS");
     expect(audio.subarray(0, 128).includes(Buffer.from("OpusHead"))).toBe(true);
   } finally { await rm(directory, { recursive: true, force: true }); }
-});
+}, mediaTestTimeout);
 
 test("checks the previous media caption and keeps its placement when changing or clearing it", async () => {
   let text = "Fixture caption";
@@ -21941,7 +21943,7 @@ test.skipIf(!videoTestBin).each([
     await session.close();
     await rm(directory, { recursive: true, force: true });
   }
-});
+}, mediaTestTimeout);
 
 test.skipIf(!videoTestBin).each(["1.8.69", "1.8.99"])("trims or preserves original video and sends its chosen cover on TDLib %s", async (version) => {
   const directory = await mkdtemp(join(tmpdir(), "makosh-edited-video-"));
@@ -22004,7 +22006,7 @@ test.skipIf(!videoTestBin).each(["1.8.69", "1.8.99"])("trims or preserves origin
     await session.close();
     await rm(directory, { recursive: true, force: true });
   }
-});
+}, mediaTestTimeout);
 
 const hdrCoverTestSupported = videoTestBin && (() => {
   try {
@@ -22122,7 +22124,7 @@ test.skipIf(!hdrCoverTestSupported).each([
     await session.close();
     await rm(directory, { recursive: true, force: true });
   }
-});
+}, mediaTestTimeout);
 
 const dolbyVisionEditSupported = hdrCoverTestSupported && videoTestBin && (() => {
   try {
@@ -22192,7 +22194,7 @@ test.skipIf(!dolbyVisionEditSupported).each([
     await session.close();
     await rm(directory, { recursive: true, force: true });
   }
-});
+}, mediaTestTimeout);
 
 const doviValidationTool = process.env.MAKOSH_TELEGRAM_TEST_DOVI_TOOL ?? findDolbyVisionTool();
 
@@ -22306,7 +22308,7 @@ test.skipIf(!dolbyVisionEditSupported || !doviValidationTool).each([
     await session.close();
     await rm(directory, { recursive: true, force: true });
   }
-}, 15_000);
+}, mediaTestTimeout);
 
 const hdr10PlusFixtureTool = process.env.MAKOSH_TELEGRAM_TEST_HDR10_PLUS_TOOL ?? findHdr10PlusTool();
 
@@ -22383,7 +22385,7 @@ test.skipIf(!hdrCoverTestSupported || !hdr10PlusFixtureTool).each(["constant", "
     await session.close();
     await rm(directory, { recursive: true, force: true });
   }
-}, 30_000);
+}, mediaTestTimeout);
 
 test.skipIf(!videoTestBin)("uses the default video track for both an edit and its cover", async () => {
   const directory = await mkdtemp(join(tmpdir(), "makosh-multiple-video-tracks-"));
@@ -22428,7 +22430,7 @@ test.skipIf(!videoTestBin)("uses the default video track for both an edit and it
     await session.close();
     await rm(directory, { recursive: true, force: true });
   }
-});
+}, mediaTestTimeout);
 
 test("validates single-video upload edits", () => {
   const schema = schemas.prepareDocumentUpload.input;
@@ -22508,7 +22510,7 @@ test.skipIf(!videoTestBin).each([
     await session.close();
     await rm(directory, { recursive: true, force: true });
   }
-});
+}, mediaTestTimeout);
 
 test("sends an animation from Saved GIFs with its spoiler and caption placement", async () => {
   const { session, request } = harness((query) => {
@@ -24408,7 +24410,7 @@ test.skipIf(!videoTestBin).each(["chat", "shortcut", "chat-live", "shortcut-live
     await host.lifecycle.dispose();
     await rm(directory, { recursive: true, force: true });
   }
-});
+}, mediaTestTimeout);
 
 test("requires the reviewed current Stars price before manually sending paid private text", async () => {
   let price: number | undefined = 3;
@@ -25446,7 +25448,7 @@ test.skipIf(!videoTestBin).each(["chat", "shortcut"] as const)("sends a Live Pho
     await session.close();
     await rm(directory, { recursive: true, force: true });
   }
-});
+}, mediaTestTimeout);
 
 test.each(["chat", "shortcut"] as const)("streams poll files to their permitted %s slots and discards invalid or truncated uploads", async (destination) => {
   const directory = await mkdtemp(join(tmpdir(), "bb-telegram-stream-poll-"));
