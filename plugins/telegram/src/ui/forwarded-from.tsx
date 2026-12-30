@@ -1,3 +1,4 @@
+import { fill } from "./fill.tsx";
 import { useTelegramLocale } from "./i18n/index.tsx";
 import { createContext, useContext, useEffect, useRef, useState } from "react";
 import { ExternalLink } from "lucide-react";
@@ -28,12 +29,11 @@ export function ForwardedFrom({ name, source, from, action }: { name: string; so
       <ExternalLink size={15} aria-hidden="true" />{tr("Open original post")}</button>
     {status === "unavailable" && <span role="status">{tr("Original post unavailable.")}</span>}
   </> : null;
+  const label = name ? <bdi>{name}</bdi> : tr("Forwarded message");
+  const sourceName = open && source ? <button className="mtg-forwarded-source" type="button" aria-label={tr("Open original post")}
+    title={tr("Open original post")} disabled={status === "loading"} onClick={() => void navigate()}>{label}</button> : label;
   return <p className="mtg-forwarded">
-    {name ? tr("Forwarded from ") : ""}
-    {open && source ? <button className="mtg-forwarded-source" type="button" aria-label={tr("Open original post")}
-      title={tr("Open original post")} disabled={status === "loading"} onClick={() => void navigate()}>
-      {name ? <bdi>{name}</bdi> : tr("Forwarded message")}
-    </button> : name ? <bdi>{name}</bdi> : tr("Forwarded message")}
+    {name ? fill(tr("Forwarded from {0}"), [sourceName]) : sourceName}
     {status === "unavailable" && <span role="status">{tr(" Original post unavailable.")}</span>}
   </p>;
 }

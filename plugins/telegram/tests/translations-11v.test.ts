@@ -1,0 +1,60 @@
+// Подтверждения агентов, перенос в ИИ, медиа и прочее: подписи по действию элемента.
+import { expect, test } from "vitest";
+import ru from "../src/ui/i18n/ru.json";
+
+const expected: Record<string, string> = {
+  "In Chat details, allow agents to search and read that conversation without a confirmation dialog.": "В сведениях о чате можно разрешить агентам искать и читать этот чат без окна подтверждения.",
+  "Telegram agent access": "Доступ агентов к Telegram",
+  "Each approved message will be sent to this BB thread’s model provider.": "Каждое одобренное сообщение будет отправлено поставщику модели этого треда BB.",
+  "The selected text will be sent to this BB thread’s model provider.": "Выбранный текст будет отправлен поставщику модели этого треда BB.",
+  "Create a private chat": "Создание частной группы или канала",
+  "Send chat history to AI": "Отправить историю чата в ИИ",
+  "Select a project": "Выберите проект",
+  "Close message information": "Закрыть сведения о сообщении",
+  "Message information": "Сведения о сообщении",
+  "Edited": "Изменено",
+  "Views": "Просмотры",
+  "Copy card number": "Скопировать номер карты",
+  "Loading card information…": "Загрузка сведений о карте…",
+  "Card information unavailable.": "Сведения о карте недоступны.",
+  "Preview Markdown": "Предпросмотр Markdown",
+  "Prepare photo to drag": "Подготовить фото к перетаскиванию",
+  "Drag photo out": "Перетащите фото",
+  "Drag to another app or click to save": "Перетащите в другое приложение или нажмите, чтобы сохранить",
+  "Telegram did not confirm creation. Check the chat list before retrying.": "Telegram не подтвердил создание. Проверьте список чатов перед повтором.",
+  "Creating…": "Создание…",
+  "Groups in common": "Общие группы",
+  "Loading groups in common…": "Загрузка общих групп…",
+  "Could not load groups in common.": "Не удалось загрузить общие группы.",
+  "More groups in common": "Ещё общие группы",
+  "Choose quote": "Выбрать цитату",
+  "Waiting for QR scan…": "Ожидаем сканирования QR-кода…",
+  "File details": "Сведения о файле",
+  "Close file details": "Закрыть сведения о файле",
+  "Pause audio": "Приостановить аудио",
+  "Exit picture-in-picture": "Выйти из режима «картинка в картинке»",
+  "Collapse quote": "Свернуть цитату",
+  "Download unavailable": "Скачивание недоступно",
+  "Edited {0}": "Изменено {0}",
+  "Open original message in another chat": "Открыть оригинал сообщения в другом чате",
+  "Search messages by this author": "Искать сообщения этого автора",
+  "This Telegram approval has expired.": "Срок подтверждения Telegram истёк.",
+  "Time to confirm in BB:": "Осталось на подтверждение в BB:",
+  "Telegram note sharing": "Передача заметок из Telegram",
+  "Share an original Telegram message": "Передача оригинала сообщения Telegram",
+  "Share original Telegram messages": "Передача оригиналов сообщений Telegram",
+  "Choose a note": "Выберите заметку",
+  "Note {0}": "Заметка {0}",
+  "· Approved": "· Одобрено",
+  "Loading selected message…": "Загрузка выбранного сообщения…",
+  "This message preview is unavailable.": "Предпросмотр этого сообщения недоступен.",
+  "This approval request is invalid.": "Запрос на подтверждение недействителен.",
+  "Loading settings…": "Загрузка настроек…",
+  "Replying to a voice note": "Ответ на голосовое сообщение",
+  "· Chat ID {0}": "· ID чата {0}",
+  "Last seen {0}": "Был(а) в сети {0}"
+};
+
+test("names approval, transfer, media and message controls by what they do", () => {
+  expect(Object.fromEntries(Object.keys(expected).map((key) => [key, (ru as Record<string, string>)[key]]))).toEqual(expected);
+});

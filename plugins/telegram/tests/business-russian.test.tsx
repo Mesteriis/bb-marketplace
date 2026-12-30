@@ -32,7 +32,9 @@ test.each([
 });
 
 test("uses no «частный чат» and no word-for-word Business calques", () => {
-  const values = Object.entries(ru as Record<string, string>).filter(([key]) => /business|private chat|greeting|away|start page/i.test(key)).map(([, value]) => value);
+  // «Create a private chat» opens a dialog that creates a private group or channel, not a one-to-one chat.
+  const values = Object.entries(ru as Record<string, string>)
+    .filter(([key]) => key !== "Create a private chat" && /business|private chat|greeting|away|start page/i.test(key)).map(([, value]) => value);
   expect(values.filter((value) => /частн|деловой|делов(ые|ое|ого)|инвалид|груза|спас|сэконом/i.test(value))).toEqual([]);
 });
 

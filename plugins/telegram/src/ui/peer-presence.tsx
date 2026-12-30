@@ -1,3 +1,4 @@
+import { fill } from "./fill.tsx";
 import { useTelegramLocale } from "./i18n/index.tsx";
 import { useEffect, useState } from "react";
 import type { PeerPresenceEvent, UserPresence } from "../core/contract.ts";
@@ -54,7 +55,7 @@ export function PeerPresence({ id, load, subscribe }: {
 
   if (presence.state === "offline") {
     const time = new Date(presence.lastSeen * 1000);
-    return <p>{tr("Last seen ")}<time dateTime={time.toISOString()}>{time.toLocaleString(uiLocale)}</time></p>;
+    return <p>{fill(tr("Last seen {0}"), [<time dateTime={time.toISOString()}>{time.toLocaleString(uiLocale)}</time>])}</p>;
   }
   const labels = { online: "Online", recently: "Last seen recently", week: "Last seen within a week",
     month: "Last seen within a month", bot: "Bot", unavailable: "Direct message" };
