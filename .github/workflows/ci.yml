@@ -82,8 +82,11 @@ jobs:
           SHARD: ${{ matrix.shard }}
         run: |
           npm run verify:native:fast
-          npm run typecheck
-          npm run typecheck:core
+          # The type check needs about 3.5 GB, more than Node's default heap on this runner.
+          if [ "${SHARD%%/*}" = 1 ]; then
+            NODE_OPTIONS=--max-old-space-size=5120 npm run typecheck
+            npm run typecheck:core
+          fi
           npx vitest run --shard="$SHARD"
       - name: Run package checks
         if: matrix.shard == ''
