@@ -133,7 +133,7 @@ test("names unnamed paid reactors in Russian and keeps real names", async () => 
     reactions={{ tags: false, items: [{ type: { kind: "paid" }, count: 10, chosen: false }] }}
     actions={{ listReactions: async () => [], setReaction: async () => true, loadPaidPeople: async () => [
       { name: "Anonymous", stars: 10, top: true, own: false, anonymous: true },
-      { name: "Telegram reactor", stars: 5, top: false, own: false, anonymous: false },
+      { name: "Telegram reactor", unnamed: true, stars: 5, top: false, own: false, anonymous: false },
       { name: "Fixture Person", stars: 1, top: false, own: false, anonymous: false },
     ] }} /></TelegramLocaleProvider>);
   fireEvent.click(screen.getByRole("button", { name: "Показать лучшие платные реакции" }));
