@@ -177,3 +177,14 @@ test.each([["en", "Allow @FixtureBot to change your Telegram emoji status after 
     Reflect.deleteProperty(HTMLDialogElement.prototype, "showModal");
   }
 });
+
+test.each([["en", "Affected member Fixture participant", "Original sender Fixture author"],
+  ["ru", "Участник: Fixture participant", "Исходный отправитель: Fixture author"]] as const)(
+  "names the people in a recent action (%s)", async (language, member, author) => {
+  const { ui } = show(language, <ChatEvents chatId="-42" load={async () => ({ next: null,
+    events: [{ id: "1", date: 121, actor: "Fixture moderator", action: "Message deleted", member: "Fixture participant",
+      deleted: { text: "Removed text", author: "Fixture author" } }] }) as never} />);
+  open(screen.getByText(ui("Recent actions")));
+  expect(await line(member)).toBeTruthy();
+  expect(await line(author)).toBeTruthy();
+});

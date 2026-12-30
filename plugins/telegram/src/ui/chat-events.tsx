@@ -220,7 +220,7 @@ export function ChatEvents({ chatId, load, loadActors, openMessage, openTopic, r
           <bdi>{event.actor}</bdi> · {tr(event.action)}
           {event.detail && <p>{event.detail}</p>}
           {event.topic && <p><bdi>{event.topic.name}</bdi></p>}
-          {event.member && <p>{tr("Affected member ")}<bdi>{event.member}</bdi></p>}
+          {event.member && <p>{fill(tr("Affected member {0}"), [<bdi>{event.member}</bdi>])}</p>}
           {event.approver && <p>{fill(tr("Approved by {0}"), [<bdi>{event.approver}</bdi>])}</p>}
           {event.memberChange && <p>
             {event.memberChange.field === "tag" ? tr("Member tag") : tr("Member status")}{" "}
@@ -258,7 +258,7 @@ export function ChatEvents({ chatId, load, loadActors, openMessage, openTopic, r
           </details>}
           {event.deleted && <details className="mtg-event-edit">
             <summary>{event.deleted.html ? tr("View deleted formatted message") : tr("View deleted text")}</summary>
-            {event.deleted.author && <div>{tr("Original sender ")}<bdi>{event.deleted.author}</bdi></div>}
+            {event.deleted.author && <div>{fill(tr("Original sender {0}"), [<bdi>{event.deleted.author}</bdi>])}</div>}
             <EventSnapshot text={event.deleted.text} html={event.deleted.html} />
           </details>}
           {event.richSnapshot && <details className="mtg-event-edit">
