@@ -48,7 +48,7 @@ export function scanPortSource(source: string): string[] {
     if (ts.isNewExpression(n) && ts.isIdentifier(n.expression) && n.expression.text === "Database") {
       const arg = n.arguments?.[0];
       if (n.arguments?.length !== 1 || !arg || !inMemory(arg)) {
-        found.push(`строка ${line(n)}: базу можно открывать только new Database(":memory:") или new Database(Buffer.from(образ))`);
+        found.push(`строка ${line(n)}: базу можно открывать только new Database(":memory:")`);
       }
       if (!insideFunction(n, DB_GATE)) found.push(`строка ${line(n)}: new Database вне ${DB_GATE}`);
     }
@@ -129,7 +129,7 @@ describe("сканер порта: фикстуры", () => {
   it("образ открывается только через Buffer.from, имя переменной может оказаться путём", () => {
     const open = (arg: string) => scanPortSource(`${gate}function openRetained(image: Buffer) { return new Database(${arg}); }`);
     expect(open("Buffer.from(image)")).toEqual([]);
-    expect(open("image")).toEqual(['строка 2: базу можно открывать только new Database(":memory:") или new Database(Buffer.from(образ))']);
+    expect(open("image")).toEqual(['строка 2: базу можно открывать только new Database(":memory:")']);
   });
   it("образ снимает только imageOf", () => {
     expect(scanPortSource("function imageOf(db: D) { return db.serialize(); }")).toEqual([]);
@@ -153,11 +153,11 @@ describe("сканер порта: фикстуры", () => {
   });
   it("файловая база и динамический путь — нарушения (и вне ворот тоже)", () => {
     expect(scanPortSource('const a = new Database("/tmp/x.db");\nconst b = new Database(path);\nconst c = new Database();')).toEqual([
-      'строка 1: базу можно открывать только new Database(":memory:") или new Database(Buffer.from(образ))',
+      'строка 1: базу можно открывать только new Database(":memory:")',
       "строка 1: new Database вне openRetained",
-      'строка 2: базу можно открывать только new Database(":memory:") или new Database(Buffer.from(образ))',
+      'строка 2: базу можно открывать только new Database(":memory:")',
       "строка 2: new Database вне openRetained",
-      'строка 3: базу можно открывать только new Database(":memory:") или new Database(Buffer.from(образ))',
+      'строка 3: базу можно открывать только new Database(":memory:")',
       "строка 3: new Database вне openRetained",
     ]);
   });
@@ -277,7 +277,7 @@ it.each(["better-sqlite3", "better-sqlite3/lib", "node:sqlite", "sqlite"])("T721
 
 it("T721 БД путь — лишний аргумент даже внутри ворот", () => {
   expect(scanPortSource('function openRetained(){ new Database(":memory:", {}); }')).toEqual([
-    'строка 1: базу можно открывать только new Database(":memory:") или new Database(Buffer.from(образ))',
+    'строка 1: базу можно открывать только new Database(":memory:")',
   ]);
 });
 
