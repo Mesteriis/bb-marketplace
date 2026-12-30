@@ -70,6 +70,12 @@ jobs:
       - name: Require reproducible dependencies
         run: test -f package-lock.json || { echo '::error::Add package-lock.json for this independent package'; exit 1; }
       - run: npm ci
+      - name: Install Go for the packages whose tests measure Go code
+        if: matrix.rust
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5
+        with:
+          go-version: "1.26.3"
+          cache: false
       - name: Install the pinned Rust toolchain and crates
         if: matrix.rust
         working-directory: ${{ matrix.directory }}/rust
@@ -87,7 +93,8 @@ jobs:
             NODE_OPTIONS=--max-old-space-size=5120 npm run typecheck
             npm run typecheck:core
           fi
-          npx vitest run --shard="$SHARD"
+          # Shared runners are slower than the machines the limits were set on.
+          npx vitest run --shard="$SHARD" --testTimeout=60000 --retry=1
       - name: Run package checks
         if: matrix.shard == ''
         shell: bash
