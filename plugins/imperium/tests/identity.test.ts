@@ -51,7 +51,7 @@ describe("идентичность плагина", () => {
 
   it("минимальные версии BB и SDK", () => {
     expect(manifest.engines).toEqual({ bb: ">=0.52.0", bbPluginSdk: ">=0.6.255", node: ">=22" });
-    expect(manifest.devDependencies["@get-bb/plugin-sdk"]).toBe("0.6.255");
+    expect(manifest.dependencies["@get-bb/plugin-sdk"]).toBe("0.6.255");
   });
 
   it("лицензия и каталог репозитория", () => {
