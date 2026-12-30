@@ -61,6 +61,8 @@ import { TelegramProfile, type ProfileActions } from "./src/ui/telegram-profile.
 import { createAccountDrafts, type AccountDrafts } from "./src/ui/local-drafts.ts";
 import { forgetConversationLocation } from "./src/ui/conversation-location.ts";
 import { TelegramAccounts } from "./src/ui/telegram-accounts.tsx";
+import { parseMessageAddress } from "./src/core/message-address.ts";
+import { useMessageAddress } from "./src/ui/use-message-address.ts";
 import type { SelectTelegramAccount } from "./src/core/contract.ts";
 import type { SenderBlockActions } from "./src/ui/sender-block-settings.tsx";
 import { TelegramPrivacy, type TelegramPrivacyActions } from "./src/ui/telegram-privacy.tsx";
@@ -142,6 +144,8 @@ function TelegramPanel({ subPath }: PluginNavPanelProps) {
   const { t: tr } = useTelegramLocale();
   const navigate = useBbNavigate();
   const settingsView = subPath === "settings";
+  const messageAddress = useMemo(() => parseMessageAddress(subPath), [subPath]);
+  const [addressError, setAddressError] = useState<{ connection: string; text: string }>();
   const closeSettings = () => navigate.toPluginPanel("telegram", { replace: true });
   const { values: settingsValues } = useSettings();
   const interfaceLanguage = telegramInterfaceLanguage.safeParse(settingsValues?.language).data ?? "auto";
@@ -2288,6 +2292,18 @@ function TelegramPanel({ subPath }: PluginNavPanelProps) {
   const notificationExceptions = <NotificationExceptions load={loadNotificationExceptions}
     actions={{ chatNotificationState, setChatNotificationMode, setChatNotificationOverride, setChatNotificationSound }} />;
 
+  const startupStatus = auth.state === "connecting" || (auth.state === "idle" && !initialConnectionChecked.current)
+    || (busy && (auth.state === "idle" || auth.state === "error"))
+    ? "Connecting to Telegram…" : auth.state === "disconnecting" ? "Disconnecting Telegram…" : undefined;
+  useMessageAddress(messageAddress, checkingStatus || startupStatus !== undefined, connection, {
+    accounts: () => { setAddressError(undefined); return rpc.call("accountSelection", null); },
+    chat: loadNotificationChat,
+    context: (id, messageId) => rpc.call("messageContext", { id, messageId }),
+    open: (target) => { if (connection) setDesktopNoticeTarget({ connection, notice: { ...target, key: "address" } }); },
+    fail: (text) => { if (connection) setAddressError({ connection, text }); },
+    done: () => navigate.toPluginPanel("telegram", { replace: true }),
+  });
+
   if (checkingStatus) return <TelegramStartup status="Checking Telegram connection…" />;
   if (connection && connection !== loadedConnection) return <TelegramStartup status="Loading Telegram chats…" />;
   if (auth.state === "ready") return <TelegramAiTransfer.Provider key={connection} value={aiTransfer}><HistoryMessageUpdates.Provider value={historyMessageUpdates}><InstantViewJoin.Provider value={instantViewJoin}><PreparePhotoFileDrag.Provider value={preparePhotoDrag}><PhotoTextRecognition.Provider value={recognizePhotoText}><MarkdownDocumentLoader.Provider value={(id, messageId, attachment, format) =>
@@ -2303,6 +2319,8 @@ function TelegramPanel({ subPath }: PluginNavPanelProps) {
       setViewedChat,
       desktopNoticeTarget: desktopNoticeTarget?.connection === connection ? desktopNoticeTarget?.notice : undefined,
       completeDesktopNotice: () => setDesktopNoticeTarget(undefined),
+      addressError: addressError?.connection === connection ? addressError?.text : undefined,
+      dismissAddressError: () => setAddressError(undefined),
       desktopAlertPermission: desktopPermission, requestDesktopAlertPermission: requestDesktopPermission,
       messageNotifications: notices?.map(({ notice }) => notice) ?? [], deviceSignIns: { count: pendingSignIns, review: openDeviceReview, dismiss: () => setSignInNotice(undefined) }, loadNotificationChat, findNextUnreadChannel, loadChannelDirectMessages, channelInbox, dismissMessageNotification, loading: loading || settledList !== list, error: chatError, liveRevision: updates.all, chatRevisions: updates.chats, chatAgentAccess, setChatAgentAccess, storage, agentAccess: <AgentAccessPanel read={readAgentAccess} readRuntime={readRuntime} change={changeAgentAccess} disconnect={disconnect} signOut={signOut} />, settings: (openChat, openMessage, openFolders) => <CacheSettings
       historyStorage={storage && <LocalStorageSettings key={draftScope} actions={storage} />}
@@ -2355,9 +2373,6 @@ function TelegramPanel({ subPath }: PluginNavPanelProps) {
     {cancelConnection}
     {notice && <p role="alert">{tr(notice)}</p>}
   </TelegramQrSignIn>;
-  const startupStatus = auth.state === "connecting" || (auth.state === "idle" && !initialConnectionChecked.current)
-    || (busy && (auth.state === "idle" || auth.state === "error"))
-    ? "Connecting to Telegram…" : auth.state === "disconnecting" ? "Disconnecting Telegram…" : undefined;
   return <TelegramStartup status={startupStatus}>
       {auth.state === "password" && <form onSubmit={submitPassword}>
         <label>{tr("Telegram two-step verification password")}<input type="password" autoComplete="current-password" value={password} onChange={(event) => setPassword(event.target.value)} />

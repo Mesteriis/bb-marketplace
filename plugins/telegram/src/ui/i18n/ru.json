@@ -6551,5 +6551,6 @@
   "Opening period {0}": "Период открытия {0}",
   "Remove period {0}": "Убрать период {0}",
   "Remove {0} from the list": "Убрать {0} из списка",
-  "Last seen {0}": "Был(а) в сети {0}"
+  "Last seen {0}": "Был(а) в сети {0}",
+  "This message is from another Telegram account.": "Это сообщение из другого аккаунта Telegram."
 }

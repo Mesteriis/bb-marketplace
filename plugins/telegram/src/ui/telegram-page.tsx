@@ -246,6 +246,9 @@ type Live = MessageSelectionActions & PinnedForumTopicActions & Partial<Pick<For
   setViewedChat?: ReportViewedChat;
   desktopNoticeTarget?: MessageNotification;
   completeDesktopNotice?: () => void;
+  /** Why the message in the page address was not opened. */
+  addressError?: string;
+  dismissAddressError?: () => void;
   desktopAlertPermission?: NotificationPermission | "unsupported";
   requestDesktopAlertPermission?: () => Promise<void>;
   messageNotifications?: readonly MessageNotification[];
@@ -2916,6 +2919,8 @@ export function TelegramPage({ live, boundChat, draftStorage, navigation, connec
               ? () => markNotificationRead(messageNotification) : undefined}
             open={(chat) => openNotification(messageNotification, chat)} />}
       </div>
+      {live?.addressError && <div className="mtg-address-error" role="alert">{tr(live.addressError)}{" "}
+        <button type="button" className="mtg-action" onClick={live.dismissAddressError}>{tr("Dismiss")}</button></div>}
       {live?.foregroundNotices && <MessageNotificationStack notices={live.foregroundNotices} chats={live.chats}
         load={live.loadNotificationChat} loadAvatar={live.loadAvatar}
         open={(notice, chat) => openNotification(notice, chat, false)} markRead={markNotificationRead} />}

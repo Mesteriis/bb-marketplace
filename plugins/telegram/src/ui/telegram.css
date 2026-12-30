@@ -2593,6 +2593,11 @@
   .mtg-speech-reader { flex: 0 1 auto; min-height: 8rem; max-height: 50%; border-inline-start: none; border-block-start: 1px solid var(--mtg-border); }
 }
 
+.mtg-address-error {
+  position: absolute; z-index: 5; inset-block-start: .75rem; inset-inline: .75rem; margin-inline: auto;
+  inline-size: fit-content; max-inline-size: calc(100% - 1.5rem); padding: .5rem .75rem;
+  border: 1px solid var(--mtg-control-border); border-radius: var(--mtg-control-radius); background: var(--mtg-surface);
+}
 .mtg-toast-stack {
   position: absolute; z-index: 5; inset-block-start: .75rem; inset-inline-start: .75rem;
   inline-size: min(23rem, calc(100% - 1.5rem)); max-block-size: calc(100% - 1.5rem);
