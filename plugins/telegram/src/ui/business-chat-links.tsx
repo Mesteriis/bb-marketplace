@@ -98,7 +98,7 @@ export function BusinessChatLinksSettings({ read, change }: Actions) {
       link={editor === "new" ? undefined : editor} busy={busy} stale={stale}
       submit={submit} close={() => setEditor(undefined)} />}
     {deleting && <div role="group" aria-label={tr("Confirm Business chat link deletion")}>
-      <p>{tr("Delete the link ")}{deleting.title || deleting.url}?</p>
+      <p>{tr("Delete the link {0}?", [deleting.title || deleting.url])}</p>
       <button type="button" className="mtg-action" disabled={busy || stale}
         onClick={() => submit({ action: "delete", url: deleting.url, revision: deleting.revision })}>{tr("Confirm delete link")}</button>
       <button type="button" className="mtg-action" disabled={busy} onClick={() => setDeleting(undefined)}>{tr("Keep link")}</button>

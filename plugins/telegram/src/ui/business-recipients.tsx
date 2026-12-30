@@ -1,3 +1,4 @@
+import { fill } from "./fill.tsx";
 import { useTelegramLocale } from "./i18n/index.tsx";
 import { useRef, useState } from "react";
 import type { BusinessGreeting } from "../core/contract.ts";
@@ -68,10 +69,10 @@ export function SelectedPrivateChats({ selected, known, find, change, label = "F
     {matches?.length === 0 && <p>{tr("No private chats found.")}</p>}
     {!!matches?.length && <ul aria-label={tr("Matching private chats")}>{matches.map(({ id, name }) => <li key={id}>
       <button type="button" className="mtg-action" disabled={selected.includes(id) || selected.length >= 1000}
-        onClick={() => change([...selected, id])}>{tr("Select ")}<bdi>{name}</bdi></button>
+        onClick={() => change([...selected, id])}>{fill(tr("Select {0}"), [<bdi>{name}</bdi>])}</button>
     </li>)}</ul>}
     {!!selected.length && <ul aria-label={tr("Selected private chats")}>{selected.map((id) => <li key={id}>
-      <button type="button" className="mtg-action" onClick={() => change(selected.filter((entry) => entry !== id))}>{tr("Remove ")}<bdi>{names[id] ?? known.find((row) => row.id === id)?.name ?? tr("Chat {0}", [id])}</bdi>
+      <button type="button" className="mtg-action" onClick={() => change(selected.filter((entry) => entry !== id))}>{fill(tr("Remove {0}"), [<bdi>{names[id] ?? known.find((row) => row.id === id)?.name ?? tr("Chat {0}", [id])}</bdi>])}
       </button>
     </li>)}</ul>}
   </>;

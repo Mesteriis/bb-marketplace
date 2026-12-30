@@ -96,10 +96,10 @@ export function BusinessHoursSettings({ read, save }: {
           {view.zones.map(({ id, name }) => <option key={id} value={id}>{name}</option>)}
         </select></label>
         {draft.map(({ id, start, end }, index) => <fieldset key={id}>
-          <legend>{tr("Opening period ")}{index + 1}</legend>
+          <legend>{tr("Opening period {0}", [index + 1])}</legend>
           <BusinessHoursBoundary value={start} change={(value) => updateBoundary(id, "start", value)} />
           <BusinessHoursBoundary value={end} end change={(value) => updateBoundary(id, "end", value)} />
-          <button type="button" className="mtg-action" onClick={() => setDraft((previous) => previous.filter((row) => row.id !== id))}>{tr("Remove period ")}{index + 1}
+          <button type="button" className="mtg-action" onClick={() => setDraft((previous) => previous.filter((row) => row.id !== id))}>{tr("Remove period {0}", [index + 1])}
           </button>
         </fieldset>)}
         <button type="button" className="mtg-action" disabled={draft.length >= 28} onClick={() => {

@@ -17,7 +17,7 @@ test.each([
   ["отвязка канала", say("Unlink ", ["Обсуждение"], " from this channel?"), "Отвязать группу Обсуждение от этого канала?", "Confirm unlink"],
   ["привязка группы", say("Link ", ["Обсуждение"], " as the channel’s discussion group?"), "Привязать группу Обсуждение к каналу для обсуждений?", "Confirm link"],
   ["отключение бизнес-бота", say("Disconnect the Business bot from your account?"), "Отключить бизнес-бота от вашего аккаунта?", "Confirm disconnect"],
-  ["удаление ссылки для клиентов", say("Delete the link ", ["Заказ"], ["?"]), "Удалить ссылку Заказ?", "Confirm delete link"],
+  ["удаление ссылки для клиентов", ru("Delete the link {0}?", ["Заказ"]), "Удалить ссылку Заказ?", "Confirm delete link"],
   ["удаление бота из чата", say("Remove the Business bot from this chat?"), "Убрать бизнес-бота из этого чата?", "Confirm remove bot"],
   ["удаление сообщества", say("Permanently delete ", ["Клуб"], ["?"]), "Удалить навсегда Клуб?", "Confirm delete community"],
   ["отзыв ссылки", say("Revoke this invite?"), "Отозвать эту ссылку?", "Confirm revoke"],
