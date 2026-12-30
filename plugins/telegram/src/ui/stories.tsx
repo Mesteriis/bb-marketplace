@@ -429,7 +429,7 @@ function StoryListView({ list, actions }: { list: StoryList; actions: StoryActio
         </button>
         {actions.move && (list === "archive" || group.canArchive) && <button type="button" className="mtg-action"
           disabled={busy || moving} aria-label={list === "main" ? tr("Archive stories from {0}", [group.title]) : tr("Restore stories from {0}", [group.title])}
-          onClick={() => void moveAuthor(group.id)}>{list === "main" ? tr("Archive") : tr("Restore")}</button>}
+          onClick={() => void moveAuthor(group.id)}>{list === "main" ? tr("Move to archive") : tr("Restore")}</button>}
       </li>;
     })}</ul>}
     {(feed?.more || failed) && <button type="button" className="mtg-action" disabled={busy || moving}

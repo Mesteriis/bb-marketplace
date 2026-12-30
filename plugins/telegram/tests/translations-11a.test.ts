@@ -3,6 +3,11 @@ import { expect, test } from "vitest";
 import ru from "../src/ui/i18n/ru.json";
 
 const expected: Record<string, string> = {
+  "Pack to move": "Перемещаемый набор",
+  "Add image to sticker pack": "Добавить изображение в набор стикеров",
+  "Copy {0} link": "Копировать ссылку на {0}",
+  "Move to archive": "В архив",
+  "Sticker pack installed.": "Набор стикеров установлен.",
   "Installed": "Установленные",
   "Restore {0}": "Восстановить {0}",
   "Confirm removal": "Убрать",
@@ -32,7 +37,7 @@ const expected: Record<string, string> = {
   "Could not load this {0}.": "Не удалось загрузить этот {0}.",
   "Sticker pack link": "Ссылка на набор стикеров",
   "Emoji pack link": "Ссылка на набор эмодзи",
-  "Emoji pack installed.": "Набор эмодзи добавлен.",
+  "Emoji pack installed.": "Набор эмодзи установлен.",
   "No stickers on this page.": "На этой странице нет стикеров.",
   "Next stickers": "Следующие стикеры",
   "New pack from file": "Новый набор из файла",

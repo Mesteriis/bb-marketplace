@@ -128,7 +128,7 @@ export function StickerPackLibrary({ actions, onChanged, emoji = false }: {
           <button type="button" className="mtg-action" disabled={pending} aria-label={tr("Restore {0}", [pack.title])}
             onClick={() => void apply(pack, "restore")}>{tr("Restore")}</button> : <>
           <button type="button" className="mtg-action" disabled={pending} aria-label={tr("Archive {0}", [pack.title])}
-            onClick={() => void apply(pack, "archive")}>{tr("Archive")}</button>
+            onClick={() => void apply(pack, "archive")}>{tr("Move to archive")}</button>
           <button type="button" className="mtg-action" disabled={pending} aria-label={tr("Remove {0}", [pack.title])}
             onClick={() => setRemove(pack)}>{tr("Remove")}</button>
         </>}
