@@ -45,7 +45,7 @@ export function TelegramAccounts({ load, select, rename, disabled }: {
       <ul>{accounts.accounts.map(({ id, label }) => <li key={id}>
         {id === accounts.selected ? <strong>{label}{tr(" · selected")}</strong>
           : <button type="button" className="mtg-action" disabled={disabled || savingLabel}
-            onClick={() => void select({ expected: accounts.selected, target: { id } })}>{tr("Switch to ")}{label}</button>}
+            onClick={() => void select({ expected: accounts.selected, target: { id } })}>{tr("Switch to {0}", [label])}</button>}
       </li>)}</ul>
       {selected && (editingLabel === undefined ? <button type="button" className="mtg-action" disabled={disabled}
         onClick={() => { setRenameError(false); setEditingLabel(selected.label); }}>{tr("Rename selected account")}</button>
