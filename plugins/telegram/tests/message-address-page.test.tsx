@@ -110,3 +110,45 @@ test("drops the target when the account connection changes while the chat is loa
   await act(async () => release());
   expect(methods).not.toContain("messageContext");
 });
+
+const connectionId = "00000000-0000-4000-8000-000000000001";
+const ready = { state: "ready", connectionId, draftScope: "00000000-0000-4000-8000-0000000000aa" };
+
+async function coldStart(status: (poll: number) => unknown) {
+  const app = await loadPluginApp(() => import("../app.tsx"));
+  const panel = app.navPanels.find(({ id }) => id === "telegram")!;
+  let poll = 0;
+  const answers: Record<string, unknown> = { notificationChat: chat, chatPage: { chats: [], nextOffset: null },
+    history: { before: null, messages: [] }, messageContext: [{ id: "5", text: "Linked fixture", author: "Fixture", time: "" }] };
+  return renderSlot(panel, { subPath: "primary/1001/5" }, { rpc: {
+    status: () => status(poll++),
+    accountSelection: () => ({ selected: "primary", accounts: [{ id: "primary", label: "Home" }] }),
+    sessionRpc: (input: unknown) => {
+      const { method } = input as { method: string };
+      if (method in answers) return answers[method];
+      throw new Error("not in this test");
+    },
+  } });
+}
+
+test("keeps the address while the plugin cannot be reached", async () => {
+  const view = await coldStart((poll) => { if (!poll) throw new Error("down"); return ready; });
+  expect(await view.findByText("Linked fixture")).toBeTruthy();
+  expect(view.navigateCalls).toContainEqual(replaced);
+});
+
+test("opens the message when the same connection gets its draft scope later", async () => {
+  const view = await coldStart((poll) => poll ? ready : { state: "ready", connectionId });
+  await waitFor(() => expect(view.navigateCalls).toContainEqual(replaced));
+  expect(await view.findByText("Linked fixture")).toBeTruthy();
+});
+
+test("leaves the address in place for as long as the server does not answer", async () => {
+  let up = false;
+  const view = await coldStart(() => { if (!up) throw new Error("down"); return ready; });
+  await view.findByText("Cannot reach the Telegram plugin.");
+  expect(view.navigateCalls).toEqual([]);
+  up = true;
+  await waitFor(() => expect(view.navigateCalls).toContainEqual(replaced));
+  expect(await view.findByText("Linked fixture")).toBeTruthy();
+});

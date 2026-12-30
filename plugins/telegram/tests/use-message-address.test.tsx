@@ -99,3 +99,28 @@ test("drops the target when the connection changes while it is pending", async (
   expect(given.context).not.toHaveBeenCalled();
   expect(given.accounts).toHaveBeenCalledOnce();
 });
+
+test("keeps the target when the connection is lost for a while in the middle of the way", async () => {
+  let release!: () => void;
+  const pending = new Promise<void>((resolve) => { release = resolve; });
+  const given = actions({ chat: vi.fn(async (_id: string) => { await pending; return chat; }) });
+  const view = start(given);
+  await waitFor(() => expect(given.chat).toHaveBeenCalledOnce());
+  view.rerender({ waiting: true, connection: undefined });
+  view.rerender({ waiting: false, connection: "a" });
+  await act(async () => { release(); });
+  await waitFor(() => expect(given.done).toHaveBeenCalledOnce());
+  expect(given.open).toHaveBeenCalledOnce();
+});
+
+test("waits a bounded time for the connection to be refined, then goes on", async () => {
+  vi.useFakeTimers();
+  try {
+    const given = actions();
+    renderHook(() => useMessageAddress(address, false, "a", given, true));
+    await act(async () => { await vi.advanceTimersByTimeAsync(3_900); });
+    expect(given.accounts).not.toHaveBeenCalled();
+    await act(async () => { await vi.advanceTimersByTimeAsync(200); });
+    expect(given.open).toHaveBeenCalledOnce();
+  } finally { vi.useRealTimers(); }
+});

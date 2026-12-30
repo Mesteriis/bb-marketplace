@@ -146,6 +146,7 @@ function TelegramPanel({ subPath }: PluginNavPanelProps) {
   const settingsView = subPath === "settings";
   const messageAddress = useMemo(() => parseMessageAddress(subPath), [subPath]);
   const [addressError, setAddressError] = useState<{ connection: string; text: string }>();
+  const [addressTarget, setAddressTarget] = useState<{ connection: string; notice: MessageNotification }>();
   const closeSettings = () => navigate.toPluginPanel("telegram", { replace: true });
   const { values: settingsValues } = useSettings();
   const interfaceLanguage = telegramInterfaceLanguage.safeParse(settingsValues?.language).data ?? "auto";
@@ -160,6 +161,7 @@ function TelegramPanel({ subPath }: PluginNavPanelProps) {
   const [auth, setAuth] = useState<Auth>({ state: "idle" });
   const [checkingStatus, setCheckingStatus] = useState(true);
   const initialConnectionChecked = useRef(false);
+  const [statusUnreachable, setStatusUnreachable] = useState(false);
   const [loadedConnection, setLoadedConnection] = useState<string>();
   const draftScope = auth.state === "ready" ? auth.draftScope : undefined;
   const navigationScope = auth.state === "ready" ? auth.navigationScope : undefined;
@@ -582,11 +584,13 @@ function TelegramPanel({ subPath }: PluginNavPanelProps) {
           if (isCurrent()) {
             setAuth(previous => JSON.stringify(previous) === JSON.stringify(next) ? previous : next);
             setCheckingStatus(false);
+            setStatusUnreachable(false);
           }
         } catch {
           if (isCurrent()) {
             setAuth({ state: "error", message: "Cannot reach the Telegram plugin." });
             setCheckingStatus(false);
+            setStatusUnreachable(true);
           }
         }
       }
@@ -2295,14 +2299,16 @@ function TelegramPanel({ subPath }: PluginNavPanelProps) {
   const startupStatus = auth.state === "connecting" || (auth.state === "idle" && !initialConnectionChecked.current)
     || (busy && (auth.state === "idle" || auth.state === "error"))
     ? "Connecting to Telegram…" : auth.state === "disconnecting" ? "Disconnecting Telegram…" : undefined;
-  useMessageAddress(messageAddress, checkingStatus || startupStatus !== undefined, connection, {
+  // The Telegram connection itself: its draft scope may only arrive with a later status.
+  const addressConnection = auth.state === "ready" ? auth.connectionId ?? "legacy" : undefined;
+  useMessageAddress(messageAddress, checkingStatus || statusUnreachable || startupStatus !== undefined, addressConnection, {
     accounts: () => { setAddressError(undefined); return rpc.call("accountSelection", null); },
     chat: loadNotificationChat,
     context: (id, messageId) => rpc.call("messageContext", { id, messageId }),
-    open: (target) => { if (connection) setDesktopNoticeTarget({ connection, notice: { ...target, key: "address" } }); },
-    fail: (text) => { if (connection) setAddressError({ connection, text }); },
+    open: (target) => { if (addressConnection) setAddressTarget({ connection: addressConnection, notice: { ...target, key: "address" } }); },
+    fail: (text) => { if (addressConnection) setAddressError({ connection: addressConnection, text }); },
     done: () => navigate.toPluginPanel("telegram", { replace: true }),
-  });
+  }, auth.state === "ready" && !!auth.connectionId && !auth.draftScope);
 
   if (checkingStatus) return <TelegramStartup status="Checking Telegram connection…" />;
   if (connection && connection !== loadedConnection) return <TelegramStartup status="Loading Telegram chats…" />;
@@ -2317,9 +2323,10 @@ function TelegramPanel({ subPath }: PluginNavPanelProps) {
         return true;
       })} />, accountLabel: auth.accountLabel, storyActions, communityActions, communityRevision, collapsedCommunities, folderCommunities, exportChat, unreadBadges, messageDoubleClick, openOnPress, foregroundNotices,
       setViewedChat,
-      desktopNoticeTarget: desktopNoticeTarget?.connection === connection ? desktopNoticeTarget?.notice : undefined,
-      completeDesktopNotice: () => setDesktopNoticeTarget(undefined),
-      addressError: addressError?.connection === connection ? addressError?.text : undefined,
+      desktopNoticeTarget: desktopNoticeTarget?.connection === connection ? desktopNoticeTarget?.notice
+        : addressTarget?.connection === addressConnection ? addressTarget?.notice : undefined,
+      completeDesktopNotice: () => { setDesktopNoticeTarget(undefined); setAddressTarget(undefined); },
+      addressError: addressError?.connection === addressConnection ? addressError?.text : undefined,
       dismissAddressError: () => setAddressError(undefined),
       desktopAlertPermission: desktopPermission, requestDesktopAlertPermission: requestDesktopPermission,
       messageNotifications: notices?.map(({ notice }) => notice) ?? [], deviceSignIns: { count: pendingSignIns, review: openDeviceReview, dismiss: () => setSignInNotice(undefined) }, loadNotificationChat, findNextUnreadChannel, loadChannelDirectMessages, channelInbox, dismissMessageNotification, loading: loading || settledList !== list, error: chatError, liveRevision: updates.all, chatRevisions: updates.chats, chatAgentAccess, setChatAgentAccess, storage, agentAccess: <AgentAccessPanel read={readAgentAccess} readRuntime={readRuntime} change={changeAgentAccess} disconnect={disconnect} signOut={signOut} />, settings: (openChat, openMessage, openFolders) => <CacheSettings

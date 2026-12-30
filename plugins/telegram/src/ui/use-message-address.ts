@@ -1,4 +1,4 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { MessageAddress } from "../core/message-address.ts";
 import type { TelegramAccountSelection } from "../core/contract.ts";
 import type { Chat, Message } from "../core/demo.ts";
@@ -13,18 +13,30 @@ export type MessageAddressActions = {
   done: () => void;
 };
 
+/** How long a ready connection may stay without its draft scope before the address is followed anyway. */
+const refineTimeout = 4_000;
+
 /**
- * Takes one address to the chat. `waiting` while the connection is still starting; a missing `connection`
- * after that means nobody is signed in, and the address is dropped rather than kept for after sign-in.
+ * Takes one address to the chat. `waiting` while the connection is still starting or the plugin cannot be
+ * reached; a missing `connection` after that means nobody is signed in, and the address is dropped rather than
+ * kept for after sign-in. `connection` names the Telegram connection itself. `refining` while the page is about
+ * to be mounted anew for it: an opened message would be lost with the old page.
  */
 export function useMessageAddress(address: MessageAddress | undefined, waiting: boolean,
-  connection: string | undefined, actions: MessageAddressActions) {
+  connection: string | undefined, actions: MessageAddressActions, refining = false) {
   const latest = useRef(actions);
   latest.current = actions;
   const pending = useRef<{ address: MessageAddress; connection?: string; dropped?: true }>(undefined);
+  const [waitedFor, setWaitedFor] = useState<MessageAddress>();
+  const held = waiting || refining && waitedFor !== address;
+  useEffect(() => {
+    if (!address || !refining) return;
+    const timer = setTimeout(() => setWaitedFor(address), refineTimeout);
+    return () => clearTimeout(timer);
+  }, [address, refining]);
   useEffect(() => {
     if (!address) { pending.current = undefined; return; }
-    if (waiting) return;
+    if (held) return;
     if (pending.current?.address !== address) pending.current = { address, connection };
     const target = pending.current;
     if (target.dropped) return;
@@ -57,5 +69,5 @@ export function useMessageAddress(address: MessageAddress | undefined, waiting: 
       latest.current.done();
     });
     return () => { current = false; };
-  }, [address, waiting, connection]);
+  }, [address, held, connection]);
 }
