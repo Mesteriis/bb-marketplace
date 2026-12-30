@@ -114,7 +114,7 @@ export function TelegramDevices({ load, terminate, approve, terminateOthers, ina
     }
   }
 
-  return <details open={open} onToggle={(event) => {
+  return <details className="mtg-devices" open={open} onToggle={(event) => {
     if (event.target !== event.currentTarget) return;
     setOpen(event.currentTarget.open);
     setReview(undefined);

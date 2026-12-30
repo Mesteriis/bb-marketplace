@@ -1850,9 +1850,10 @@
 
 .mtg-scheduled-list { max-height: 20vh; overflow-y: auto; padding-inline-start: 18px; }
 .mtg-scheduled-list p { margin: 4px 0; overflow-wrap: anywhere; }
-/* A narrow panel must show a sign-in awaiting confirmation whole, with both of its answers. The shade at the
-   lower edge stays while there is more to scroll to. */
-@container (max-width: 600px) {
+/* A narrow list must show a sign-in awaiting confirmation whole, with both of its answers; the settings dialog is
+   narrow on any screen. The shade at the lower edge stays while there is more to scroll to. */
+.mtg-devices { container: mtg-devices / inline-size; }
+@container mtg-devices (max-width: 520px) {
   .mtg .mtg-device-list {
     max-height: 60vh;
     background:
