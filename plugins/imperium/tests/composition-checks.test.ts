@@ -13,7 +13,7 @@ describe("участок checks", () => {
   });
 
   it("(D925) версия SDK сборки равна закреплённой в package.json", () => {
-    const pinned = (JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8")) as { devDependencies: Record<string, string> }).devDependencies["@get-bb/plugin-sdk"];
+    const pinned = (JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8")) as { dependencies: Record<string, string> }).dependencies["@get-bb/plugin-sdk"];
     expect([BUILD_SDK_VERSION, pinned]).toEqual(["0.6.255", "0.6.255"]);
   });
 });
