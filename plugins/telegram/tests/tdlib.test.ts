@@ -11852,6 +11852,26 @@ test("reads and changes incoming calls only for the current Telegram session", a
   ]);
 });
 
+test("lists unconfirmed sign-ins first, then this session, then the rest by latest activity", async () => {
+  const entry = (id: string, is_current: boolean, last_active_date: number, is_unconfirmed = false) =>
+    ({ "@type": "session", id, is_current, is_unconfirmed, last_active_date, log_in_date: last_active_date });
+  const { session } = harness((query) => {
+    switch (query["@type"]) {
+      case "getAuthorizationState": return { "@type": "authorizationStateReady" };
+      case "getActiveSessions": return { "@type": "sessions", sessions: [
+        entry("11", false, 900), entry("12", true, 800), entry("13", false, 100, true), entry("14", false, 500), entry("15", false, 200, true),
+      ] };
+      default: throw new Error("Unexpected test query");
+    }
+  });
+  try {
+    await vi.waitFor(() => expect(session.status().state).toBe("ready"));
+    expect((await session.activeDevices()).map(({ id }) => id)).toEqual(["15", "13", "12", "11", "14"]);
+  } finally {
+    await session.close();
+  }
+});
+
 test("updates session inactivity and terminates only the reviewed set of other devices", async () => {
   let days = 90;
   const device = (id: string, is_current: boolean) => ({ "@type": "session", id, is_current });
@@ -16205,19 +16225,20 @@ test("confirms only the reviewed unconfirmed device using its exact int64 sessio
   });
   try {
     await vi.waitFor(() => expect(session.status().state).toBe("ready"));
-    const [current, other] = await session.activeDevices();
+    const listed = await session.activeDevices();
+    const current = listed.find((device) => device.current), other = listed.find((device) => !device.current);
     expect(current?.unconfirmed).toBeUndefined();
     expect(other?.unconfirmed).toMatchObject({ location, signedInAt: 1700000000 });
     expect(await session.pendingDeviceSignIns()).toBe(1);
     const revision = other!.unconfirmed!.revision;
     await expect(session.confirmDevice(currentId, revision)).resolves.toBe("changed");
     password = true;
-    expect((await session.activeDevices())[1]).toMatchObject({ passwordPending: true });
+    expect((await session.activeDevices()).find((device) => !device.current)).toMatchObject({ passwordPending: true });
     await expect(session.confirmDevice(id, revision)).resolves.toBe("changed");
     password = false;
     location = "Updated fixture location";
     await expect(session.confirmDevice(id, revision)).resolves.toBe("changed");
-    const latest = (await session.activeDevices())[1]!.unconfirmed!.revision;
+    const latest = (await session.activeDevices()).find((device) => !device.current)!.unconfirmed!.revision;
     await expect(Promise.all([session.confirmDevice(id, latest), session.confirmDevice(id, latest)]))
       .resolves.toEqual(["confirmed", "unavailable"]);
     await expect(session.confirmDevice(id, latest)).resolves.toBe("changed");

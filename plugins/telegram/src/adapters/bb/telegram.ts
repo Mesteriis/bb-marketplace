@@ -5968,7 +5968,9 @@ export function createTelegram(
         ...(revision && { unconfirmed: { signedInAt, location: field(raw.location), revision } }),
       });
     }
-    return [...devices.values()].sort((a, b) => Number(b.current) - Number(a.current) || b.activeAt - a.activeAt);
+    // A sign-in awaiting confirmation is what the owner has to act on, so it stands first.
+    return [...devices.values()].sort((a, b) => Number(!!b.unconfirmed) - Number(!!a.unconfirmed)
+      || Number(b.current) - Number(a.current) || b.activeAt - a.activeAt);
   }
 
   async function activeDevices(): Promise<TelegramDevice[]> {
