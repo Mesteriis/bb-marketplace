@@ -237,6 +237,17 @@ test("aborts a sealed album during preparation, clears both staged media files, 
 const richVideoTestBin = ["/opt/homebrew/bin", "/usr/local/bin"].find((bin) =>
   existsSync(`${bin}/ffmpeg`) && existsSync(`${bin}/ffprobe`));
 
+// Real media is run through ffmpeg or ffprobe before anything is sent, which can take longer than the default second.
+const preparationTimeout = 15_000;
+const mediaTestTimeout = 60_000;
+type Outcome = { state: string };
+// The first answer that is not "pending": a failed preparation shows its state at once instead of timing out.
+const preparedOutcome = (host: ReturnType<typeof createFakePluginHost>["harness"], url: string) => vi.waitFor(async () => {
+  const body = await (await host.behavior.fetchHttp("GET", url)).json() as Outcome;
+  if (body.state === "pending") throw new Error("Media preparation is still running.");
+  return body;
+}, { timeout: preparationTimeout });
+
 async function verifyRichUpload(videoBin?: string, welcome = false) {
   const { bb, harness } = createFakePluginHost({ pluginId: "makosh-telegram" });
   const directory = await mkdtemp(join(tmpdir(), "makosh-rich-upload-"));
@@ -330,8 +341,7 @@ async function verifyRichUpload(videoBin?: string, welcome = false) {
     expect((await post(url, 0, prefix)).status).toBe(200);
     expect(sends).toBe(0);
     expect((await post(url, prefix.length, suffix)).status).toBe(202);
-    await vi.waitFor(async () => expect(await (await harness.behavior.fetchHttp("GET", url)).json())
-      .toMatchObject({ state: welcome ? "submitted" : "sent" }));
+    expect(await preparedOutcome(harness, url)).toMatchObject({ state: welcome ? "submitted" : "sent" });
     expect(sends).toBe(1);
     expect(await readdir(join(directory, "makosh-outgoing-photos"))).toEqual([]);
     expect(await readdir(join(directory, "makosh-outgoing-documents"))).toEqual([]);
@@ -344,9 +354,9 @@ async function verifyRichUpload(videoBin?: string, welcome = false) {
 }
 
 test("uploads an embedded photo and document together in block order", () => verifyRichUpload());
-test.skipIf(!richVideoTestBin)("uploads an embedded H.264 video in the same formatted message", () => verifyRichUpload(richVideoTestBin));
+test.skipIf(!richVideoTestBin)("uploads an embedded H.264 video in the same formatted message", () => verifyRichUpload(richVideoTestBin), mediaTestTimeout);
 test("uploads embedded media to a welcome message and rechecks rights after staging", () => verifyRichUpload(undefined, true));
-test.skipIf(!richVideoTestBin)("adds an embedded H.264 video to a structured welcome message", () => verifyRichUpload(richVideoTestBin, true));
+test.skipIf(!richVideoTestBin)("adds an embedded H.264 video to a structured welcome message", () => verifyRichUpload(richVideoTestBin, true), mediaTestTimeout);
 
 test("replaces and adds files in one welcome edit while retaining reviewed blocks", async () => {
   const { bb, harness } = createFakePluginHost({ pluginId: "makosh-telegram" });
@@ -553,7 +563,7 @@ async function verifySavedAttachment(bin?: string, kind: "video" | "mp3" | "m4a"
     if (!welcome) {
       const stale = issue(5);
       await sendAll(stale);
-      await vi.waitFor(async () => expect(await (await harness.behavior.fetchHttp("GET", stale)).json()).toEqual({ state: "changed" }));
+      expect(await preparedOutcome(harness, stale)).toEqual({ state: "changed" });
       expect(dispatches).toBe(0);
     }
     if (welcome && !bin) {
@@ -573,12 +583,17 @@ async function verifySavedAttachment(bin?: string, kind: "video" | "mp3" | "m4a"
     const url = welcome ? issueWelcome(current?.revision) : issue(4);
     await sendAll(url);
     if (welcome) {
-      await vi.waitFor(() => expect(stagedPath).not.toBe(""));
+      expect(await vi.waitFor(async () => {
+        if (stagedPath !== "") return "sending";
+        const { state } = await (await harness.behavior.fetchHttp("GET", url)).json() as Outcome;
+        if (state !== "pending") return `preparation ended as "${state}" before anything was sent`;
+        throw new Error("Media preparation is still running.");
+      }, { timeout: preparationTimeout })).toBe("sending");
       expect(existsSync(stagedPath)).toBe(true);
       expect((await harness.behavior.fetchHttp("DELETE", url)).status).toBe(409);
       confirmWelcome();
     }
-    await vi.waitFor(async () => expect(await (await harness.behavior.fetchHttp("GET", url)).json()).toEqual({ state: "submitted" }));
+    expect(await preparedOutcome(harness, url)).toEqual({ state: "submitted" });
     expect((await send(url, lastOffset, bytes.subarray(lastOffset))).status).toBe(202);
     expect(dispatches).toBe(1);
     if (!welcome) {
@@ -594,12 +609,12 @@ async function verifySavedAttachment(bin?: string, kind: "video" | "mp3" | "m4a"
   }
 }
 test("streams a quick reply document once and keeps the staged file until TDLib finishes", () => verifySavedAttachment());
-test.skipIf(!richVideoTestBin)("adds an MP4 as playable video to a quick reply", () => verifySavedAttachment(richVideoTestBin));
+test.skipIf(!richVideoTestBin)("adds an MP4 as playable video to a quick reply", () => verifySavedAttachment(richVideoTestBin), mediaTestTimeout);
 test.skipIf(!richVideoTestBin).each(["mp3", "m4a"] as const)("adds %s as playable audio to a quick reply", (kind) =>
-  verifySavedAttachment(richVideoTestBin, kind));
-test.skipIf(!richVideoTestBin)("adds an animated GIF to a quick reply", () => verifySavedAttachment(richVideoTestBin, "gif"));
-test.skipIf(!richVideoTestBin)("adds mono Ogg Opus as a quick reply voice message", () => verifySavedAttachment(richVideoTestBin, "ogg"));
+  verifySavedAttachment(richVideoTestBin, kind), mediaTestTimeout);
+test.skipIf(!richVideoTestBin)("adds an animated GIF to a quick reply", () => verifySavedAttachment(richVideoTestBin, "gif"), mediaTestTimeout);
+test.skipIf(!richVideoTestBin)("adds mono Ogg Opus as a quick reply voice message", () => verifySavedAttachment(richVideoTestBin, "ogg"), mediaTestTimeout);
 test("replaces a welcome document once and stops an upload when its review becomes stale or it is cancelled", () =>
   verifySavedAttachment(undefined, "video", true));
 test.skipIf(!richVideoTestBin).each(["video", "mp3", "m4a", "gif", "ogg", "videoNote"] as const)("streams %s into a welcome message", (kind) =>
-  verifySavedAttachment(richVideoTestBin, kind, true));
+  verifySavedAttachment(richVideoTestBin, kind, true), mediaTestTimeout);
