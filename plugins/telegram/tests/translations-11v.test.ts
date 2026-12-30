@@ -3,6 +3,7 @@ import { expect, test } from "vitest";
 import ru from "../src/ui/i18n/ru.json";
 
 const expected: Record<string, string> = {
+  "On your phone, open Telegram → Settings → Devices → Link Desktop Device, then scan this code.": "На телефоне откройте Telegram → Настройки → Устройства → Подключить устройство и отсканируйте этот код.",
   "In Chat details, allow agents to search and read that conversation without a confirmation dialog.": "В сведениях о чате можно разрешить агентам искать и читать этот чат без окна подтверждения.",
   "Telegram agent access": "Доступ агентов к Telegram",
   "Each approved message will be sent to this BB thread’s model provider.": "Каждое одобренное сообщение будет отправлено поставщику модели этого треда BB.",
@@ -40,11 +41,11 @@ const expected: Record<string, string> = {
   "Search messages by this author": "Искать сообщения этого автора",
   "This Telegram approval has expired.": "Срок подтверждения Telegram истёк.",
   "Time to confirm in BB:": "Осталось на подтверждение в BB:",
-  "Telegram note sharing": "Передача заметок из Telegram",
+  "Telegram note sharing": "Передача сообщений из Telegram",
   "Share an original Telegram message": "Передача оригинала сообщения Telegram",
   "Share original Telegram messages": "Передача оригиналов сообщений Telegram",
-  "Choose a note": "Выберите заметку",
-  "Note {0}": "Заметка {0}",
+  "Choose a note": "Выберите сообщение",
+  "Note {0}": "Сообщение {0}",
   "· Approved": "· Одобрено",
   "Loading selected message…": "Загрузка выбранного сообщения…",
   "This message preview is unavailable.": "Предпросмотр этого сообщения недоступен.",
