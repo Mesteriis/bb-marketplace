@@ -125,7 +125,7 @@ export function CopyReference({ label, value, buttonClass = "mtg-reply-action", 
   return <>
     <button type="button" className={buttonClass} aria-label={copyLabel} title={copyLabel}
       onClick={() => void copy()}>{children}</button>
-    {status === "copied" && <span role="status">{label}{tr(" copied")}</span>}
+    {status === "copied" && <span role="status">{tr("{0} copied", [label])}</span>}
     {status === "unavailable" && <input aria-label={label} value={value} readOnly
       onFocus={(event) => event.currentTarget.select()} />}
   </>;

@@ -1,3 +1,4 @@
+import { fill } from "./fill.tsx";
 import { useTelegramLocale } from "./i18n/index.tsx";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { z } from "zod";
@@ -327,7 +328,7 @@ function WelcomeStickerEditor({ chatId, message, stickers, unavailable, busy, sa
       : { action: "addSticker", id: chatId, packId, fileId });
   }}>
     <InstalledStickerPicker list={stickers.list} load={stickers.page} busy={unavailable} choose={setChoice} label={tr("Welcome sticker pack")} />
-    {choice && <p role="status">{tr("Selected sticker ")}<bdi>{choice.label}</bdi></p>}
+    {choice && <p role="status">{fill(tr("Selected sticker {0}"), [<bdi>{choice.label}</bdi>])}</p>}
     <button type="submit" className="mtg-action" disabled={!choice || unavailable}>{tr("Save welcome message")}</button>
     <button type="button" className="mtg-action" disabled={busy} onClick={cancel}>{tr("Cancel")}</button>
   </form>;
@@ -449,7 +450,7 @@ function WelcomeTextEditor({ chatId, message, allowPhoto, gifMode, listGifs, bus
     finally { pending.current = false; setPreparing(false); }
   }}>
     {gifMode && listGifs && <>
-      {gif && <p role="status">{tr("Selected GIF ")}<bdi>{gif.label}</bdi></p>}
+      {gif && <p role="status">{fill(tr("Selected GIF {0}"), [<bdi>{gif.label}</bdi>])}</p>}
       <button type="button" className="mtg-action" aria-expanded={pickingGif} disabled={unavailable}
         onClick={() => setPickingGif(!pickingGif)}>{pickingGif ? tr("Hide saved GIFs") : tr("Choose saved GIF")}</button>
       {pickingGif && <SavedGifPicker list={listGifs} busy={unavailable} choose={(selected) => { setGif(selected); setPickingGif(false); }} />}

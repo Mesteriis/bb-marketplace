@@ -1,3 +1,4 @@
+import { fill } from "./fill.tsx";
 import { formatAmount } from "./format-amount.ts";
 import { authorName, ownReplyHeading } from "./author-name.ts";
 import { CurrentPostingRights } from "./message-delivery.tsx";
@@ -4029,7 +4030,7 @@ export function TelegramPage({ live, boundChat, draftStorage, navigation, connec
               : permissions === undefined ? tr("Checking posting permission…") : permissions === null ? tr("Could not check posting permission.") : tr("Your account cannot send messages in this chat.")}
           </p>}
           {active && !overlayOpen && !edit && canCompose && permissions?.postingSender &&
-            <p className="mtg-send-status" data-posting>{tr("Sending as ")}<bdi>{permissions.postingSender}</bdi></p>}
+            <p className="mtg-send-status" data-posting>{fill(tr("Sending as {0}"), [<bdi>{permissions.postingSender}</bdi>])}</p>}
           {active && !overlayOpen && !edit && channelLine && <p className="mtg-send-status" data-posting>
             <span className={slowRights ? undefined : "mtg-visually-hidden"} role="status">{tr("Checking posting permission…")}</span>{slowRights ? null : "\u00a0"}
           </p>}

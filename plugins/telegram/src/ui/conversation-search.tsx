@@ -650,7 +650,7 @@ export function ConversationSearch({ chatId, chat, loadAvatar, initialMessage, i
         onClick={() => requestContextPage(direction, true)}>
         {pending ? tr("Loading {0} messages…", [label]) : exhausted ? tr("No {0} messages", [label]) : tr("Load {0} messages", [label])}
       </button>
-      {failed && <p role="alert">{tr("Could not load ")}{label}{tr(" messages.")}</p>}
+      {failed && <p role="alert">{tr(direction === "older" ? "Could not load earlier messages." : "Could not load newer messages.")}</p>}
     </div>;
   }
 

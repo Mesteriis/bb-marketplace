@@ -1,3 +1,4 @@
+import { fill } from "./fill.tsx";
 import { useTelegramLocale } from "./i18n/index.tsx";
 import { useEffect, useRef, useState } from "react";
 import { administratorRightLabels, chatMemberFilter, groupPermissionLabels, type AdministratorRight, type ChatMemberAction, type ChatMemberFilter, type CommunityBanChange, type CommunityUnbanPreview, type CommunityUnbanTarget, type CommunityBanImpact, type EditableMemberRestriction, type ChatMemberPage, type GroupPermission, type GroupPermissionsView, type MemberBanDuration } from "../core/contract.ts";
@@ -221,7 +222,7 @@ export function ChatMembers({ chatId, load, ban, unban, moderate, setTag, saveAd
           {saveAdministrator && !!page.grantableAdministratorRights?.length && (role === "member" || administratorRights !== undefined) &&
             (administratorForm?.id === id
               ? <fieldset disabled={savingModeration || loading}>
-                <legend>{tr("Administrator rights for ")}<bdi>{name}</bdi></legend>
+                <legend>{fill(tr("Administrator rights for {0}"), [<bdi>{name}</bdi>])}</legend>
                 {administratorForm.available.map((key) => <label key={key}>
                   <input type="checkbox" checked={administratorForm.selected.includes(key)} onChange={(event) => {
                     const selected = event.currentTarget.checked ? [...administratorForm.selected, key]

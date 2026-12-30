@@ -1,3 +1,4 @@
+import { fill } from "./fill.tsx";
 import { useTelegramLocale } from "./i18n/index.tsx";
 import { useContext, useEffect, useRef, useState } from "react";
 import { chatEventFilter, groupPermissionLabels, miniAppAdministratorRightLabels, reactionKey, type AntiSpamReportResult, type ChatEventActor, type ChatEventFilter, type ChatEventPage } from "../core/contract.ts";
@@ -220,7 +221,7 @@ export function ChatEvents({ chatId, load, loadActors, openMessage, openTopic, r
           {event.detail && <p>{event.detail}</p>}
           {event.topic && <p><bdi>{event.topic.name}</bdi></p>}
           {event.member && <p>{tr("Affected member ")}<bdi>{event.member}</bdi></p>}
-          {event.approver && <p>{tr("Approved by ")}<bdi>{event.approver}</bdi></p>}
+          {event.approver && <p>{fill(tr("Approved by {0}"), [<bdi>{event.approver}</bdi>])}</p>}
           {event.memberChange && <p>
             {event.memberChange.field === "tag" ? tr("Member tag") : tr("Member status")}{" "}
             {/* A status is the adapter's label; a tag is the member's own text. */}

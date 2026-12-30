@@ -6555,5 +6555,21 @@
   "This message is from another Telegram account.": "Это сообщение из другого аккаунта Telegram.",
   "Telegram account {0}": "Аккаунт Telegram: {0}",
   "Telegram topic {0} · ID {1}": "Тема Telegram: {0} · ID {1}",
-  "Sending as {0}": "Отправитель: {0}"
+  "Sending as {0}": "Отправитель: {0}",
+  "Current identity {0}": "Отправитель сейчас: {0}",
+  "Administrator rights for {0}": "Права администратора: {0}",
+  "Approved by {0}": "Кто одобрил: {0}",
+  "Allow {0} to change your Telegram emoji status after you close this Mini App?": "Бот {0} сможет менять ваш эмодзи-статус после закрытия мини-приложения. Разрешить?",
+  "{0} joined": "Вступили: {0}",
+  "{0} / {1} joined": "Вступили: {0} / {1}",
+  "Location access revoked.": "Доступ к геопозиции отозван.",
+  "Emoji status access revoked.": "Доступ к эмодзи-статусу отозван.",
+  "{0} copied": "Скопировано: {0}",
+  "{0} of {1} complete": "Выполнено: {0} из {1}",
+  "{0} forwards": "Пересылок: {0}",
+  "{0} reactions": "Реакций: {0}",
+  "Could not load earlier messages.": "Не удалось загрузить предыдущие сообщения.",
+  "Could not load newer messages.": "Не удалось загрузить следующие сообщения.",
+  "Selected sticker {0}": "Выбран стикер: {0}",
+  "Selected GIF {0}": "Выбран GIF: {0}"
 }

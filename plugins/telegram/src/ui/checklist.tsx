@@ -68,7 +68,7 @@ export function MessageChecklist({ chatId, messageId, checklist, actionable, hig
 
   return <section className="mtg-checklist" aria-label={tr("Checklist")}>
     <div className="mtg-checklist-title"><MessageText {...current.title} /></div>
-    <p>{doneCount}{tr(" of ")}{current.tasks.length}{tr(" complete")}</p>
+    <p>{tr("{0} of {1} complete", [doneCount, current.tasks.length])}</p>
     <ul>
       {current.tasks.map((task, index) => <li key={task.id}
         aria-current={task.id === highlightedTask ? "location" : undefined} tabIndex={task.id === highlightedTask ? -1 : undefined}>

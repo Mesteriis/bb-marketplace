@@ -209,7 +209,7 @@ export function ChatInvites({ chatId, actions }: { chatId: string; actions: Chat
             return <li key={row.link}>
               <bdi>{label}</bdi>
               {row.pricing && <p>{plural(row.pricing.stars, "{0} Stars every {1}", "{0} Stars every {1}", [formatAmount(row.pricing.stars, uiLocale), formatStarBillingPeriod(row.pricing.period, uiLocale)])}</p>}
-              <p>{row.uses}{row.limit ? ` / ${row.limit}` : ""}{tr(" joined")}{row.expiredMembers !== undefined && plural(row.expiredMembers, " · {0} expired subscriptions", " · {0} expired subscriptions", [row.expiredMembers.toLocaleString(uiLocale)])}
+              <p>{row.limit ? tr("{0} / {1} joined", [row.uses, row.limit]) : tr("{0} joined", [row.uses])}{row.expiredMembers !== undefined && plural(row.expiredMembers, " · {0} expired subscriptions", " · {0} expired subscriptions", [row.expiredMembers.toLocaleString(uiLocale)])}
                 {row.approval && plural(row.pending, " · {0} pending", " · {0} pending", [row.pending])}
                 {row.expires > 0 && tr(" · Expires {0}", [new Date(row.expires * 1000).toLocaleString(uiLocale)])}</p>
               {!revoked && <button type="button" className="mtg-action" onClick={() => {

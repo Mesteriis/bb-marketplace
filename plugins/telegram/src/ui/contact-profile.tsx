@@ -100,7 +100,7 @@ export function ContactProfile({ id, name, load, startExpanded, launchMainApp, r
           onClick={() => void revoke("location")}>{tr("Revoke location access")}</button>}
       </>}
     </section>}
-    {revokeStatus?.saved === true && <p role="status">{tr(revokeStatus.label)}{tr(" revoked.")}</p>}
+    {revokeStatus?.saved === true && <p role="status">{revokeStatus.label === "Location access" ? tr("Location access revoked.") : tr("Emoji status access revoked.")}</p>}
     {revokeStatus?.saved === "unknown" && <p role="alert">{tr("Could not confirm. Check the bot access before retrying.")}</p>}
     {revokeStatus?.saved === false && <p role="alert">{tr("Could not revoke ")}{tr(revokeStatus.label).toLowerCase()}.</p>}
     {hasApp && <button type="button" className="mtg-action" aria-haspopup="dialog"

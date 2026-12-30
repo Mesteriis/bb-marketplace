@@ -1,3 +1,4 @@
+import { fill } from "./fill.tsx";
 import { formatAmount } from "./format-amount.ts";
 import { MiniAppConsole, miniAppConsoleEvents, type MiniAppConsoleEvent } from "./mini-app-console.tsx";
 import { readMiniAppLaunchPreference, saveMiniAppLaunchPreference, type MiniAppLaunchPreference } from "./mini-app-launch-preferences.ts";
@@ -1884,7 +1885,7 @@ export function MiniAppDialog({ target, launch, close, closeSession, sendData, h
       {buttons}
     </div>}
     {emojiAccessReview && !confirmClose && <section aria-label={tr("Mini App emoji status permission")}>
-      <p>{tr("Allow ")}<bdi>{emojiAccessReview.bot}</bdi>{tr(" to change your Telegram emoji status after you close this Mini App?")}</p>
+      <p>{fill(tr("Allow {0} to change your Telegram emoji status after you close this Mini App?"), [<bdi>{emojiAccessReview.bot}</bdi>])}</p>
       <button type="button" className="mtg-action" disabled={emojiAccessBusy} onClick={() => void applyEmojiAccess()}>{tr("Allow emoji status access")}</button>
       <button type="button" className="mtg-action" disabled={emojiAccessBusy} onClick={() => finishEmojiAccess(false)}>{tr("Cancel emoji status access")}</button>
     </section>}

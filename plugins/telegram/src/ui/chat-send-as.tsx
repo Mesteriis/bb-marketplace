@@ -1,3 +1,4 @@
+import { fill } from "./fill.tsx";
 import { useTelegramLocale } from "./i18n/index.tsx";
 import { useCallback, useEffect, useState } from "react";
 import type { ChatSendAs } from "../core/contract.ts";
@@ -54,7 +55,7 @@ export function ChatSendAsSettings({ id, actions }: { id: string; actions: ChatS
       {busy && <p role="status">{tr("Checking posting identity…")}</p>}
       {state === null && <p>{tr("Telegram offers no alternate posting identity here.")}</p>}
       {state && <form onSubmit={(event) => { event.preventDefault(); void save(); }}>
-        <p>{tr("Current identity ")}<bdi>{state.choices.find(({ key }) => key === state.current)?.name}</bdi></p>
+        <p>{fill(tr("Current identity {0}"), [<bdi>{state.choices.find(({ key }) => key === state.current)?.name}</bdi>])}</p>
         <label>{tr("Posting identity ")}<select value={selected} disabled={busy} onChange={(event) => select(event.currentTarget.value)}>
           {state.choices.map(({ key, name, available }) => <option key={key} value={key} disabled={!available}>
             {name}{available ? "" : tr(" · Premium required")}

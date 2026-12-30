@@ -1114,7 +1114,7 @@ function StoryPlayer({ id, story, actions, viewed, managed, next }: {
   id: string; story: number; actions: StoryActions; viewed?: () => void; managed: (action: StoryManagement) => void;
   next?: () => void;
 }) {
-  const { locale: uiLocale, t: tr } = useTelegramLocale();
+  const { locale: uiLocale, t: tr, plural } = useTelegramLocale();
   const [view, setView] = useState<StoryView>();
   const [displayed, setDisplayed] = useState(false);
   const [replyOpen, setReplyOpen] = useState(false);
@@ -1311,7 +1311,9 @@ function StoryPlayer({ id, story, actions, viewed, managed, next }: {
     }} />}
     {view.canCopyLink && actions.link && <CopyTelegramLink chatId={id} messageId={String(story)} load={actions.link} kind="story" />}
     {view.counts && <p aria-label={tr("Story counts")}>
-      {view.counts.views.toLocaleString(uiLocale)}{tr(" views · ")}{view.counts.forwards.toLocaleString(uiLocale)}{tr(" forwards · ")}{view.counts.reactions.toLocaleString(uiLocale)}{tr(" reactions")}</p>}
+      {plural(view.counts.views, "{0} views", "{0} views", [view.counts.views.toLocaleString(uiLocale)])}{" · "}
+      {plural(view.counts.forwards, "{0} forwards", "{0} forwards", [view.counts.forwards.toLocaleString(uiLocale)])}{" · "}
+      {plural(view.counts.reactions, "{0} reactions", "{0} reactions", [view.counts.reactions.toLocaleString(uiLocale)])}</p>}
     {view.canGetInteractions && actions.interactions && <StoryActivity personal={!id.startsWith("-")} pause={pauseStory}
       load={(offset, filter) => actions.interactions!(id, story, offset, filter)} />}
     {actions.editCaption && view.canEditCaption && !confirmation && (captionDraft === undefined

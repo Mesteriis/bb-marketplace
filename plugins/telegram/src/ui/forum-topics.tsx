@@ -1,3 +1,4 @@
+import { fill } from "./fill.tsx";
 import { authorName, ownReplyHeading } from "./author-name.ts";
 import { useViewedChat, type ReportViewedChat } from "./viewed-chat.ts";
 import { useTelegramLocale } from "./i18n/index.tsx";
@@ -763,7 +764,7 @@ export function ForumTopics({ setViewedChat, chatId, chat, loadAvatar, loadMessa
           }} />}
       </>}
       composer={(sendTopicText || sendDocument || sendPhoto || sendPoll || topicMediaAvailable) ? (editLast, navigateTopicReply) => <ComposerActions><div>
-        {postingSender && <p className="mtg-send-status">{tr("Sending as ")}<bdi>{postingSender}</bdi></p>}
+        {postingSender && <p className="mtg-send-status">{fill(tr("Sending as {0}"), [<bdi>{postingSender}</bdi>])}</p>}
         {!selected.closed && !replyDeleted && !attachment && delivery[selected.id] !== "sending" && topicMediaAvailable
           && <MediaComposer controller={mediaController} draftStash={draftStash} groupEmoji={loadGroupEmoji ? { id: chatId, load: loadGroupEmoji } : undefined} groupStickers={chat?.subtitle === "Group"} key={`${selected.id}:${reply?.origin?.chatId ?? ""}:${reply?.id ?? ""}`}
             richDraftStorage={draftStorage && { key: String(selected.id), record: draftStorage.rich, replies: draftStorage.richReplies }}
