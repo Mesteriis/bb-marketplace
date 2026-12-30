@@ -9,6 +9,7 @@ type Index = Map<string, Owners>;
 // via — принадлежность строки, named — её идентификаторы, refs — ссылки без передачи принадлежности.
 export const REQUEST_RULES = [
   ["pipeline_run", { campaign_id: "campaign" }, { campaign_id: "pipeline_run", main_thread: "thread" }],
+  ["project_scheme_proposal", { campaign_id: "campaign" }],
   ["coordinator_session", { campaign_id: "campaign" }, { id: "coordinator_session", thread_id: "thread" }],
   ["task", { campaign_id: "campaign" }, { id: "task" }, { parent_id: "task", current_assignment_id: "assignment", current_attempt_id: "execution_attempt" }],
   ["pipeline_card", { campaign_id: "campaign", task_id: "task" }, { task_id: "pipeline_card" }, { subject_task_id: "task" }],
@@ -73,7 +74,7 @@ export function ownedFields(index: Index, input: Readonly<Record<string, unknown
   return combined(...Object.entries(types).map(([field, type]) => tagged(index, type, input[field])));
 }
 
-export const REQUEST_PROJECT_TABLES: ReadonlySet<string> = new Set(["task", "artifact"]);
+export const REQUEST_PROJECT_TABLES: ReadonlySet<string> = new Set(["task", "artifact", "project_scheme_proposal"]);
 export const CAMPAIGN_REFS = { contract_rev_id: "product_contract_revision" };
 
 type Row = Record<string, SqlValue> & { rid: number };

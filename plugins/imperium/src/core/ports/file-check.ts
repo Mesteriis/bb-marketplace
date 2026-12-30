@@ -1,6 +1,7 @@
 // P7-14: форма наблюдения хоста для проверки файла — только данные. Наблюдение собирает адаптер до команды, решает по нему
 // чистый код качества в транзакции. Значений клиента здесь нет.
 import { z } from "zod";
+import type { CheckDigest } from "../domain/check-digest.ts";
 
 export const MAX_FILE_BYTES = 1_048_576;
 
@@ -41,6 +42,7 @@ export interface CommandRun {
   readonly durationMs: number;
   /** Нет самой программы команды на машине: судить о работе не по чему. */
   readonly missing?: boolean;
+  readonly digest?: CheckDigest;
 }
 
 export interface ObservedCriterion {

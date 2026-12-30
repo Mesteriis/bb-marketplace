@@ -51,6 +51,13 @@ async function fixture(denied?: "task.view" | "result.report") {
   return { h, port, node, a1, a2, foreign, report, replace, verify, history };
 }
 
+it("открытая заявка показывает файлы, пропущенные при частичной сверке", async () => {
+  const w = await fixture();
+  const check = { round: 2, head: null, basis: "scheme", outcome: { kind: "passed", unchecked: { count: 2, paths: ["mixed/new.go", "root.go"] } } };
+  w.port.run("INSERT INTO meta (key,value,created_at,updated_at,created_by) VALUES ('pipeline:scheme-check:t1',?,1,1,'seed')", [JSON.stringify(check)]);
+  expect(await w.history()).toMatchObject({ ok: true, value: { cards: [{ cardId: "t1", schemeUnchecked: "Не проверены файлы (2): mixed/new.go, root.go" }] } });
+});
+
 it("открытая заявка отдаёт пять попыток с собственными ссылками и шестую без треда", async () => {
   const w = await fixture();
   w.replace();

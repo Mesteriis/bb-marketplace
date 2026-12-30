@@ -1,4 +1,5 @@
 import { ProjectChoice } from "./project-choice.tsx";
+import { SchemeProposal } from "./scheme-proposal.tsx";
 import { StartField } from "./start-field.tsx";
 import { CurrentPlace } from "./place.ts";
 import { useContext, useLayoutEffect, useState, type ReactNode } from "react";
@@ -130,6 +131,7 @@ function RevisionMenu({ data, busy, send, error, useThread, allowed, threadId, c
   }
   const survey = canAnswerSurvey(run, allowed, card);
   return (<>
+    {run.schemeProposal && allowed?.includes("accept_merge") && <SchemeProposal proposal={run.schemeProposal} />}
     {changed && allowed?.includes("accept_merge") && <small role="alert">{errors.result_shown_changed}</small>}
     {unverified && <small role="status">{verificationMessage(run)}</small>}
     {survey && <SurveyAnswer key={run.runId + ":" + run.waiting?.since} data={data} busy={busy} send={send} />}

@@ -1,3 +1,4 @@
+import { parseCheckDigest } from "../../domain/check-digest.ts";
 import { introductionBindingId } from "../../storage/pipeline-introduction.ts";
 import { size } from "../../context/sanitizer.ts";
 import { resultPath } from "./result-file.ts";
@@ -72,7 +73,11 @@ function projectValue(key: string, value: Row[string]): unknown {
 }
 
 function projectRow(row: Row): object {
-  return Object.fromEntries(Object.entries(row).map(([key, value]) => [({ cardTitle: "title", criterionText: "text" } as Record<string, string>)[key] ?? key.replace(/Json$/, ""), projectValue(key, value)]));
+  const { digestJson, ...fields } = row;
+  const digest = typeof digestJson === "string" ? parseCheckDigest(digestJson) : undefined;
+  const data = Object.fromEntries(Object.entries(fields).map(([key, value]) =>
+    [({ cardTitle: "title", criterionText: "text" } as Record<string, string>)[key] ?? key.replace(/Json$/, ""), projectValue(key, value)]));
+  return digest === undefined ? data : { ...data, digest };
 }
 
 export function exportChoices(uow: UnitOfWork, access: ExportAccess): ExportChoices | undefined {
@@ -124,9 +129,10 @@ function quality(rows: Select) {
   return {
     checks: rows(`SELECT run_id AS id,task_id AS taskId,run_no AS run,candidate,complete,simulated FROM check_run
       WHERE task_id IN (${TASKS}) ORDER BY task_id,run_no`),
-    checkResults: rows(`SELECT run_id AS runId,criterion_id AS criterionId,evidence_id AS evidenceId,criterion_version AS revision,criterion_text AS criterionText,result,reason,
-      size_bytes AS size,sha256 FROM check_result WHERE run_id IN (SELECT run_id FROM check_run WHERE task_id IN (${TASKS}))
-      ORDER BY run_id,criterion_id`),
+    checkResults: rows(`SELECT r.run_id AS runId,r.criterion_id AS criterionId,r.evidence_id AS evidenceId,r.criterion_version AS revision,
+      r.criterion_text AS criterionText,r.result,r.reason,r.size_bytes AS size,r.sha256,o.digest_json AS digestJson FROM check_result r
+      LEFT JOIN check_command_output o ON o.run_id=r.run_id AND o.criterion_id=r.criterion_id
+      WHERE r.run_id IN (SELECT run_id FROM check_run WHERE task_id IN (${TASKS})) ORDER BY r.run_id,r.criterion_id`),
     acceptance: rows(`SELECT id,task_id AS taskId,result,created_at AS at FROM acceptance
       WHERE task_id IN (${TASKS}) ORDER BY id`),
     stageChecks: rows(`SELECT task_id AS taskId,step,round,commit_sha AS "commit",outcome FROM pipeline_check

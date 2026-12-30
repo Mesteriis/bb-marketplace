@@ -1,5 +1,6 @@
 // К3 (T1575): клиент ветки заявки на сервере. git идёт на машине репозитория (host-вход), где лежит рабочая копия треда,
 // говорит BB. Ничего не повторяет: после неизвестного исхода решает ядро — host отвечает на повтор спокойно.
+import type { CommandResult } from "../../core/storage/pipeline-whole-check.ts";
 import type { BbPluginApi } from "@get-bb/plugin-sdk";
 import { z } from "zod";
 import { adapterError, type AdapterResult, type CallOptions } from "../../core/ports/errors.ts";
@@ -20,7 +21,7 @@ const Thread = z.object({ environmentId: z.string().min(1).nullable() });
 const Environment = z.object({ hostId: z.string().min(1), path: z.string().min(1).nullable(), branchName: z.string().nullable() });
 
 type Method = keyof typeof requestBranchContract;
-const CANCELLABLE_METHODS: readonly Method[] = ["readCopyChangedPaths", "inspectCardCopy", "tidyRequestRef", "tidyAttemptHead", "reserveRequestMerge", "mergeRequestResult"];
+const CANCELLABLE_METHODS: readonly Method[] = ["readCopyChangedPaths", "schemeGraphBasis", "inspectCardCopy", "tidyRequestRef", "tidyAttemptHead", "reserveRequestMerge", "mergeRequestResult"];
 type EnvironmentOf = (threadId: string, options: CallOptions | undefined) => Promise<AdapterResult<z.infer<typeof Environment> & { readonly environmentId: string }>>;
 type Host = <M extends Method>(method: M, target: RequestBranchTarget, extra: object, mutating: boolean, options: CallOptions | undefined) => Promise<BranchResult<Accepted<M>>>;
 type Input<M extends Method> = z.input<(typeof requestBranchContract)[M]["input"]>;
@@ -62,17 +63,17 @@ function toWorkspace(found: Awaited<ReturnType<EnvironmentOf>>): Awaited<ReturnT
 function resultCommands(host: Host): WholeCheckPort["run"] {
   const cancelled = () => fail(adapterError("AdapterUnavailable", "result check stopped"));
   async function run(target: RequestBranchTarget, copy: string, head: string, commands: readonly string[], stopped: () => boolean) {
-    const checks: { exitCode: number | null; timedOut: boolean }[] = [];
+    const checks: CommandResult[] = [];
     let first: string | undefined;
     for (const command of commands) {
       if (stopped()) return cancelled();
       const done = await host("checkRequestResult", target, { phase: "run", copy, head, command }, false, { timeoutMs: CHECK_COMMAND_MS + READ_MS * 3 });
       if (!done.ok) return done;
       if (done.value.phase !== "run") return unexpected(false);
-      const { exitCode, timedOut, tail } = done.value;
+      const { exitCode, timedOut, tail, digest, durationMs } = done.value;
       if (exitCode === null && !timedOut) return fail(adapterError("AdapterUnavailable", "command did not run"));
       if (exitCode !== 0 || timedOut) first ??= tail;
-      checks.push({ exitCode, timedOut });
+      checks.push(digest === undefined ? { exitCode, timedOut } : { exitCode, timedOut, digest, durationMs });
     }
     return stopped() ? cancelled() : { ok: true as const, value: { checks, tail: first ?? "" } };
   }
@@ -93,6 +94,8 @@ function resultCommands(host: Host): WholeCheckPort["run"] {
 export function createRequestBranch(bb: RequestBranchBb, remembered: (threadId: string) => string | undefined = () => undefined): RequestBranchPort & {
   workspaceAt(environmentId: string, options?: CallOptions): ReturnType<RequestBranchPort["workspaceOf"]>;
   readCopyChangedPaths(target: RequestBranchTarget, path: string, since: string, options?: CallOptions): Promise<BranchResult<readonly string[]>>;
+  schemeGraphBasis(target: RequestBranchTarget, input: { path: string; head?: string } | { base: string; head: string }, options?: CallOptions):
+    Promise<BranchResult<{ readonly base: string; readonly paths: readonly string[]; readonly added: readonly string[]; readonly inherited?: string }>>;
   inspectCardCopy(target: RequestBranchTarget, path: string, options?: CallOptions, proof?: CopyProof): Promise<AdapterResult<{ files: number; unmerged: boolean }>>;
   tidyRequestRef(target: RequestBranchTarget, input: TidyInput, options: CallOptions): Promise<BranchResult<Accepted<"tidyRequestRef">["outcome"]>>;
   tidyAttemptHead(target: RequestBranchTarget, branch: string, options: CallOptions): Promise<BranchResult<string | null>>;
@@ -204,6 +207,9 @@ export function createRequestBranch(bb: RequestBranchBb, remembered: (threadId: 
     },
     async readCopyChangedPaths(target, path, since, options) {
       return picked(await host("readCopyChangedPaths", target, { path, since }, false, options), value => value.paths);
+    },
+    async schemeGraphBasis(target, input, options) {
+      return picked(await host("schemeGraphBasis", target, input, false, options), ({ base, paths, added, inherited }) => ({ base, paths, added, ...(inherited && { inherited }) }));
     },
     async specialistEvidence(target, path, head) {
       return picked(await host("specialistEvidence", target, { path, head }, false, undefined), ({ runHead, base, diff }) => ({ runHead, base, diff }));

@@ -4,7 +4,7 @@ import type { SqlReader } from "./sql-port.ts";
 import type { Tx } from "./unit-of-work.ts";
 
 const sha = z.string().regex(/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/);
-const Options = z.object({ bindingId: z.string().min(1).optional(), sourceKey: sha.optional(), refresh: z.literal(true).optional(), commit: sha, map: z.boolean(), review: z.boolean() });
+const Options = z.object({ bindingId: z.string().min(1).optional(), sourceKey: sha.optional(), refresh: z.literal(true).optional(), scheme: z.boolean().optional(), commit: sha, map: z.boolean(), review: z.boolean() });
 const InventorySchema = z.strictObject({
   commit: sha, dirty: z.boolean(),
   files: z.array(z.strictObject({

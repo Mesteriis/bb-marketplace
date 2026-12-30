@@ -14,7 +14,6 @@ const empty: CodeGraphViewData = { builders: [], hasFileGraph: false, links: [] 
 const styles = `
 .code-graph { container-type:inline-size; min-width:0; display:grid; gap:14px; }
 .code-graph h3, .code-graph h4, .code-graph p { margin:0; }
-.code-graph-status { display:flex; flex-wrap:wrap; gap:6px 16px; color:var(--muted-foreground); font-size:13px; overflow-wrap:anywhere; }
 .code-graph-diagram { display:none; position:relative; width:100%; overflow:hidden; background:var(--muted); border-radius:12px; }
 .code-graph-diagram svg { position:absolute; inset:0; width:100%; height:100%; color:var(--foreground); }
 .code-graph-diagram button { position:absolute; z-index:1; white-space:normal; overflow-wrap:anywhere; padding:2px 6px; height:auto; }
@@ -124,6 +123,22 @@ function Links({ title, links, neighbor, names, select, titles }: {
   </section>;
 }
 
+const statusStyle = `.code-graph-status { display:flex; flex-wrap:wrap; gap:6px 16px; color:var(--muted-foreground); font-size:13px; overflow-wrap:anywhere; }`;
+
+export function CodeGraphStatus({ graph, showLimits = true }: { graph: CodeGraphViewData; showLimits?: boolean }) {
+  return <div className="code-graph-status">
+    <style>{statusStyle}</style>
+    {graph.builders.length ? graph.builders.map(builder => <span key={builder.id}>
+      {builder.name} · {graphBuilderState(builder)}{builder.reason && ` · ${builder.reason}`}
+    </span>) : graph.activity === undefined && <span>{t("projects.graph.state.empty")}</span>}
+    {graph.activity && <span role="status">{t(`projects.graph.state.${graph.activity}`)}</span>}
+    {graph.freshness === "unchecked" && <span role="status">{t("projects.map.unchecked")}</span>}
+    {showLimits && !!graph.hidden && <span>{t("projects.graph.hidden", { count: graph.hidden })}</span>}
+    {showLimits && !!graph.hiddenLinks && <span>{t("projects.graph.hiddenLinks", { count: graph.hiddenLinks })}</span>}
+    {graph.hasFileGraph && <span>{t("projects.graph.coverage", { language: "SQL" })}</span>}
+  </div>;
+}
+
 export function CodeGraphView({ parts, graph = empty, layout = gridCodeGraph }: {
   parts: readonly Part[]; graph?: CodeGraphViewData; layout?: CodeGraphLayout;
 }) {
@@ -139,16 +154,7 @@ export function CodeGraphView({ parts, graph = empty, layout = gridCodeGraph }: 
   return <section className="code-graph" aria-labelledby={title}>
     <style>{styles}</style>
     <h3 id={title}>{t("projects.graph.parts")}</h3>
-    <div className="code-graph-status">
-      {graph.builders.length ? graph.builders.map(builder => <span key={builder.id}>
-        {builder.name} · {graphBuilderState(builder)}{builder.reason && ` · ${builder.reason}`}
-      </span>) : graph.activity === undefined && <span>{t("projects.graph.state.empty")}</span>}
-      {graph.activity && <span role="status">{t(`projects.graph.state.${graph.activity}`)}</span>}
-      {graph.freshness === "unchecked" && <span role="status">{t("projects.map.unchecked")}</span>}
-      {graph.hidden ? <span>{t("projects.graph.hidden", { count: graph.hidden })}</span> : null}
-      {graph.hiddenLinks ? <span>{t("projects.graph.hiddenLinks", { count: graph.hiddenLinks })}</span> : null}
-      {graph.hasFileGraph && <span>{t("projects.graph.coverage", { language: "SQL" })}</span>}
-    </div>
+    <CodeGraphStatus graph={graph}/>
     {current && <>
       <Diagram parts={shown} selected={current.key} links={links} select={select} layout={layout}/>
       <div className="code-graph-detail" data-graph-detail="">

@@ -34,6 +34,8 @@ export const RELEASED_MIGRATIONS: readonly ReleasedMigration[] = [
   { file: "0410-request-deletion.ts", logical: "0410", version: 20, statements: 21, fingerprint: "aef503079ae79a55" },
   { file: "0411-project-map.ts", logical: "0411", version: 21, statements: 2, fingerprint: "c11fa7a2757dfe70" },
   { file: "0412-code-graph.ts", logical: "0412", version: 22, statements: 12, fingerprint: "09660c15ad0b66e0" },
+  { file: "0413-project-scheme.ts", logical: "0413", version: 23, statements: 3, fingerprint: "835fcf50a3d4ed7f" },
+  { file: "0414-check-digest.ts", logical: "0414", version: 24, statements: 2, fingerprint: "54e5fd71d1067fdb" },
 ];
 
 /** Версия схемы после закреплённого списка (последняя запись). */

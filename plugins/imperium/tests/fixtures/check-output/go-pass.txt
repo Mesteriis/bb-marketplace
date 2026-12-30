@@ -1,0 +1,2 @@
+ok  	example.test/digest/one	0.249s
+ok  	example.test/digest/two	0.248s

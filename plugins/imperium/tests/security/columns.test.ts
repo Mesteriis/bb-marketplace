@@ -55,7 +55,7 @@ const COLUMNS: Readonly<Record<string, Decision>> = {
   criterion_check: { guard: "path expect_value", none: "criterion_id expect_kind created_by" },
   // К4 (T1575): команда критерия исполняется — не переписывается; вывод чужой и чистится по шаблонам и именам полей.
   criterion_command: { guard: "command", none: "criterion_id created_by" },
-  check_command_output: { text: "command", record: "tail", none: "run_id criterion_id created_by" },
+  check_command_output: { text: "command", record: "tail digest_json", none: "run_id criterion_id created_by" },
   decision: { text: "basis subject_json", none: "id campaign_id kind authorized_by affected_json created_by" },
   effective_agent_config: { guard: "snapshot_json requested_json observed_json diff_json", none: "id attempt_id config_hash created_by" },
   epoch_history: { unwritten: "reason", none: "controller_node_id revoked_prev created_by" },
@@ -100,6 +100,8 @@ const COLUMNS: Readonly<Record<string, Decision>> = {
   project_binding: { unwritten: "ref_note", none: "id project_id node_id bb_project_id source_ref base_commit git_transport repo_identity_hash state ref_state created_by" },
   // T1577: каждый отчёт знакомства очищается при приёме (`maskSecrets`), карта собирается только из принятых.
   project_map: { text: "map_json", none: "project_id source_run_id binding_id source_key commit_sha stale_json" },
+  project_scheme: { guard: "scheme_json", none: "project_id" },
+  project_scheme_proposal: { guard: "base_json scheme_json", none: "campaign_id project_id" },
   question: { guard: "id blocks_json", text: "text options_json recommendation", none: "campaign_id addressee status expires_policy created_by" },
   release_candidate: { unwritten: "artifacts_json matrix_json", none: "id version commit state created_by" },
   release_candidate_evidence: { none: "release_candidate_id evidence_id created_by" },

@@ -9,6 +9,7 @@ import { BUILTIN_ROLE_AUTHOR, insertRole, readRole, roleKeyTaken } from "../../s
 import type { Tx } from "../../storage/unit-of-work.ts";
 import { DEVELOPMENT_ROLES, DEVELOPMENT_TITLE, developmentPipeline, type ModelFamily } from "./builtin-development.ts";
 import { EXISTING_PROJECT_ROLES, EXISTING_PROJECT_TITLE, existingProjectPipeline } from "./builtin-existing-project.ts";
+import { INTRODUCTION_SCHEME_STAGE, SCHEME_PIPELINE, SCHEME_ROLES, SCHEME_TITLE, projectSchemePipeline } from "./builtin-scheme.ts";
 import { checkDefinition } from "./definition.ts";
 import { NEW_PROJECT_ROLES, NEW_PROJECT_TITLE, newProjectPipeline } from "./builtin-new-project.ts";
 import { readPipeline, readPipelines, readVersion, readVersionAuthor, saveVersion } from "./store.ts";
@@ -49,6 +50,7 @@ export const BUILTINS = {
     build: (model: (family: ModelFamily) => ModelRef) => newProjectPipeline(model),
   },
   "existing-project": { title: EXISTING_PROJECT_TITLE, roles: EXISTING_PROJECT_ROLES, build: existingProjectPipeline },
+  [SCHEME_PIPELINE]: { title: SCHEME_TITLE, roles: SCHEME_ROLES, build: projectSchemePipeline },
 } as const;
 export type BuiltinId = keyof typeof BUILTINS;
 type Builtin = (typeof BUILTINS)[BuiltinId];
@@ -177,12 +179,12 @@ function publishVersion(tx: Tx, input: SeedInput, built: ReturnType<Builtin["bui
 
 function upgradeEditedIntroduction(tx: Tx, input: SeedInput, pipeline: Pipeline): Seeded | undefined {
   const head = readVersion(tx, pipeline.id, pipeline.head_version)!;
-  if (head.stages.some(stage => stage.key === "ex-merge")) return undefined;
+  if (head.stages.some(stage => stage.key === INTRODUCTION_SCHEME_STAGE)) return undefined;
   const sonnet = newestModel(claudeModels(input.catalog ?? { models: [], unreadable: [] }), "sonnet")
     ?? writtenModels(head).get("sonnet") ?? "sonnet";
   const built = existingProjectPipeline(() => ({ provider_id: PROVIDER, model_id: sonnet }));
-  const merge = built.definition.stages.find(stage => stage.key === "ex-merge")!;
-  const definition = { stages: [...head.stages.slice(0, -1), merge, ...head.stages.slice(-1)], limits: head.limits };
+  const previous = new Map(head.stages.map(stage => [stage.key, stage]));
+  const definition = { stages: built.definition.stages.map(stage => previous.get(stage.key) ?? stage), limits: head.limits };
   if (!checkDefinition(definition, undefined, pipeline.id).ok) return undefined;
   const author = readVersionAuthor(tx, pipeline.id, pipeline.head_version)!;
   return seedRoles(tx, input, BUILTINS["existing-project"]) ?? publishVersion(tx, input, { ...built, definition }, pipeline, author);

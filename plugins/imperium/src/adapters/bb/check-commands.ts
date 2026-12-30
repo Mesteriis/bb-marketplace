@@ -1,4 +1,8 @@
 // К4 (T1575): вызов host-методов проверки командами. Любой сбой — «не запускалась» и «состояние неизвестно», а не итог.
+import { createHash } from "node:crypto";
+import { readFile } from "node:fs/promises";
+import { basename, dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import type { BbPluginApi } from "@get-bb/plugin-sdk";
 import type { CommandRun } from "../../core/ports/file-check.ts";
 import { checkCommandsContract, CHECK_COMMAND_MS } from "./check-commands-host.ts";
@@ -60,4 +64,20 @@ export function commandHost(hosts: BbPluginApi["hosts"] | undefined, timeoutMs: 
       }
     },
   };
+}
+
+
+let checkerSource: { text: string; sha256: string } | undefined;
+
+export async function installAgentChecker({ hosts }: { readonly hosts?: BbPluginApi["hosts"] }, hostId: string): Promise<string | null> {
+  if (hosts === undefined) return null;
+  if (checkerSource === undefined) {
+    // Та же раскладка BB, что у поставляемого артефакта Rust: dist/server.js или исходный адаптер.
+    const dir = dirname(fileURLToPath(import.meta.url));
+    const root = basename(dir) === "dist" ? dirname(dir) : join(dir, "../../..");
+    const text = await readFile(join(root, "assets", "imperium-check.mjs"), "utf8");
+    checkerSource = { text, sha256: createHash("sha256").update(text).digest("hex") };
+  }
+  const client = hosts.experimental_client({ contract: checkCommandsContract });
+  return (await client.call("installChecker", checkerSource, { hostId, timeoutMs: 5_000 })).command;
 }

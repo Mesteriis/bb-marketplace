@@ -184,6 +184,7 @@ const OPTIONAL_TRANSPORTS = {
   idea: "инструмент идей",
   classify: "инструмент классификации",
   codeGraph: "инструмент графа кода",
+  architecture: "инструмент архитектурной схемы",
 } as const;
 type OptionalTransport = keyof typeof OPTIONAL_TRANSPORTS;
 

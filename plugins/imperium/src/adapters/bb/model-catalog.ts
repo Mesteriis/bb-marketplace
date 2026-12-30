@@ -46,7 +46,7 @@ async function readCatalog(read: HostRead, sdk: BbPluginApi["sdk"], upstream?: A
 
 /** Команды владельца, публикующие профили: сам профиль и «Отдать в работу», «Продолжить» заявки (стык 12). */
 // `pipeline.create` и `save` (К10) сверяют модели стадий с тем же каталогом.
-const PUBLISHING: readonly string[] = ["profile.publish", "pipeline.run.create", "pipeline.run.choose", "pipeline.run.start", "pipeline.run.resume", "pipeline.create", "pipeline.save"];
+const PUBLISHING: readonly string[] = ["profile.publish", "pipeline.run.create", "pipeline.run.choose", "pipeline.run.start", "pipeline.run.resume", "project.scheme.compose", "pipeline.create", "pipeline.save"];
 
 export function createModelCatalog(options: { readonly timeoutMs?: number } = {}) {
   const read = createHostReader({ defaultTimeoutMs: options.timeoutMs ?? DEFAULT_TIMEOUT_MS });

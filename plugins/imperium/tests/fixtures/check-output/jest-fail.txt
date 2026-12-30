@@ -1,0 +1,18 @@
+FAIL ./sample.test.js
+  ● outer › inner › wrong
+
+    expect(received).toBe(expected) // Object.is equality
+
+    Expected: 2
+    Received: 1
+
+    > 1 | describe('outer',()=>describe('inner',()=>{test('good',()=>expect(1).toBe(1));test.skip('later',()=>{});}));describe('outer',()=>describe('inner',()=>test('wrong',()=>expect(1).toBe(2))));
+        |                                                                                                                                                                                  ^
+
+      at Object.toBe (sample.test.js:1:178)
+
+Test Suites: 1 failed, 1 total
+Tests:       1 failed, 1 skipped, 1 passed, 3 total
+Snapshots:   0 total
+Time:        0.327 s, estimated 1 s
+Ran all test suites.

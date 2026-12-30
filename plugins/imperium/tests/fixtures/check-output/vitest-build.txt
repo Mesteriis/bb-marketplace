@@ -1,0 +1,30 @@
+
+ RUN  v5.1.2 /work
+
+ ❯ example.test.mjs (0 test)
+
+⎯⎯⎯⎯⎯⎯ Failed Suites 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  example.test.mjs [ example.test.mjs ]
+RolldownError: Parse failure: Parse failed with 1 error:
+Unexpected token
+1: import {it} from "/work/node_modules/vitest/dist/index.js"; it('broken',()=>{ const = 1; });
+                                                                                                                                             ^
+At file: /example.test.mjs:1:138
+  File: /example.test.mjs:1:138
+  1  |  ...node_modules/vitest/dist/index.js"; it('broken',()=>{ const = 1; });
+     |                                                                 ^
+ ❯ error /work/node_modules/rolldown/dist/shared/logs-YVgfvY5x.mjs:192:24
+ ❯ normalizeParseError /work/node_modules/rolldown/dist/parse-ast-index.mjs:25:9
+ ❯ wrap /work/node_modules/rolldown/dist/parse-ast-index.mjs:5:39
+ ❯ parseAstAsync /work/node_modules/rolldown/dist/parse-ast-index.mjs:54:9
+ ❯ ssrTransformScript /work/node_modules/vite/dist/node/chunks/node.js:16553:9
+ ❯ loadAndTransform /work/node_modules/vite/dist/node/chunks/node.js:19401:64
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  no tests
+   Start at  15:52:06
+   Duration  445ms (worker 97%, environment 3%)

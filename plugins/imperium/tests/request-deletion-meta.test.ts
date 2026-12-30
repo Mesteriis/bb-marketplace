@@ -37,6 +37,7 @@ it("новое место записи meta требует решения о п�
   expect(prefixes).toEqual(expect.arrayContaining([
     "pipeline:introduction:", "pipeline:introduction-inventory:", "pipeline:introduction-wishes:", "review-idea:", "review-origin:",
     "pipeline:map-brief:", "pipeline:map-check:", "pipeline:map-refresh-plan:",
+    "pipeline:scheme-base:", "pipeline:scheme-check:", "pipeline:scheme-whole:", "pipeline:scheme-advice:", "pipeline:scheme-map-deleted:", "pipeline:compose-basis:",
     "specialist:", "pipeline:whole-check:", "pipeline:change-intake:", "attempt-role:", "attempt-role-catalog:", "task_graph_rev:",
   ]));
   expect(prefixes).not.toContain("review-print:"); // Срок жизни отпечатка задаёт проект.

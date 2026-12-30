@@ -30,6 +30,8 @@ const SLICE: readonly (readonly [string, number])[] = [
   ["0410", 20],
   ["0411", 21],
   ["0412", 22],
+  ["0413", 23],
+  ["0414", 24],
 ];
 
 /**
@@ -94,7 +96,7 @@ describe("миграции среза S1", () => {
     const early = def("0407", 12);
     expect(matchesSlice([...base, early], [...baseLock, released(early)], ["0325"])).toBe(false);
     const due = def("0325", 12);
-    expect(matchesSlice([...base, due], [...baseLock, released(due)], ["0407", "0342", "0408", "0409", "0343", "0344", "0345", "0410", "0411", "0412"])).toBe(true);
+    expect(matchesSlice([...base, due], [...baseLock, released(due)], ["0407", "0342", "0408", "0409", "0343", "0344", "0345", "0410", "0411", "0412", "0413", "0414"])).toBe(true);
   });
 
   if (NOT_MERGED.length > 0) it.todo(`перед установкой слить и выпустить: ${NOT_MERGED.join(", ")}`);

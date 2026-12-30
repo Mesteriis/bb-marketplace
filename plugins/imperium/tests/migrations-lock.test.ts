@@ -57,7 +57,7 @@ describe("migrations.lock", () => {
   });
 
   it("фикстура: добавление новой миграции не нарушает закреплённый список и не меняет ожиданий", () => {
-    const next = fixtureDef("0413", 23);
+    const next = fixtureDef("0415", 25);
     const withNext = [...MIGRATION_DEFS, next];
     expect(matchesPinned(withNext)).toBe(true);
     expect(matchesPinned(withNext.slice(0, RELEASED_MIGRATIONS.length))).toBe(true);

@@ -10,10 +10,12 @@ import { matchesPlanOrigin, type PlanWorkOrigin } from "../../domain/pipeline-re
 import { allot, mayReturn, runExpired, type LaunchCaps, type Seat } from "./limits.ts";
 import type { PlanCard, PlanParse, PlanRejection } from "./plan-file.ts";
 import { closedOpinion, DISPUTE_ROUNDS, opponentStage } from "./research.ts";
+import { SCHEME_ADVICE_STEP, schemeArchitect } from "./scheme-design.ts";
 import { NOTE_KEY, type CardKind, type PipelineCard, type PipelineRun, type PipelineVersion, type Stage, type StageRole, type WorkStage } from "./types.ts";
 
 /** Карточка с тем, что о её задаче известно из базы. */
 export interface CardFacts extends PipelineCard {
+  readonly schemeChecked?: true;
   readonly replacedPreparation?: true;
   readonly specialist?: true;
   readonly specialistUsed?: true;
@@ -45,6 +47,7 @@ export interface CardFacts extends PipelineCard {
 }
 
 export interface StepInput {
+  readonly checkArchitecture?: boolean;
   readonly run: PipelineRun;
   readonly version: PipelineVersion;
   readonly cards: readonly CardFacts[];
@@ -67,7 +70,7 @@ export interface StepInput {
 }
 
 /** `commit` — фиксацию работы отклонил хост; такой возврат делает исполнитель действий, шаг его не выдаёт (стык 7). */
-export type ReturnReason = "commands" | "quality" | "verdict" | "plan" | "merge_conflict" | "commit" | "owner" | "report" | "blocked";
+export type ReturnReason = "commands" | "quality" | "scheme" | "verdict" | "plan" | "merge_conflict" | "commit" | "owner" | "report" | "blocked";
 
 /** Причина возврата карточки — она же `pipeline_card.return_cause`. */
 export interface Fault {
@@ -108,6 +111,7 @@ export type StepAction =
   /** Остановка прежнего треда задачи не прошла: поставить снова. */
   | { readonly kind: "restop"; readonly task_id: string }
   | { readonly kind: "run_commands"; readonly task_id: string; readonly step: number; readonly round: number }
+  | { readonly kind: "check_scheme"; readonly task_id: string; readonly round: number }
   | { readonly kind: "run_quality"; readonly task_id: string; readonly step: number; readonly round: number }
   | ({ readonly kind: "return"; readonly task_id: string } & Fault)
   | { readonly kind: "merge"; readonly task_id: string; readonly round: number }
@@ -230,11 +234,27 @@ function ran(step: Step, stage: WorkStage, card: CardFacts, index: number, kind:
   return result === "pass" || (kind === "quality" && result === "unmeasured");
 }
 
-/** Проверки по порядку данных стадии: следующая начинается после успеха предыдущей. */
+function schemeReady(step: Step, stage: WorkStage, card: CardFacts): boolean {
+  if (!step.input.checkArchitecture || stage.kind !== "fanout" || card.merge?.round === card.round) return true;
+  const advice = step.cards.find(other => other.step === SCHEME_ADVICE_STEP && other.subject_task_id === card.task_id && other.round === card.round);
+  if (advice && !isSuccess(advice.phase)) return advanceAdvice(step, advice);
+  if (card.schemeChecked) return true;
+  step.out.push({ kind: "check_scheme", task_id: card.task_id, round: card.round });
+  return false;
+}
+
+function advanceAdvice(step: Step, advice: CardFacts): false {
+  const architect = schemeArchitect(step.input.version.stages);
+  if (advice.reported && !advice.turnActive) step.out.push({ kind: "accept", task_id: advice.task_id });
+  else if (architect && !awaits(advice)) start(step, advice, architect);
+  return false;
+}
+
+/** Сверка идёт после машинных проверок автора, прежде чем назначается первый агент. */
 const verified = (step: Step, stage: WorkStage, card: CardFacts): boolean =>
   stage.verify.every((entry, index) => (entry.kind === "agent"
-    ? reviewed(step, stage, card, index, { role: entry.role, model: entry.model })
-    : ran(step, stage, card, index, entry.kind)));
+    ? schemeReady(step, stage, card) && reviewed(step, stage, card, index, { role: entry.role, model: entry.model })
+    : ran(step, stage, card, index, entry.kind))) && schemeReady(step, stage, card);
 
 /** Всё проверено: влить ветку, затем принять. Принимается только влитое. */
 function settle(step: Step, card: CardFacts): void {
@@ -484,6 +504,7 @@ function walk(step: Step): void {
 /** Провайдер модели, на которой пойдёт пуск: у проверяющей — модель её записи `verify`. */
 function providerOf(step: Step, card: CardFacts): string {
   if (card.assignedModel !== undefined) return card.assignedModel.provider_id;
+  if (card.step === SCHEME_ADVICE_STEP) return schemeArchitect(step.input.version.stages)!.model.provider_id;
   const stage = step.input.version.stages.find((one) => one.key === card.stage_key) as WorkStage;
   const role = card.kind === "verify" ? stage.verify[card.step!] as StageRole : roleOf(stage, card);
   return role.model.provider_id;

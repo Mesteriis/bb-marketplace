@@ -13,6 +13,8 @@ export interface VerdictSubject {
 
 /** Что проверяет проверяющая работа: по этому поручение строится другим — «проверь чужую», а не «сделай задачу». */
 export interface ReviewBrief {
+  readonly checker?: string;
+  readonly checked?: string;
   readonly subjectId: string;
   /** Ветка заявки: изменения автора — разница с ней. */
   readonly branch: string;
@@ -29,6 +31,7 @@ export interface ReviewBrief {
 }
 
 export interface StageBrief {
+  readonly checker?: string;
   readonly review?: ReviewBrief;
   /** Сдача текстом без файла и коммита. */
   readonly textOnly?: true;
@@ -53,6 +56,7 @@ export interface StageBrief {
   /** Короткий список мест, которые агент перепроверяет независимо. */
   readonly reviewFindings?: string;
   readonly projectMap?: string;
+  readonly architectureScheme?: string;
   readonly projectMapBlocks?: readonly string[];
   /** Справка к идее из ревью. Пустая строка всё равно отмечает источник. */
   readonly reviewReference?: string;
@@ -99,5 +103,12 @@ export const cardBrief = (runId: string | undefined): Pick<StageBrief, "quoted" 
 export const MAP_BRIEF_BYTES = 8192;
 
 export type StageBriefPort<Reader> = (reader: Reader, input: {
-  readonly taskId: string; readonly assignmentId: string; readonly projectId: string; readonly bindingId: string;
+  readonly taskId: string; readonly assignmentId: string; readonly projectId: string; readonly bindingId: string; readonly hostId: string;
 }) => StageBrief | undefined;
+
+/** Обёртка относится к машине поручения, а проверка — к коммиту предмета. */
+export function withChecker(brief: StageBrief | undefined, checker: string | undefined): StageBrief | undefined {
+  if (checker === undefined) return brief;
+  if (brief?.review !== undefined) return { ...brief, review: { ...brief.review, checker } };
+  return { ...brief, checker };
+}

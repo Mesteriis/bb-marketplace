@@ -1,3 +1,8 @@
+import { renderCheckFixture } from "../../../../tests/support/check-digest.ts";
+import { schemeContextDocument } from "./scheme-compose.ts";
+import { projectSchemePipeline } from "./builtin-scheme.ts";
+import { proposeScheme, readScheme, readSchemeProposal, saveScheme } from "../../storage/project-scheme.ts";
+import { saveProjectMap } from "../../storage/project-map.ts";
 import { saveIntroduction } from "../../storage/pipeline-introduction.ts";
 import { existingProjectPipeline } from "./builtin-existing-project.ts";
 import { recordScope } from "./card-scope.ts";
@@ -42,6 +47,7 @@ import { specialistCandidate } from "./specialist.ts";
 import { saveChangeProposal } from "../../storage/pipeline-change-analysis.ts";
 import { bindAnalysisTask } from "./change-analysis.ts";
 import { wholeCheckOf } from "./whole-check.ts";
+import { cardScheme } from "../../storage/pipeline-scheme-check.ts";
 import type { VerifyStep } from "./types.ts";
 
 const STAGE = {
@@ -264,6 +270,78 @@ const state = () => ({
 });
 
 const ORIGINAL = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+
+function seedCheckScheme() {
+  run(tx => {
+    tx.run("INSERT OR IGNORE INTO project(id,name,created_at,updated_at,created_by) VALUES ('p1','Стенд',1,1,'seed')");
+    saveProjectMap(tx, { projectId: "p1", runId: "c1", commit: ORIGINAL, now: 1,
+      map: { overview: "Стенд", howTo: { build: null, run: null, install: null, check: null }, external: [], unread: [], parts: [
+        { key: "web", title: "Веб", purpose: "Маршруты", paths: ["web.go", "web/known.go", "mixed/web.go"], mainFiles: [], dependsOn: [], tests: [] },
+        { key: "core", title: "Ядро", purpose: "Вычисления", paths: ["core/main.go", "mixed/core.go"], mainFiles: [], dependsOn: [], tests: [] },
+      ] } });
+    saveScheme(tx, "p1", { blocks: [
+      { key: "web", title: "Веб", purpose: "Маршруты", parts: ["web"] },
+      { key: "core", title: "Ядро", purpose: "Вычисления", parts: ["core"] },
+    ], rules: [] }, 1);
+  });
+}
+
+it.each([
+  ["imperium-architect", true, "Новое название", ["docs/imperium/c1/scheme-changes.json"],
+    '{"blocks":[{"key":"api","title":"Старое название","purpose":"","parts":[]}],"rules":[]}'],
+  ["imperium-architect", false, "Старое название", [],
+    '{"blocks":[{"key":"api","title":"Старое название","purpose":"","parts":[]}],"rules":[]}'],
+  ["imperium-developer", true, "Старое название", [], undefined],
+] as const)("читает файл схемы только из правок карточки архитектора: %s, изменён %s", async (role, own, title, paths, brief) => {
+  const arch = { ...STAGE, roles: [{ ...STAGE.roles[0]!, role }], produces: "docs/imperium/{run}/design.md" };
+  run(tx => expect(saveVersion(tx, { id: "pipe", name: "Проба", base_version: 1,
+    definition: { ...DEFINITION, stages: [arch, DEFINITION.stages[1]!] } }, { actor: "owner", now: 1 }))
+    .toMatchObject({ ok: true, version: 2 }));
+  exec("UPDATE pipeline_run SET version=2 WHERE campaign_id='c1'");
+  exec("INSERT OR IGNORE INTO project(id,name,created_at,updated_at,created_by) VALUES ('p1','Стенд',1,1,'seed')");
+  const base = JSON.stringify({ blocks: [{ key: "api", title: "Старое название", purpose: "", parts: [] }], rules: [] });
+  exec("INSERT INTO project_scheme_proposal(campaign_id,project_id,base_json,scheme_json,updated_at) VALUES ('c1','p1',?,?,1)", [base, base]);
+  const w = world();
+  w.ports.branch.cardScope = async () => ({ ok: true, value: own
+    ? [{ path: "docs/imperium/c1/scheme-changes.json", previous: null, kind: "source", lines: 1 }] : [] });
+  const readBlob = vi.fn<NonNullable<DriverPorts["readBlob"]>>(async () => ({ kind: "text", text: JSON.stringify([
+    { op: "put_block", block: { key: "api", title: "Новое название", purpose: "", parts: [] }, why: "Уточнить" },
+  ]) }));
+  Object.assign(w.ports, { readBlob });
+  await drive(w.ports, "c1");
+  await drive(w.ports, "c1");
+  const taskId = readCards(st.port, "c1")[0]!.task_id;
+  expect(readStageBrief(st.port, taskId)?.architectureScheme).toEqual(brief);
+  submit();
+  await drive(w.ports, "c1");
+  expect(w.errors).toEqual([]);
+  expect(readBlob.mock.calls.map(([, , path]) => path)).toEqual(paths);
+  expect(st.port.get("SELECT json_extract(scheme_json,'$.blocks[0].title') AS title FROM project_scheme_proposal")).toEqual({ title });
+});
+
+it.each([
+  ["вливание", "merged", false, "Порт", "done"],
+  ["ветка оставлена", "branch_kept", false, "Приём", "done"],
+  ["остановлена до подтверждения слияния", "merged", true, "Приём", "stopped"],
+] as const)("закрепляет схему при старте и учитывает итог заявки: %s", (_label, result, stopped, title, state) => {
+  const by = { actor: "owner", now: 1 };
+  run(tx => {
+    tx.run("INSERT OR IGNORE INTO project(id,name,created_at,updated_at,created_by) VALUES ('p1','Стенд',1,1,'seed')");
+    tx.run("INSERT INTO campaign (id,project_id,title,state,created_at,updated_at,created_by) VALUES ('design','p1','Изменение','active',1,1,'seed')");
+    const stage = { ...STAGE, roles: [{ ...STAGE.roles[0]!, role: "imperium-architect" }] };
+    expect(saveVersion(tx, { id: "design", name: "Архитектура", base_version: 0,
+      definition: { ...DEFINITION, stages: [stage, DEFINITION.stages[1]!] } }, by)).toMatchObject({ ok: true });
+    createRun(tx, { campaign_id: "design", pipeline_id: "design", branch: "imperium/design" }, by);
+    saveScheme(tx, "p1", { blocks: [{ key: "api", title: "Приём", purpose: "", parts: [] }], rules: [] }, 1);
+    expect(pipelineRunsPort.start(tx, "design", by, null)).toBe(true);
+    expect(readSchemeProposal(tx, "design")?.base.blocks).toEqual([{ key: "api", title: "Приём", purpose: "", parts: [] }]);
+    expect(proposeScheme(tx, "design", [{ op: "put_block", block: { key: "api", title: "Порт", purpose: "", parts: [] }, why: "Уточнение" }], 2).ok).toBe(true);
+    if (stopped) pipelineRunsPort.stop(tx, "design", by);
+    pipelineRunsPort.finish(tx, "design", result, by);
+  });
+  expect(readScheme(st.port, "p1")?.blocks).toEqual([{ key: "api", title, purpose: "", parts: [] }]);
+  expect(readRun(st.port, "design")?.state).toBe(state);
+});
 
 function specialistWork(verify: readonly VerifyStep[] = [], commands = ["go test"]) {
   run((tx) => {
@@ -1784,13 +1862,19 @@ describe("веха: стадия agent и итог владельцу", () => {
     const QUALITY = { kind: "quality" as const, mode: "no-regression" as const, limits: { complexity: 10, functionLines: 80, fileLines: 600 }, byLanguage: {} };
     const TESTER = { kind: "agent" as const, role: "role-test", model: { provider_id: "claude-code", model_id: "claude-haiku-5-5" } };
     /** План из одной задачи принят; стадия исполнения проверяет названными шагами. */
-    function staged(verify: readonly (typeof COMMANDS | typeof TESTER | typeof QUALITY)[]) {
+    function staged(verify: readonly (typeof COMMANDS | typeof TESTER | typeof QUALITY)[], withArchitect = false) {
       run((tx) => {
         const by = { actor: "owner", now: 1 };
         const build = { ...STAGE, key: "build", kind: "fanout" as const, returns: 2, verify: [...verify] };
-        const definition = { stages: [{ ...STAGE, key: "plan", kind: "plan" as const, produces: "docs/{run}/plan.json" }, build, DEFINITION.stages[1]!], limits: { cards: 10, runHours: 12 } };
+        const design = { ...STAGE, key: "arch", roles: [{ ...STAGE.roles[0]!, role: "imperium-architect" }] };
+        const definition = { stages: [...(withArchitect ? [design] : []), { ...STAGE, key: "plan", kind: "plan" as const, produces: "docs/{run}/plan.json" }, build, DEFINITION.stages[1]!], limits: { cards: 10, runHours: 12 } };
         expect(saveVersion(tx, { id: "cmd", name: "Команды", definition, base_version: 0 }, by)).toMatchObject({ ok: true });
         tx.run("UPDATE pipeline_run SET pipeline_id = 'cmd' WHERE campaign_id = 'c1'");
+        if (withArchitect) {
+          tx.run("INSERT INTO task (id,campaign_id,project_id,title,phase,availability,created_at,updated_at,created_by) VALUES ('ta','c1','p1','Архитектура','accepted','runnable',1,1,'pipeline')");
+          addCard(tx, { task_id: "ta", campaign_id: "c1", stage_key: "arch", kind: "work", plan_key: null, role: null, label: null,
+            what: null, commands: null, subject_task_id: null, step: null, round: 1 }, by);
+        }
         tx.run("INSERT INTO task (id, campaign_id, project_id, title, phase, availability, rev, created_at, updated_at, created_by) VALUES ('tp', 'c1', 'p1', 'план', 'accepted', 'runnable', 1, 1, 1, 'pipeline')");
         addCard(tx, { task_id: "tp", campaign_id: "c1", stage_key: "plan", kind: "work", plan_key: null, role: null, label: null, what: null, commands: null, subject_task_id: null, step: null, round: 1 }, by);
         patchCard(tx, "tp", { plan: { ok: true, cards: [{ key: "a", title: "Модель", what: "Сделать", role: null, label: null, after: [], commands: ["go test"] }] }, plan_round: 1 }, by);
@@ -1807,6 +1891,159 @@ describe("веха: стадия agent и итог владельцу", () => {
       for (const _tick of [1, 2, 3]) await tick(w);
       submit();
     }
+
+    const newSchemeLink = { kind: "graph", before: [], added: [], after: [{ from: "web.go", to: "core/main.go", line: 29 }] } as const;
+
+    function schemeReport(task: string, seq: number, reason: string | null) {
+      const attempt = st.port.get<{ id: string }>("SELECT current_attempt_id AS id FROM task WHERE id=?", [task])!.id;
+      const payload = JSON.stringify({ task_id: task, attempt_id: attempt, result: reason ? "pass" : "fail",
+        ...(reason ? { architectureReason: reason } : { summary: "Перенеси вызов в ядро" }) });
+      exec(`INSERT INTO event (id,origin_node_id,origin_seq,source_ts,received_ts,confidence,action,result,payload_json,created_at,updated_at,created_by)
+        VALUES (?,'n1',?,1,1,'reported','result.report','ok',?,1,1,'test')`, [`scheme-${seq}`, seq, payload]);
+    }
+
+    it("лишняя связь после команд даёт возврат с координатой до ревью, даже после перезапуска", async () => {
+      staged([COMMANDS, TESTER]);
+      seedCheckScheme();
+      const w = world();
+      const scan = vi.fn(async () => newSchemeLink);
+      Object.assign(w.ports, { schemeGraph: scan });
+      await handedIn(w);
+      await tick(w);
+      await tick(w);
+      const reloaded = { ...w, ports: { ...w.ports, running: new Set<string>(), refusals: new Map() } };
+      await tick(reloaded);
+      expect(scan).toHaveBeenCalledOnce();
+      expect(readCards(st.port, "c1").filter(card => card.kind === "verify")).toEqual([]);
+      expect(built()).toMatchObject({ round: 2, returns: 1, return_cause: { reason: "scheme" } });
+      expect(w.commands.find(command => command.name === "review.reject")?.payload).toMatchObject({
+        comment: "Убери лишнюю связь или обоснуй её в поле architectureReason отчёта.\nСверка архитектурной схемы выявила новые связи:\nweb.go:29 — web → core (нет направления)",
+      });
+    });
+
+    it.each([
+      ["web/new.go", "web/new.go:29 — web → core (нет направления)"],
+      ["web/extra/deeper/new.go", "web/extra/deeper/new.go:29 — web → core (нет направления)"],
+    ])("возвращает лишний импорт нового файла %s в однозначной папке", async (path, line) => {
+      staged([COMMANDS, TESTER]);
+      seedCheckScheme();
+      const w = world();
+      Object.assign(w.ports, { schemeGraph: async () => ({ kind: "graph", before: [], added: [path],
+        after: [{ from: path, to: "core/main.go", line: 29 }] }) });
+      await handedIn(w);
+      for (let i = 0; i < 4; i++) await tick(w);
+      expect(built()).toMatchObject({ round: 2, returns: 1, return_cause: { reason: "scheme" } });
+      expect(w.commands.find(command => command.name === "review.reject")?.payload).toMatchObject({ comment:
+        `Убери лишнюю связь или обоснуй её в поле architectureReason отчёта.\nСверка архитектурной схемы выявила новые связи:\n${line}`,
+      });
+    });
+
+    it.each([
+      ["mixed/new.go", { count: 1, paths: ["mixed/new.go"] }],
+      ["root.go", { count: 1, paths: ["root.go"] }],
+    ])("сохраняет непроверенный файл %s и принимает карточку", async (path, unchecked) => {
+      staged([COMMANDS]);
+      seedCheckScheme();
+      const w = world();
+      Object.assign(w.ports, { schemeGraph: async () => ({ kind: "graph", before: [], after: [], added: [path] }) });
+      await handedIn(w);
+      for (let i = 0; i < 7; i++) await tick(w);
+      expect(state().cards).toContain("work:build:accepted");
+      expect(cardScheme(st.port, built())?.outcome).toEqual({ kind: "passed", unchecked });
+    });
+
+    it("у идущей при обновлении заявки прошлые карточки проходят прежним порядком", async () => {
+      staged([COMMANDS, TESTER]);
+      seedCheckScheme();
+      const w = world();
+      w.ports.branch.open = async () => ({ ok: true, value: { branch: "imperium/c1", head: ORIGINAL, created: false } });
+      const graph = vi.fn(async () => newSchemeLink);
+      Object.assign(w.ports, { schemeGraph: graph });
+      await handedIn(w);
+      for (let i = 0; i < 3; i++) await tick(w);
+      expect(graph).not.toHaveBeenCalled();
+      expect(readCards(st.port, "c1").filter(card => card.kind === "verify").map(card => card.role)).toEqual(["role-test"]);
+      expect(built().round).toBe(1);
+    });
+
+    it("одно обоснование заводит одну карточку архитектора, даже после возврата автора", async () => {
+      staged([COMMANDS], true);
+      seedCheckScheme();
+      const w = world();
+      Object.assign(w.ports, { schemeGraph: async () => newSchemeLink });
+      const command = w.ports.command;
+      w.ports.command = async request => {
+        const reply = await command(request);
+        if (reply.ok && request.name === "review.reject") exec("UPDATE task SET phase='work' WHERE id=?", [request.scope.task!]);
+        return reply;
+      };
+      await handedIn(w);
+      schemeReport(built().task_id, 101, "Нужен общий расчёт");
+      for (let i = 0; i < 5; i++) await tick(w);
+      const advice = readCards(st.port, "c1").filter(card => card.kind === "verify");
+      expect(advice).toHaveLength(1);
+      expect(advice[0]).toMatchObject({ role: "imperium-architect", step: -1 });
+      schemeReport(advice[0]!.task_id, 102, null);
+      for (let i = 0; i < 5; i++) await tick(w);
+      expect(built().round).toBe(2);
+      schemeReport(built().task_id, 103, "Нужен  общий расчёт");
+      submit();
+      for (let i = 0; i < 4; i++) await tick(w);
+      expect(readCards(st.port, "c1").filter(card => card.kind === "verify")).toHaveLength(1);
+      expect(built().round).toBe(3);
+    });
+
+    it("исчезновение профиля архитектора при назначении возвращает карточку исполнителю", async () => {
+      staged([COMMANDS], true);
+      seedCheckScheme();
+      const w = world();
+      let available = true;
+      Object.assign(w.ports, { schemeGraph: async () => newSchemeLink,
+        profile: (_reader: unknown, role: { role: string }) => available || role.role !== "imperium-architect" ? "pr1" : undefined,
+      });
+      await handedIn(w);
+      schemeReport(built().task_id, 101, "Нужен общий расчёт");
+      for (let i = 0; i < 3; i++) await tick(w);
+      expect(readCards(st.port, "c1").filter(card => card.step === -1)).toHaveLength(1);
+      available = false;
+      for (let i = 0; i < 2; i++) await tick(w);
+      expect(built()).toMatchObject({ round: 2, returns: 1, wait_reason: null, return_cause: { reason: "scheme" } });
+      expect(w.commands.find(command => command.name === "review.reject")?.payload).toMatchObject({
+        comment: "Архитектор недоступен.\nУбери лишнюю связь.\nСверка архитектурной схемы выявила новые связи:\nweb.go:29 — web → core (нет направления)",
+      });
+    });
+
+    it.each([[0, 2, 1, null], [2, 1, 2, "returns_exceeded"]] as const)("без архитектора учитывает число возвратов %i", async (used, round, returns, waitReason) => {
+      staged([COMMANDS]);
+      seedCheckScheme();
+      const w = world();
+      Object.assign(w.ports, { schemeGraph: async () => newSchemeLink });
+      await handedIn(w);
+      exec("UPDATE pipeline_card SET returns=? WHERE task_id=?", [used, built().task_id]);
+      schemeReport(built().task_id, 101, "Нужен общий расчёт");
+      for (let i = 0; i < 3; i++) await tick(w);
+      expect(built()).toMatchObject({ round, returns, wait_reason: waitReason });
+      expect(readCards(st.port, "c1").filter(card => card.step === -1)).toEqual([]);
+    });
+
+    it("карточка архитектора и отметка обоснования переживают сбой записи вместе", async () => {
+      staged([COMMANDS], true);
+      seedCheckScheme();
+      const w = world();
+      Object.assign(w.ports, { schemeGraph: async () => newSchemeLink });
+      await handedIn(w);
+      schemeReport(built().task_id, 101, "Нужен общий расчёт");
+      exec(`CREATE TRIGGER refused_scheme_advice BEFORE INSERT ON meta WHEN NEW.key GLOB 'pipeline:scheme-advice:*'
+        BEGIN SELECT RAISE(ABORT, 'сбой отметки обоснования'); END`);
+      for (let i = 0; i < 3; i++) await tick(w);
+      expect(w.errors.map(String).join(" ")).toContain("сбой отметки обоснования");
+      expect(readCards(st.port, "c1").filter(card => card.step === -1)).toEqual([]);
+      exec("DROP TRIGGER refused_scheme_advice");
+      w.wait(60_000);
+      for (let i = 0; i < 3; i++) await tick(w);
+      expect(readCards(st.port, "c1").filter(card => card.step === -1)).toHaveLength(1);
+      expect(all("SELECT key FROM meta WHERE key GLOB 'pipeline:scheme-advice:*'")).toHaveLength(1);
+    });
 
     const finding = (path: string, kind: QualityFinding["kind"], metric: QualityFinding["metric"] = "complexity"): QualityFinding => ({
       id: path, path, kind, metric, line: 7, symbol: null, value: 15, limit: 10, base: null,
@@ -2847,6 +3084,44 @@ describe("веха: стадия agent и итог владельцу", () => {
 
     const knownPerformance = () => exec("INSERT INTO meta (key,value,created_at,updated_at,created_by) VALUES ('pipeline:performance-plan:c1','{\"budgetMs\":300000,\"onEachCard\":false}',1,1,'seed')");
 
+    it("проверяет собранный коммит от начала заявки и открывает исправление общей сверки", async () => {
+      mergedPlan();
+      seedCheckScheme();
+      exec("INSERT INTO meta (key,value,created_at,updated_at,created_by) VALUES ('pipeline:scheme-base:c1',?,1,1,'seed')", [ORIGINAL]);
+      const w = world();
+      const graph = vi.fn<NonNullable<DriverPorts["schemeGraph"]>>(async () => ({ kind: "graph", before: [], added: [],
+        after: [{ from: "web.go", to: "core/main.go", line: 29 }] }));
+      await tickWhole(w, { ...w.ports, schemeGraph: graph, wholeCheck: { allowed: () => true, run: async () => passedWhole } }, 4);
+      expect(graph).toHaveBeenCalledExactlyOnceWith({ projectId: "p1", target: { request: "c1", repository: "/srv/web", hostId: "h1" },
+        head: "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee", initial: { commit: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" } });
+      expect(readRun(st.port, "c1")?.wait_reason).toBeNull();
+      expect(readCards(st.port, "c1").find(card => card.what?.includes("Общая сверка"))?.what)
+        .toBe("Общая сверка архитектурной схемы не пройдена.\nweb.go:29 — web → core (нет направления)");
+    });
+
+    it("недоступная общая сверка видна в итоге и не мешает приёмке", async () => {
+      mergedPlan();
+      seedCheckScheme();
+      exec("INSERT INTO meta (key,value,created_at,updated_at,created_by) VALUES ('pipeline:scheme-base:c1',?,1,1,'seed')", [ORIGINAL]);
+      const w = world();
+      await tickWhole(w, { ...w.ports, schemeGraph: async () => ({ kind: "unavailable", reason: "Построитель выключен" }),
+        wholeCheck: { allowed: () => true, run: async () => passedWhole } }, 4);
+      expect(w.puts.at(-1)?.text).toContain("## Сверка архитектурной схемы\n\n- Общая сверка не выполнена — Построитель выключен.");
+      expect(readRun(st.port, "c1")?.wait_reason).toBe("result_ready");
+    });
+
+    it("общая сверка показывает число и первые пять путей неопределённых файлов", async () => {
+      mergedPlan();
+      seedCheckScheme();
+      exec("INSERT INTO meta (key,value,created_at,updated_at,created_by) VALUES ('pipeline:scheme-base:c1',?,1,1,'seed')", [ORIGINAL]);
+      const w = world();
+      await tickWhole(w, { ...w.ports, schemeGraph: async () => ({ kind: "graph", before: [], after: [],
+        added: ["z.go", "mixed/f.go", "mixed/d.go", "mixed/e.go", "mixed/c.go", "mixed/b.go", "mixed/a.go", "notes.md"] }),
+        wholeCheck: { allowed: () => true, run: async () => passedWhole } }, 4);
+      expect(w.puts.at(-1)?.text).toContain("- Общая сверка: Не проверены файлы (7): mixed/a.go, mixed/b.go, mixed/c.go, mixed/d.go, mixed/e.go.");
+      expect(readRun(st.port, "c1")?.wait_reason).toBe("result_ready");
+    });
+
     it.each([
       ["pass", "perf_regression", "pass"], ["fail", "perf_regression", "pass"], ["fail", "perf_error_rate", "fail"],
     ] as const)("общая проверка качества без команд: %s %s", async (outcome, rule, expected) => {
@@ -3251,6 +3526,20 @@ describe("веха: стадия agent и итог владельцу", () => {
       expect(checks).toHaveLength(2);
       expect(checks[1]).toEqual({ head: "ffffffffffffffffffffffffffffffffffffffff", commands: ["npm test", "npm run lint"], state: "running" });
       expect(readRun(st.port, "c1")).toMatchObject({ state: "waiting_owner", result_head: "ffffffffffffffffffffffffffffffffffffffff", wait_params: { checkedCommands: 2 } });
+    });
+
+    it("карточка исправления получает ошибку из сводки общей проверки", async () => {
+      mergedPlan();
+      const w = world();
+      const digest = { tool: "vitest", unit: "tests" as const, passed: 11, failed: 2, skipped: 0, warnings: null,
+        failures: [{ name: "Ответ API", text: "Ожидалось 200, получено 503" }], more: [], hidden: 1, lines: 40 };
+      const ports = { ...w.ports, renderCheckDigest: renderCheckFixture, wholeCheck: { allowed: () => true, run: async () => ({
+        ok: true, value: { checks: [{ exitCode: 1, timedOut: false, durationMs: 42, digest }, { exitCode: 0, timedOut: false }], tail: "Конец вывода" },
+      } as const) } };
+      await tickWhole(w, ports, 4);
+      const fix = readCards(st.port, "c1").find((card) => card.plan_key?.startsWith("note:"));
+      expect(fix?.what).toContain("Ожидалось 200, получено 503");
+      expect(fix?.what).toContain("Не показано: 1");
     });
 
     it("провал общей проверки заводит обычную карточку исправления с выводом, итог владельцу не предлагается", async () => {
@@ -3997,5 +4286,101 @@ describe("разметка знакомства", () => {
       state: "waiting_owner", wait_reason: "plan_rejected", wait_params: { note: comment },
     });
     expect(w.errors).toEqual([]);
+  });
+});
+
+describe("составление архитектурной схемы", () => {
+  const schemeJson = '{"blocks":[{"key":"store","title":"Хранение","purpose":"Хранит записи","parts":["db"]}],"rules":[]}';
+  async function submitted(text: string) {
+    run(tx => {
+      const by = { actor: "owner", now: 1 };
+      const built = projectSchemePipeline(model_id => ({ provider_id: "claude-code", model_id }));
+      expect(saveVersion(tx, { id: built.id, name: built.name, definition: built.definition, base_version: 0 }, by)).toEqual({ ok: true, version: 1 });
+      tx.run("UPDATE pipeline_run SET pipeline_id = 'project-scheme', stage_key = 'scheme-compose' WHERE campaign_id = 'c1'");
+      tx.run("INSERT OR IGNORE INTO project(id,name,created_at,updated_at,created_by) VALUES ('p1','Стенд',1,1,'seed')");
+      saveProjectMap(tx, { projectId: "p1", runId: "c1", commit: ORIGINAL, now: 1,
+        map: { overview: "О проекте", howTo: { build: null, run: null, install: null, check: null }, external: [], unread: [],
+          parts: [{ key: "db", title: "База", purpose: "Хранит", paths: ["db.ts"], mainFiles: [], dependsOn: [], tests: [] }] },
+      });
+      saveScheme(tx, "p1", { blocks: [{ key: "old", title: "Прежняя схема", purpose: "Хранит записи", parts: ["db"] }], rules: [] }, 1);
+    });
+    const w = world();
+    const readBlob = vi.fn<NonNullable<DriverPorts["readBlob"]>>(async () => ({ kind: "text", text }));
+    Object.assign(w.ports, { readBlob });
+    await drive(w.ports, "c1");
+    await drive(w.ports, "c1");
+    submit();
+    return { w, readBlob, task: readCards(st.port, "c1")[0]!.task_id };
+  }
+
+  it("читает коммит карточки, заменяет схему и закрывает заявку без решения владельца", async () => {
+    const { w, readBlob, task } = await submitted(schemeJson);
+    const ctx = w.puts.find(file => file.path === "docs/imperium/c1/scheme-context.json");
+    expect(JSON.parse(ctx!.text)).toEqual({
+      parts: [{ key: "db", title: "База", purpose: "Хранит" }],
+      accepted: { blocks: [{ key: "old", title: "Прежняя схема", purpose: "Хранит записи", parts: ["db"] }], rules: [] },
+    });
+    expect(readStageBrief(st.port, task)).toMatchObject({ materials: ["docs/imperium/c1/scheme-context.json"] });
+    const merge = vi.spyOn(w.ports.branch, "merge");
+    for (let turn = 0; turn < 4; turn++) await drive(w.ports, "c1");
+    expect(readBlob).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ repository: "/srv/web" }),
+      "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", "docs/imperium/c1/scheme.json");
+    expect(merge).toHaveBeenCalledWith({ hostId: "h1", repository: "/srv/web", request: "c1" }, "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", {
+      discussion: { requiredFile: "docs/imperium/c1/scheme.json" },
+      protection: { protectedPaths: ["docs/imperium/c1"], allowedPaths: ["docs/imperium/c1/scheme.json"] },
+    });
+    expect(readRun(st.port, "c1")).toMatchObject({ state: "done", result: "branch_kept", wait_reason: null });
+    expect(readScheme(st.port, "p1")).toEqual({
+      blocks: [{ key: "store", title: "Хранение", purpose: "Хранит записи", parts: ["db"] }], rules: [], unassigned: [],
+    });
+    expect(state().cards).toEqual(["work:scheme-compose:accepted"]);
+    expect(w.errors).toEqual([]);
+  });
+
+  function concurrentEdit() {
+    run(tx => saveScheme(tx, "p1", { blocks: [{ key: "old", title: "Блок из влитой заявки", purpose: "Хранит записи", parts: ["db"] }], rules: [] }, 1));
+  }
+
+  it.each(["до сдачи", "после приёмки карточки"])("возвращает составление при правке принятой схемы %s", async when => {
+    const { w, task } = await submitted(schemeJson);
+    if (when === "после приёмки карточки") {
+      for (let turn = 0; turn < 3 && !state().cards.includes("work:scheme-compose:accepted"); turn++) await drive(w.ports, "c1");
+      expect(state().cards).toEqual(["work:scheme-compose:accepted"]);
+    }
+    concurrentEdit();
+    const sameRound = run(tx => schemeContextDocument(tx, readRun(tx, "c1")!, "p1", readCard(tx, task)!, 2))!;
+    expect(JSON.parse(sameRound.text).accepted.blocks[0].title).toBe("Прежняя схема");
+    await drive(w.ports, "c1");
+    expect(readCard(st.port, task)).toMatchObject({ round: 2, returns: 1 });
+    expect(readScheme(st.port, "p1")?.blocks.map(({ title }) => title)).toEqual(["Блок из влитой заявки"]);
+    expect(w.commands.find(cmd => cmd.name === "review.reject")?.payload).toMatchObject({
+      comment: expect.stringContaining('Изменён блок old: «Прежняя схема» → «Блок из влитой заявки».'),
+      pipeline_return: { round: 1, cause: { reason: "introduction_report", kind: "scheme_changed" } },
+    });
+    const reissued = run(tx => schemeContextDocument(tx, readRun(tx, "c1")!, "p1", readCard(tx, task)!, 3))!;
+    expect(JSON.parse(reissued.text)).toMatchObject({
+      accepted: { blocks: [{ key: "old", title: "Блок из влитой заявки" }] },
+      changesSinceAssignment: { blocks: { changed: [{
+        before: { key: "old", title: "Прежняя схема" }, after: { key: "old", title: "Блок из влитой заявки" },
+      }] } },
+    });
+  });
+
+  it("возвращает все неверные места и ждёт владельца только после двух возвратов", async () => {
+    const { w, task } = await submitted('{"blocks":[{"key":"x","title":"Приём","purpose":"Читает","parts":["missing"]}],"rules":[]}');
+    for (let turn = 0; turn < 4; turn++) {
+      // Двойник сдаёт следующий круг сразу. Снимок выдаём тем же кодом, что при пуске.
+      run(tx => schemeContextDocument(tx, readRun(tx, "c1")!, "p1", readCard(tx, task)!, 3));
+      await drive(w.ports, "c1");
+    }
+    const note = 'Исправь файл схемы:\nblocks[0].parts[0]: неизвестная часть "missing"\nblocks: часть "db" не распределена';
+    expect(w.commands.filter(cmd => cmd.name === "review.reject").map(cmd => cmd.payload)).toEqual([
+      { comment: note, pipeline_return: { round: 1, cause: { reason: "introduction_report", kind: "scheme" } } },
+      { comment: note, pipeline_return: { round: 2, cause: { reason: "introduction_report", kind: "scheme" } } },
+    ]);
+    expect(readCard(st.port, task)).toMatchObject({ round: 3, returns: 2, wait_reason: "returns_exceeded", wait_params: { note } });
+    expect(readRun(st.port, "c1")).toMatchObject({ state: "waiting_owner", wait_reason: "cards_waiting" });
+    expect(readScheme(st.port, "p1")?.blocks.map(({ key }) => key)).toEqual(["old"]);
+    expect(w.git.filter(action => action.startsWith("merge"))).toEqual([]);
   });
 });

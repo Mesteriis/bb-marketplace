@@ -55,6 +55,7 @@ import type { createLaunchGate } from "./launch-gate.ts";
 import { backupList, backupRpc, readStorageSizes } from "./rpc-backup.ts";
 import { exportRpc } from "./rpc-export.ts";
 import { codeGraphSettingsRpc } from "./rpc-code-graph-settings.ts";
+import { projectSchemeRpc } from "./rpc-project-scheme.ts";
 import { projectMapRpc } from "./rpc-project-map.ts";
 import { requestDeletionRpc } from "./rpc-request-delete.ts";
 import { importRpc } from "./rpc-import.ts";
@@ -397,7 +398,7 @@ export function createAuxiliaryRpc(
 ): Record<Name, RpcMethod> {
   const may: MayRead = (...args) => permitted(context, ...args);
   return {
-    ...signing(context), ...createConfirmRpc(context, ids), ...backupRpc(context), ...exportRpc(context), ...importRpc(context), ...requestDeletionRpc(context), ...projectMapRpc(context), "projects.code_graph": codeGraphSettingsRpc(context), ...workspaceReads(context), "view.diagnostics": diagnostics(context, sources, may, true),
+    ...signing(context), ...createConfirmRpc(context, ids), ...backupRpc(context), ...exportRpc(context), ...importRpc(context), ...requestDeletionRpc(context), ...projectMapRpc(context), "projects.scheme": projectSchemeRpc(context), "projects.code_graph": codeGraphSettingsRpc(context), ...workspaceReads(context), "view.diagnostics": diagnostics(context, sources, may, true),
     ...projectReads(context, projects), ...rosterReads(context, sources), ...headerReads(context, may), ...boardReads(context, sources), ...launchReads(context, sources),
     ...cardInteractionRpc(context, (reader, project) => permitted(context, reader, "view.run", ["task.view"], { project })),
     ...pipelineReads(context, (reader, name, project) => permitted(context, reader, name, ["task.view"], { project }), sources.models, sources.forecasts),

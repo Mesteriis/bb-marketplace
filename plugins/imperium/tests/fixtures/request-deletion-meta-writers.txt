@@ -26,6 +26,8 @@ src/core/orchestration/pipeline/main-thread.ts: quietKey(campaignId) | closedKey
 src/core/orchestration/pipeline/performance-control.ts: performancePlanKey(runId)
 src/core/orchestration/pipeline/refusals.ts: key
 src/core/orchestration/pipeline/run-port.ts: mainResetKey(run.campaign_id) | key
+src/core/orchestration/pipeline/scheme-check.ts: runKey(run) | schemeCheckKey(kind, id) | adviceKey(task, fingerprint)
+src/core/orchestration/pipeline/scheme-compose.ts: basisKey(card.task_id)
 src/core/orchestration/pipeline/stall.ts: by.now | keyOf(campaign)
 src/core/orchestration/pipeline/thread-environment.ts: key(threadId)
 src/core/orchestration/pipeline/tidy-refs.ts: LAST_BATCH | job.mark | job.mark
@@ -62,6 +64,7 @@ src/core/storage/prior-branches.ts: copyKey(card.task_id) | key(card.task_id)
 src/core/storage/profile-trials.ts: record(trial.id) | ACTIVE | last(trial.hash) | roleKey(trial.roleId) | cleanup(trial.id) | late(id) | cleanup(trial.id)
 src/core/storage/project-map-brief.ts: key
 src/core/storage/project-map-refresh.ts: key
+src/core/storage/project-scheme.ts: removedProposalKey(id)
 src/core/storage/provider-limits.ts: keyOf(campaign, provider) | keyOf(found.campaign, found.provider)
 src/core/storage/requirement-choice.ts: requirementChoiceKey(runId)
 src/core/storage/review-ideas.ts: printKey(project, print) | key

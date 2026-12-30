@@ -52,6 +52,17 @@ describe("план исследования", () => {
 });
 
 describe("plan.json техлида", () => {
+  it("сохраняет необязательные ссылки на изменения схемы и возвращает неизвестную", () => {
+    const read = (items: unknown[]) => parsePlan(JSON.stringify({ cards: items }), {
+      core, maxCards: 10, roles: ["developer"], schemeChanges: ["block:api"],
+    });
+    expect(read([card("a", { schemeChanges: ["block:api"] }), card("b")])).toMatchObject({
+      ok: true, cards: [{ key: "a", schemeChanges: ["block:api"] }, { key: "b" }],
+    });
+    expect(read([card("a", { schemeChanges: ["block:absent"] })])).toEqual({
+      ok: false, code: "unknown_scheme_change", key: "a", ids: ["block:absent"],
+    });
+  });
   const revision = { taskId: "analyst", round: 1, head: "head", path: "docs/requirements.md", fileHash: "hash" };
   const checked = (items: unknown[]) => parsePlan(JSON.stringify({ cards: items }), {
     core, maxCards: 10, roles: ["developer"], requirements: { revision, ids: ["R1", "R2"] },

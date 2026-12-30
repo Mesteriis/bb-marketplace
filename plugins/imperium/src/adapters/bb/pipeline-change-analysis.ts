@@ -18,6 +18,7 @@ import { canonicalJson, sha256Hex } from "../../core/storage/hash-chain.ts";
 import { acceptanceGroup, readRequirementData, reviewsOf, type RequirementData } from "../../core/storage/pipeline-requirement-facts.ts";
 import { readJson } from "../../core/storage/pipeline-requirement-plan.ts";
 import { requirementsVersion } from "../../core/storage/pipeline-requirements.ts";
+import { proposalDiff } from "../../core/storage/project-scheme.ts";
 import type { SqlReader } from "../../core/storage/sql-port.ts";
 
 function idsOf(reader: SqlReader, table: "context_bundle" | "evidence", ids: string) {
@@ -109,7 +110,8 @@ export function changeReviewer(ports: ReviewPorts, schedule: SchedulePipeline): 
       const effective = origin && history.planFor({ taskId: origin.planTaskId, round: origin.planRound, head: origin.planHead });
       const plan: PlanParse | undefined = effective ? { ok: true, cards: effective.plan }
         : origin && readCard(reader, origin.planTaskId)?.plan as PlanParse | undefined;
-      return { data, requirements, cards, work, facts, historian, forecast, routing, peers, plan, historicalKeys: history.planKeys, blocks: workBlocks(reader, runId, facts) };
+      return { data, requirements, cards, work, facts, historian, forecast, routing, peers, plan, historicalKeys: history.planKeys,
+        blocks: workBlocks(reader, runId, facts), schemeChanges: proposalDiff(reader, runId)?.ids };
     });
     if (!snapshot) return { ok: false, code: "requirements_unavailable" };
     const { data, requirements, cards, plan, historian, forecast, routing, blocks, historicalKeys } = snapshot;
@@ -134,7 +136,8 @@ export function changeReviewer(ports: ReviewPorts, schedule: SchedulePipeline): 
     const changed = new Set(draft.positions.flatMap(item => item.kind === "replace" || item.kind === "remove" ? [item.key] : []));
     const facts = address ? await reachability(ports, address, runId, run.branch, data, snapshot.facts, changed) : snapshot.facts;
     const result = analyzeImpact({ text: source.text, requirements, highestRequirement: historian, plan: plan.cards,
-      context: { ...planContext(run, version, stage, snapshot.work), core: ports.core, requirements: { revision: data.plan.revision, ids: requirements.map(item => item.id) } },
+      context: { ...planContext(run, version, stage, snapshot.work), core: ports.core, schemeChanges: snapshot.schemeChanges,
+        requirements: { revision: data.plan.revision, ids: requirements.map(item => item.id) } },
       blocks, facts, interfaces: [], historicalKeys: [...historicalKeys, ...cards.flatMap(card => card.plan_key ?? [])],
       ...(design?.kind === "text" ? { design: design.text } : {}),
     }, draft);

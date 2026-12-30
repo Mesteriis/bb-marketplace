@@ -1,3 +1,4 @@
+import { renderCheckFixture } from "../../../../tests/support/check-digest.ts";
 import { afterEach, expect, it } from "vitest";
 import { createTestStorage } from "../../../../tests/support/sqlite-port.ts";
 import { MIGRATION_DEFS } from "../../storage/migrations/index.ts";
@@ -58,4 +59,24 @@ it("6293 №16: после первого отказа пакет собирае
   expect(observed[0]).toMatchObject({ command: "npm run empty", exit: 2, tail: "Ошибка на пустом списке" });
   expect(observed[1]).toMatchObject({ command: "npm test", exit: 0 });
   expect(observed[1]).not.toHaveProperty("tail");
+});
+
+it("пакет специалиста укладывает сводку без разрыва JSON и сообщает число скрытых тестов", () => {
+  st = createTestStorage();
+  const { port, host } = st;
+  expect(runMigrations({ holdBreaking: false, port, host, defs: MIGRATION_DEFS, now: () => 1 }).ok).toBe(true);
+  port.run(`INSERT INTO pipeline_card(task_id,campaign_id,stage_key,kind,round,head_commit,created_at,updated_at,created_by)
+    VALUES ('16','c1','build','work',1,'head',1,1,'seed')`);
+  port.run(`INSERT INTO pipeline_check(task_id,step,round,run_id,commit_sha,started_at,finished_at,outcome,created_at,updated_at,created_by)
+    VALUES ('16',1,1,'r1','head',1,2,'fail',1,1,'seed')`);
+  const digest = { tool: "vitest", unit: "tests", passed: 0, failed: 300, skipped: 0, warnings: null, hidden: 299, lines: 600,
+    failures: [{ name: "Пустой ответ", text: "Ожидался объект, получен null" }], more: [] };
+  port.run(`INSERT INTO check_command_output(run_id,criterion_id,command,exit_code,timed_out,tail,duration_ms,digest_json,created_at,updated_at,created_by)
+    VALUES ('r1','k1','npm test',1,0,'Конец',50,?,1,1,'seed')`, [JSON.stringify(digest)]);
+  const packet = specialistPacket(port, readCard(port, "16")!, { reason: "commands", step: 1 }, { runHead: "root", base: "base", diff: "+строка" }, 1, renderCheckFixture)!;
+  const [basis, checks, diff] = packet.facts.split("\n");
+  expect(JSON.parse(basis!).task).toBe("16");
+  expect(JSON.parse(checks!).commands[0].output).toContain("Ожидался объект, получен null");
+  expect(JSON.parse(checks!).commands[0].output).toContain("Не показано: 299");
+  expect(diff).toBe("+строка");
 });

@@ -1,4 +1,5 @@
 import { INTRODUCTION_PIPELINE } from "../../core/domain/introduction.ts";
+import { SchemeProposal } from "./scheme-proposal.tsx";
 import { RequirementChoiceForm } from "./requirement-choice.tsx";
 import { ChangeInput } from "./change-input.tsx";
 import { ChangeDecision } from "./change-decision.tsx";
@@ -204,6 +205,7 @@ export function Board({ back, openRun, stale, commit, reload, roleAttempt, delet
       )}
       {run.mergeUnconfirmed && <p role="status">{w.mergeUnconfirmed} · {run.branch}</p>}
       {run.mergeAfterDecision && <p role="status">{w.mergeAfterDecision} · {run.branch}</p>}
+      {run.result && run.schemeProposal && <SchemeProposal proposal={run.schemeProposal} />}
       {run.decision && <p>Решение · {CHOICE_LABELS[run.decision.choice]}{run.decision.note ? ` · ${run.decision.note}` : ""}</p>}
       {openRun && <RunLinks links={run.links} open={openRun} />}
       <RunTidy data={controls.data} pick={pick} />
@@ -275,6 +277,8 @@ export function Board({ back, openRun, stale, commit, reload, roleAttempt, delet
             </p>
           )}
           {current.modelOverride && <p>Модель вне версии заявки · {current.modelOverride.modelId}</p>}
+          {current.schemeNotice && <p role="status">{focusWords.schemeNotChecked} · {current.schemeNotice}</p>}
+          {current.schemeUnchecked && <p role="status">{current.schemeUnchecked}</p>}
           {current.steps.map((s, i) => (
             <section key={i} tabIndex={-1} ref={node=>{
               if(node && matches(s,proof) && !node.dataset.visited){

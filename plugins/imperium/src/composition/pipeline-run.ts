@@ -1,3 +1,4 @@
+import { projectSchemeCompose } from "../core/application/ops/project-scheme-compose.ts";
 import { requirementChoiceAnswer } from "../core/application/ops/requirement-choice.ts";
 import { staleChangeBundles } from "../core/context/bundle/store.ts";
 import { reviewEvidenceForContract } from "../core/quality/check-store.ts";
@@ -12,6 +13,7 @@ import { ideasCreation } from "../adapters/bb/ideas-creation.ts";
 import type { OperationsContext } from "../adapters/bb/imperium-start.ts";
 import { createPipelineRunOperations, type PipelineRunDeps } from "../core/application/ops/pipeline-run.ts";
 import { authorizeWithGuard, registerCatalogOperations } from "../core/application/ops/register.ts";
+import { startRun } from "../core/orchestration/pipeline/store.ts";
 import { pipelineRunsPort } from "../core/orchestration/pipeline/run-port.ts";
 import { requeueWork } from "../core/orchestration/pipeline/requeue.ts";
 import { publishProfileForModelRetry } from "../core/application/ops/pipeline-profiles.ts";
@@ -45,7 +47,7 @@ export const composePipelineRuns = (
     invalidate: (ctx, input) => staleChangeBundles(ctx.tx, input, { actor: { kind: ctx.actor.kind, id: ctx.actor.id }, originNodeId: stops.nodeId,
       sourceTs: ctx.now, receivedTs: ctx.now, correlationId: ctx.envelope.correlation_id, newEventId: ctx.newId })
       && reviewEvidenceForContract(ctx.tx, input.runId, input.evidenceIds, input.after, ctx.now),
-  }), requirementChoiceAnswer(stops.nodeId, authorizeWithGuard(permissions.forExecute))));
+  }), requirementChoiceAnswer(stops.nodeId, authorizeWithGuard(permissions.forExecute)), projectSchemeCompose({ nodeId: stops.nodeId, contract: contractTransitions, profiles, runs: pipelineRunsPort, start: startRun })));
 
 export const pipelineRunsSection = {
   section: "pipeline-runs",

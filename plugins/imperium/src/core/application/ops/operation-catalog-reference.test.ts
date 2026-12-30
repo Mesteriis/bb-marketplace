@@ -18,7 +18,7 @@ const REFERENCE: Readonly<Record<string, string>> = {
   "context.request": "context.request", "change.create": "change.create change.analyze", "question.ask": "question.ask",
   "question.answer": "question.answer", "result.report": "result.report", "review.verify": "review.verify review.reject",
   "campaign.pause": "campaign.pause pipeline.run.pause", "campaign.finish": "campaign.finish",
-  "campaign.create": "campaign.create pipeline.run.create pipeline.run.start pipeline.run.resume pipeline.run.accept pipeline.run.choose pipeline.run.return pipeline.run.repeat pipeline.run.update",
+  "campaign.create": "campaign.create project.scheme.compose pipeline.run.create pipeline.run.start pipeline.run.resume pipeline.run.accept pipeline.run.choose pipeline.run.return pipeline.run.repeat pipeline.run.update",
   "backup.run": "backup.run backup.verify", "export.run": "export.run",
   "profile.edit": "profile.create profile.clone profile.edit profile.validate profile.archive profile.export profile.import profile.trial role.create role.resources.set role.save role.copy pipeline.create pipeline.save pipeline.copy pipeline.archive",
   "profile.publish": "profile.publish", "project.bind": "project.bind project.unbind project.introduce", "skill.bind": "skill.bind",
@@ -36,7 +36,7 @@ const TABLE = Object.fromEntries(Object.entries(REFERENCE).flatMap(([action, nam
 
 describe("эталон состава «операция — действие»", () => {
   it("равен рабочей таблице: 96 имён", () => {
-    expect(Object.keys(TABLE)).toHaveLength(96);
+    expect(Object.keys(TABLE)).toHaveLength(97);
     expect(OPERATION_ACTIONS).toStrictEqual(TABLE);
   });
 

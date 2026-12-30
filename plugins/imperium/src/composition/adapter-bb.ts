@@ -36,7 +36,7 @@ export const transportsSection: Participant = {
       environmentPending: () => environmentDiagnostics().pending, builtin: pipelineSeed.refusal, forecasts: pipelineForecastReader(context),
     }, {
       "profile.validate": trial, "profile.trial": trial,
-      "attempt.start": launch, "check.run": check, "task.accept": check, "profile.publish": modelCatalog.execute,
+      "attempt.start": launch, "check.run": check, "task.accept": check, "profile.publish": modelCatalog.execute, "project.scheme.compose": modelCatalog.execute,
       // Отдача в работу и продолжение публикуют профили (нужен каталог моделей); отдача ещё читает автора из git.
       "pipeline.run.create": freshen(linked.prepareIdeas(pipelineAuthor.prepare(context, modelCatalog.execute, (id) => ideasCreation.observed(id)?.bbProjectId))),
       "pipeline.run.start": freshen(pipelineAuthor.prepare(context, modelCatalog.execute)),

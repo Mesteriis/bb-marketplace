@@ -69,7 +69,7 @@ describe("посев «Нового проекта»", () => {
       await settle();
       dispose();
     }
-    expect(rows()).toEqual([["development", "active", 1], ["existing-project", "active", 1], ["new-project", "active", 1]]);
+    expect(rows()).toEqual([["development", "active", 1], ["existing-project", "active", 1], ["new-project", "active", 1], ["project-scheme", "active", 1]]);
     const discussion = readVersion(st.port, "new-project", 1)!;
     expect(discussion.limits).toEqual({ cards: 16, runHours: 2 });
     expect(discussion.stages.map(({ kind }) => kind)).toEqual(["agent", "plan", "fanout", "agent", "agent", "agent", "agent", "owner"]);
@@ -114,14 +114,14 @@ describe("посев «Нового проекта»", () => {
     const next = stand([{ models, unreadable: [] }]);
     await settle();
     next.dispose();
-    expect(rows()).toEqual([["development", "active", 2], ["existing-project", "active", 2], ["new-project", expectedState, version]]);
+    expect(rows()).toEqual([["development", "active", 2], ["existing-project", "active", 2], ["new-project", expectedState, version], ["project-scheme", "active", 2]]);
   });
 
   it("отказ в правах «Разработки» не мешает поставить «Новый проект»", async () => {
     const { seed, dispose } = stand([CATALOG], "review.verify");
     await settle();
     dispose();
-    expect(rows()).toEqual([["existing-project", "active", 1], ["new-project", "active", 1]]);
+    expect(rows()).toEqual([["existing-project", "active", 1], ["new-project", "active", 1], ["project-scheme", "active", 1]]);
     expect(seed.refusal("development")).toEqual({ reason: "rights_outside_template", missing: ["review.verify"] });
     expect(seed.refusal("new-project")).toBeNull();
   });
@@ -131,7 +131,7 @@ describe("посев «Нового проекта»", () => {
     const { seed, dispose } = stand([CATALOG]);
     await settle();
     dispose();
-    expect(rows()).toEqual([["development", "active", 1], ["existing-project", "active", 1]]);
+    expect(rows()).toEqual([["development", "active", 1], ["existing-project", "active", 1], ["project-scheme", "active", 1]]);
     expect(seed.refusal("development")).toBeNull();
     expect(seed.refusal("new-project")).toEqual({ reason: "storage_unavailable", missing: [] });
   });
@@ -143,7 +143,7 @@ describe("посев при старте", () => {
     expect(seed.status()).toBeNull();
     await settle();
     expect(seed.status()).toEqual({ ok: true, outcome: "installed" });
-    expect(readPipelines(st.port).map((p) => p.name).sort()).toEqual(["Знакомство с проектом", "Новый проект", "Разработка"]);
+    expect(readPipelines(st.port).map((p) => p.name).sort()).toEqual(["Знакомство с проектом", "Новый проект", "Разработка", "Схема проекта"]);
     await vi.advanceTimersByTimeAsync(60 * MINUTE);
     expect(catalog).toHaveBeenCalledTimes(1);
   });
@@ -157,6 +157,7 @@ describe("посев при старте", () => {
       "Конвейер «Разработка» не поставлен: catalog_unavailable",
       "Конвейер «Новый проект» не поставлен: catalog_unavailable",
       "Конвейер «Знакомство с проектом» не поставлен: catalog_unavailable",
+      "Конвейер «Схема проекта» не поставлен: catalog_unavailable",
     ]);
     await vi.advanceTimersByTimeAsync(5 * MINUTE);
     expect([seed.status(), catalog.mock.calls.length]).toEqual([{ ok: true, outcome: "installed" }, 4]);

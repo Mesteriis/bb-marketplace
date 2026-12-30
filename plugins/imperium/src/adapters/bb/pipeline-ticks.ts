@@ -1,3 +1,4 @@
+import { renderDigest } from "../../../assets/imperium-check.mjs";
 import { requestStop } from "../../core/orchestration/stop/request-stop.ts";
 import { INTRODUCTION_PIPELINE } from "../../core/domain/introduction.ts";
 import { activeRequestBinding, introductionBindingId, introductionBindingLost, readIntroductionOptions } from "../../core/storage/pipeline-introduction.ts";
@@ -59,6 +60,7 @@ import { pipelineMonitorStarted, pipelinePass, startPipelineMonitor } from "./pi
 import { drainPipeline, whileLoaded } from "./pipeline-lifetime.ts";
 import { pipelineHostProgress } from "./pipeline-host-progress.ts";
 import { graphJobsOnMachine } from "./code-graph/jobs.ts";
+import { schemeGraphOnMachine } from "./code-graph/scheme-machine.ts";
 import type { SchedulePipeline } from "../../core/ports/pipeline-forecast.ts";
 
 /** Как скоро такт замечает команду владельца или инструмент агента. */
@@ -175,7 +177,7 @@ export function touching(command: DriverPorts["command"], uow: UnitOfWork, touch
 
 function driverPorts(
   context: TransportsContext, routes: CommandWiring["routes"], uow: UnitOfWork, issue: CommandWiring["issue"], core: RustCorePort, log: (error: unknown) => void,
-  stopped: () => boolean, sources: ReadonlyMap<string, ProjectSource>, quality?: QualityDriverPort,
+  stopped: () => boolean, sources: ReadonlyMap<string, ProjectSource>, stopping: AbortSignal, quality?: QualityDriverPort,
 ): DriverPorts {
   const { bb, storage, nodeId, clock, application } = context;
   const branch = createRequestBranch(bb, (threadId) => uow.read((reader) => rememberedEnvironment(reader, threadId)));
@@ -211,6 +213,7 @@ function driverPorts(
     },
     turnStates: turnStates(bb),
     branch,
+    schemeGraph: schemeGraphOnMachine(context, branch, stopped, stopping),
     wholeCheck: { allowed: pipelineCheckAllowed(context, issue), run: branch.checkResult },
   };
 }
@@ -239,6 +242,7 @@ export const pipelineTicks = (
   schedule: PipelineSchedule = regularSchedule,
   forecast?: (context: TransportsContext) => SchedulePipeline,
   recordIntroduction?: (nodeId: string, newId: () => string) => NonNullable<DriverPorts["introductionRecord"]>,
+  inspectScheme?: (nodeId: string, newId: () => string) => NonNullable<DriverPorts["schemeInspect"]>,
 ) => (boot: TransportsContext): void => {
   if (boot.boundary === undefined || pipelineMonitorStarted(boot)) return;
   let unloaded = false;
@@ -263,8 +267,11 @@ export const pipelineTicks = (
   const issue = issuer(boot.boundary);
   let sampled = false;
   const introductionSources = new Map<string, ProjectSource>();
-  const bound = driverPorts(context, routes, uow, issue, core, log, stopped, introductionSources, quality?.(context, issue, cleanup.signal));
-  const driver = recordIntroduction === undefined ? bound : { ...bound, introductionRecord: recordIntroduction(context.nodeId, bound.newId) };
+  const bound = driverPorts(context, routes, uow, issue, core, log, stopped, introductionSources, cleanup.signal, quality?.(context, issue, cleanup.signal));
+  const driver = { ...bound,
+    ...(recordIntroduction === undefined ? {} : { introductionRecord: recordIntroduction(context.nodeId, bound.newId) }),
+    ...(inspectScheme === undefined ? {} : { schemeInspect: inspectScheme(context.nodeId, bound.newId) }),
+  };
   void driver.quality?.reconcilePerformance?.().catch(log);
   const reaches = createRequestBranch(context.bb);
   const review = { ...driver, branch: { ...driver.branch, ahead: async (...[where, head, branch]: Parameters<DriverPorts["branch"]["ahead"]>) => {
@@ -368,7 +375,7 @@ export const pipelineTicks = (
     const report = (error: unknown) => { outcome(false); log(error); };
     if (!stopped() && stateOf(campaignId) === before) await observedStep(campaignId, () => inChangeOrder(database, campaignId, () => {
       if (!inactive() && stateOf(campaignId) === before) {
-        return drive({ ...ports, report, stopped: inactive }, campaignId, held !== false, timedWait, sweep);
+        return drive({ ...ports, renderCheckDigest: renderDigest, report, stopped: inactive }, campaignId, held !== false, timedWait, sweep);
       }
     }));
     if (stopped()) return;

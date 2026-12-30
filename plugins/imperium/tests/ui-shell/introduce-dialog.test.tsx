@@ -60,9 +60,11 @@ it.each([390, 1280])("галочки, оценка и клавиатура пр�
   expect(dialog.textContent).toContain("Объём чтения оценить не удалось");
   const map = dialog.querySelector<HTMLInputElement>('input[name="map"]')!;
   const review = dialog.querySelector<HTMLInputElement>('input[name="review"]')!;
+  const scheme = dialog.querySelector<HTMLInputElement>('input[name="scheme"]')!;
+  expect([scheme.checked, scheme.disabled]).toEqual([false, false]);
   expect([map.checked, review.checked]).toEqual([true, true]);
   await click(map);
-  expect([map.checked, review.checked]).toEqual([false, true]);
+  expect([map.checked, review.checked, scheme.checked, scheme.disabled]).toEqual([false, true, false, true]);
   await click(review);
   expect([map.checked, review.checked]).toEqual([false, false]);
   const details = dialog.querySelector("details")!;
@@ -80,7 +82,7 @@ it.each([390, 1280])("галочки, оценка и клавиатура пр�
   await until(() => expect(document.activeElement).toBe(trigger));
 });
 
-it("Tab охватывает поле пожеланий и обе галочки, Esc возвращает фокус", async () => {
+it("Tab охватывает поле пожеланий и три галочки, Esc возвращает фокус", async () => {
   const { host, trigger } = await world();
   await until(() => expect(host.querySelector('select[name="bbProject"]')).toBe(document.activeElement));
   const key = (key: string) => act(() => { document.activeElement?.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true })); });
@@ -88,6 +90,10 @@ it("Tab охватывает поле пожеланий и обе галочк�
   expect(document.activeElement?.tagName).toBe("TEXTAREA");
   key("Tab");
   expect(document.activeElement?.getAttribute("name")).toBe("map");
+  key("Tab");
+  expect(document.activeElement?.getAttribute("name")).toBe("review");
+  key("Tab");
+  expect(document.activeElement?.getAttribute("name")).toBe("scheme");
   key("Escape");
   expect(host.querySelector('[role="dialog"]')).toBeNull();
   expect(document.activeElement).toBe(trigger);
@@ -227,7 +233,7 @@ it("после конфликта пожелание из P1 не уходит �
   expect(t.host.textContent).toContain("Цель изменилась: было oko → P1, стало oko → P2");
   expect(t.select.value).toBe(t.p2);
   expect(t.host.querySelector<HTMLTextAreaElement>("textarea")?.value).toBe("Задача для выбранного проекта");
-  expect(Array.from(t.host.querySelectorAll<HTMLInputElement>('input[type="checkbox"]'), ({ checked }) => checked)).toEqual([false, false]);
+  expect(Array.from(t.host.querySelectorAll<HTMLInputElement>('input[type="checkbox"]'), ({ checked }) => checked)).toEqual([false, false, false]);
   await click(buttonNamed(t.host, "Выбрать эту цель"));
   await click(buttonNamed(t.host, "Добавить"));
   expect(t.wishes()).toEqual([{ project_id: t.p2, goal: "Задача для выбранного проекта" }]);

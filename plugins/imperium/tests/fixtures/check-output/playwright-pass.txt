@@ -1,0 +1,10 @@
+
+Running 2 tests using 1 worker
+
+(node:40021) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+  ✓  1 sample.spec.js:1:122 › good (6ms)
+  -  2 sample.spec.js:1:163 › later
+
+  1 skipped
+  1 passed (521ms)

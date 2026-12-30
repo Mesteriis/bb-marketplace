@@ -103,6 +103,8 @@ const LITERAL = [
   "error.project_busy",
   "error.inventory_too_large",
   "error.introduction_unavailable",
+  "error.scheme_map_required",
+  "error.scheme_already_running",
   "error.introduction_binding_lost",
   // P5-09
   "error.project_not_bound", "error.owner_required", "error.draft_exists", "error.immutable_revision", "error.requirement_conflict",
@@ -226,8 +228,8 @@ describe("область application", () => {
   it("ключи равны литералу", () => {
     expect([...APPLICATION_KEYS]).toEqual(LITERAL);
   });
-  it("размер области — 246", () => {
-    expect(APPLICATION_KEYS.length).toBe(246);
-    expect(new Set(APPLICATION_KEYS).size).toBe(246);
+  it("размер области — 248", () => {
+    expect(APPLICATION_KEYS.length).toBe(248);
+    expect(new Set(APPLICATION_KEYS).size).toBe(248);
   });
 });

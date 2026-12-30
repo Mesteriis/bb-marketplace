@@ -14,7 +14,7 @@ const KEYS_LITERAL = [
   "projects.dialog.newTarget", "projects.dialog.missingTarget", "projects.dialog.newName", "projects.dialog.nameNeeded", "projects.dialog.confirm", "projects.dialog.cancel",
   "projects.candidates.empty", "projects.candidates.failed", "projects.nodeRefused", "projects.nodeMissing", "projects.refused",
   "projects.reason.repo_mismatch", "projects.reason.base_commit_unavailable", "projects.failed", "projects.bound",
-  "projects.introduce.title", "projects.introduce.wishes", "projects.introduce.wishes.count", "projects.introduce.wishes.length", "projects.introduce.map", "projects.introduce.review",
+  "projects.introduce.title", "projects.introduce.wishes", "projects.introduce.wishes.count", "projects.introduce.wishes.length", "projects.introduce.map", "projects.introduce.review", "projects.introduce.scheme",
   "projects.introduce.advanced", "projects.introduce.dirty", "projects.introduce.estimate", "projects.introduce.unknown",
   "projects.introduce.secret", "projects.introduce.confirm", "projects.introduce.start", "projects.introduce.reread", "projects.introduce.rereview",
   "projects.introduce.refused", "projects.introduce.failed", "projects.introduce.existing",
@@ -29,6 +29,31 @@ const KEYS_LITERAL = [
   "projects.map.outdated", "projects.map.more", "projects.introduce.open", "projects.map.moreUnread", "projects.map.deleteError",
   "projects.details.mapAutoRefresh", "projects.details.mapAutoRefreshError",
   "projects.map.exportTooLarge", "projects.map.exportUnavailable",
+  "projects.scheme.title",
+  "projects.scheme.modes",
+  "projects.scheme.proposed",
+  "projects.scheme.difference",
+  "projects.scheme.request",
+  "projects.scheme.download",
+  "projects.scheme.rules",
+  "projects.scheme.rule.allowed",
+  "projects.scheme.rule.forbidden",
+  "projects.scheme.back",
+  "projects.scheme.unassigned",
+  "projects.scheme.depends",
+  "projects.scheme.mutual",
+  "projects.scheme.numbers",
+  "projects.scheme.files",
+  "projects.scheme.parts",
+  "projects.scheme.links",
+  "projects.scheme.tests",
+  "projects.scheme.too_large",
+  "projects.scheme.unavailable",
+  "projects.scheme.unchecked",
+  "projects.scheme.readError",
+  "projects.scheme.compose",
+  "projects.scheme.composeError",
+  "projects.scheme.composeSent",
   "projects.graph.parts",
   "projects.graph.usedBy",
   "projects.graph.noLinks",
@@ -67,9 +92,9 @@ describe("i18n area ui-projects (owner P4-03)", () => {
   it("ключи равны литералу, порядок значим", () => {
     expect([...UI_PROJECTS_KEYS]).toEqual(KEYS_LITERAL);
   });
-  it("размер области — 137, повторов нет, все под projects.", () => {
-    expect(UI_PROJECTS_KEYS.length).toBe(169);
-    expect(new Set(UI_PROJECTS_KEYS).size).toBe(169);
+  it("размер области — 187, повторов нет, все под projects.", () => {
+    expect(UI_PROJECTS_KEYS.length).toBe(195);
+    expect(new Set(UI_PROJECTS_KEYS).size).toBe(195);
     expect(UI_PROJECTS_KEYS.filter((key) => !key.startsWith("projects."))).toEqual([]);
   });
 });

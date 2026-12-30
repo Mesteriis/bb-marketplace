@@ -120,6 +120,7 @@ const OBJECTS: readonly Shape[] = [
   ["cat-file", "blob", choiceBlob],
   ["rev-list", "--parents", "--max-count=1", isSha],
   ["diff-tree", "-r", "--name-only", "--no-commit-id", "--no-ext-diff", "--no-textconv", "-z", isSha, isSha],
+  ["diff", ...NAME_STATUS, "--no-renames", isSha, isSha],
   ["update-ref", "--no-deref", requestRef, isSha, isSha],
   ["update-ref", "--no-deref", cleanupRef, isSha, (arg) => /^(?:0{40}|0{64})$/.test(arg)],
   ["symbolic-ref", "--quiet", (arg) => localRef(arg) || cleanupRef(arg)],
@@ -160,6 +161,7 @@ const OWNER: readonly Shape[] = [
 /** Рабочая копия карточки: фиксация сделанного. */
 const CARD: readonly Shape[] = [
   ...HEADS,
+  ["reflog", "show", "--format=%H%x00%gs", "HEAD"],
   ["status", "--porcelain", "-z", "--untracked-files=all", "--ignore-submodules=dirty", "--no-renames"],
   ["status", "--porcelain", "-z", "--no-renames", "--untracked-files=all", "--ignore-submodules=dirty"],
   ["ls-files", "-v", "--stage", "-z"],

@@ -834,7 +834,7 @@ describe("границы", () => {
   const sources = () => readdirSync(join(__dirname, "../../src/ui/projects")).filter((f) => /(?<!\.test)\.tsx?$/.test(f))
     .map((f) => readFileSync(join(__dirname, "../../src/ui/projects", f), "utf8").replace(/\/\/.*$|\/\*[\s\S]*?\*\//gm, ""));
   it("(8) строки только из t(...)", () => {
-    expect(sources()).toHaveLength(14);
+    expect(sources()).toHaveLength(19);
     expect(sources().filter((code) => /[А-Яа-яЁё]/.test(code))).toEqual([]);
   });
   it("D36: столбец не зависит от experimental_sidebar и от хоста", () => {

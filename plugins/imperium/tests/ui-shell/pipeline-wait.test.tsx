@@ -39,6 +39,48 @@ it("помечает несверенный итог и удерживает о�
     .toEqual(["Принять и влить", "Принять, ветку оставить"]);
 });
 
+it("показывает разницу прямо при выборе приёмки, без отдельного вопроса", async () => {
+  Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+  const send = vi.fn();
+  const data = { cards: [], stages: [], run: { runId: "r", rev: 9, state: "waiting_owner", now: { kind: "working" },
+    waiting: { reason: "result_ready", params: {}, actions: ["accept_merge", "accept_keep"] },
+    schemeProposal: { ids: ["block:api"], reasons: { "block:api": "Отделяем маршрутизацию" }, conflicts: [], diff: {
+      blocks: { added: [], removed: [], changed: [{
+        before: { key: "api", title: "Приём", purpose: "", parts: [] },
+        after: { key: "api", title: "Веб-вход", purpose: "", parts: [] },
+      }] }, rules: { added: [], removed: [], changed: [] },
+    } },
+  } } as unknown as Snapshot;
+  mount(<Board data={data} busy={false} send={send} back={vi.fn()} />);
+  const pane = document.querySelector(".ip-wait")!;
+  const summary = Array.from(pane.querySelectorAll("summary")).find(item => item.textContent === "Изменения архитектурной схемы");
+  expect(summary).toBeDefined();
+  await click(summary);
+  expect(summary?.parentElement?.hasAttribute("open")).toBe(true);
+  expect(Array.from(pane.querySelectorAll("li dt"), node => node.textContent)).toEqual(["Было", "Стало", "Причина"]);
+  expect(Array.from(pane.querySelectorAll("li dd"), node => node.textContent)).toEqual(["Приём", "Веб-вход", "Отделяем маршрутизацию"]);
+  expect(Array.from(pane.querySelectorAll("button:enabled"), button => button.textContent))
+    .toEqual(["Принять и влить", "Принять, ветку оставить"]);
+  expect(document.querySelector("dialog")).toBeNull();
+  expect(send).not.toHaveBeenCalled();
+});
+
+it("на завершённой заявке называет блок, из-за которого принятая схема сохранилась", async () => {
+  Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+  const data = { cards: [], stages: [], run: { runId: "r", rev: 9, state: "done", result: "merged", now: { kind: "working" },
+    waiting: null, schemeProposal: { ids: [], conflicts: [{ place: "block:api", title: "Веб-вход" }], diff: {
+      blocks: { added: [], removed: [], changed: [] }, rules: { added: [], removed: [], changed: [] },
+    } },
+  } } as unknown as Snapshot;
+  mount(<Board data={data} busy={false} send={vi.fn()} back={vi.fn()} />);
+  const summary = Array.from(document.querySelectorAll("summary")).find(item => item.textContent === "Изменения архитектурной схемы");
+  expect(summary).toBeDefined();
+  await click(summary);
+  expect(summary?.parentElement?.querySelector('[role="status"]')?.textContent)
+    .toBe("Схема оставлена без изменений из-за конфликта · Веб-вход");
+  expect(document.querySelector(".ip-wait")).toBeNull();
+});
+
 it.each([
   ["project_unbound", "Проект не привязан. Привяжите проект снова или нажмите «Остановить»."],
   ["host_unavailable", "Машина недоступна. Включите машину или нажмите «Остановить»."],

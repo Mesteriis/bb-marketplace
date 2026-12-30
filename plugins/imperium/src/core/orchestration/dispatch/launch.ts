@@ -324,7 +324,7 @@ function admit(context: LaunchContext, command: LaunchCommand, deps: LaunchDeps)
   const config = launchConfig(tx, {
     task, contractRevId, revision, revisionId: assignment.profile_revision_id, observations: prepared(deps, hostId, revision), environmentRecorded: deps.environmentRecorded(tx, hostId),
     bbProjectId: binding.bb_project_id, hostId, permissionMode,
-    stage: deps.stage?.(tx, { taskId: task.id, assignmentId: assignment.id, projectId: task.project_id, bindingId: binding.id }),
+    stage: deps.stage?.(tx, { taskId: task.id, assignmentId: assignment.id, projectId: task.project_id, bindingId: binding.id, hostId }),
     actions: deps.rights(tx, { taskId: task.id, assignmentId: assignment.id, revisionId: assignment.profile_revision_id, providerId: revision.model.provider_id, now: context.now }),
   });
   if (!config.ok) refuse(config.code, config.params);

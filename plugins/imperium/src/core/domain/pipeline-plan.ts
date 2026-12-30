@@ -19,13 +19,14 @@ export interface PlanCard extends PlanEstimateFields {
   readonly commands: readonly string[];
   readonly covers?: readonly string[];
   readonly paths?: readonly string[];
+  readonly schemeChanges?: readonly string[];
 }
 
 export interface PlanRejection {
   readonly ok: false;
   /** `missing` и `unreadable` называет тот, кто читает файл: разбор их не выдаёт. */
   readonly code: "missing" | "unreadable" | "not_json" | "shape" | "nested" | "too_many" | "duplicate_key" | "unknown_after" | "cycle" | "role" | "no_commands" | "core_unavailable"
-    | "uncovered_requirements" | "unknown_requirement" | "duplicate_covers" | "requirements_revision_changed" | RequirementsFault["code"];
+    | "unknown_scheme_change" | "uncovered_requirements" | "unknown_requirement" | "duplicate_covers" | "requirements_revision_changed" | RequirementsFault["code"];
   /** Карточка плана, из-за которой отказ. */
   readonly key?: string;
   /** Поле, не прошедшее форму. */
@@ -45,6 +46,8 @@ export interface PlanContext {
   /** Роли стадии, куда разворачивается план. */
   readonly roles: readonly string[];
   readonly verifyCount?: number;
+  /** null — предложение снято при удалении карты, ссылки из сданного плана больше не действуют. */
+  readonly schemeChanges?: readonly string[] | null;
   readonly requirements?: { readonly revision: RequirementsRevision; readonly ids: readonly string[] };
 }
 
@@ -56,6 +59,7 @@ export const PLAN_LIMITS = { title: 200, what: 5_000, role: 64, label: 80, after
 export const PLAN_CARD = z.strictObject({
   key, title: text(PLAN_LIMITS.title), what: text(PLAN_LIMITS.what), role: text(PLAN_LIMITS.role).optional(), label: text(PLAN_LIMITS.label).optional(),
   after: z.array(key).max(PLAN_LIMITS.after), commands: CheckCommands.optional(), estimate: z.unknown().optional(), covers: z.unknown().optional(), paths: ScopePaths.optional(),
+  schemeChanges: z.array(text(1024)).max(200).optional(),
 });
 const File = z.strictObject({ cards: z.array(z.unknown()).min(1) });
 type Raw = z.infer<typeof PLAN_CARD>;
@@ -126,6 +130,7 @@ const planCard = (card: Raw, verifyCount: number | undefined): PlanCard => ({
   after: [...new Set(card.after)], commands: card.commands ?? [],
   ...normalizePlanEstimate(card.estimate, verifyCount),
   ...(card.paths === undefined ? {} : { paths: [...new Set(card.paths)] }),
+  ...(card.schemeChanges === undefined ? {} : { schemeChanges: [...new Set(card.schemeChanges)] }),
 });
 
 const Covers = z.array(z.string().regex(REQUIREMENT_ID));
@@ -155,15 +160,24 @@ function coverFault(key: string, covers: readonly string[], allowed: ReadonlySet
   if (duplicates.size) return reject("duplicate_covers", { key, ids: [...duplicates] });
 }
 
+function schemeFault(cards: readonly Raw[], ids: readonly string[] | undefined): PlanRejection | undefined {
+  const known = new Set(ids);
+  for (const card of cards) {
+    const unknown = card.schemeChanges?.filter(id => !known.has(id));
+    if (unknown?.length) return reject("unknown_scheme_change", { key: card.key, ids: [...new Set(unknown)] });
+  }
+}
+
 export function parsePlan(source: string, context: PlanContext): PlanParse {
   const parsed = json(source);
   if (parsed === null) return reject("not_json");
   const file = File.safeParse(parsed.value);
   if (!file.success) return misshaped(file.error);
   if (file.data.cards.length > context.maxCards) return reject("too_many");
-  const cards = readCards(file.data.cards);
-  if ("ok" in cards) return cards;
-  const fault = checkCards(cards, context.roles) ?? checkCycle(context.core, cards);
+  const raw = readCards(file.data.cards);
+  if ("ok" in raw) return raw;
+  const cards = context.schemeChanges === null ? raw.map(({ schemeChanges: _removed, ...card }) => card) : raw;
+  const fault = checkCards(cards, context.roles) ?? schemeFault(cards, context.schemeChanges ?? undefined) ?? checkCycle(context.core, cards);
   if (fault) return fault;
   if (context.requirements) return checkCovers(cards, context.requirements, context.verifyCount);
   const unexpected = cards.find((card) => card.covers !== undefined);

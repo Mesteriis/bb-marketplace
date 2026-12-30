@@ -1,6 +1,7 @@
 // P3D-10: участок ручной выдачи попытки в корне: только связывание (ADR-0007 п. 9). Условия и записи — в оркестрации,
 // операция — в приложении, настройки пуска — чтения P3B-15, наблюдения хоста — ячейка подготовки.
 import type { OperationsContext, Participant } from "../adapters/bb/imperium-start.ts";
+import { installAgentChecker } from "../adapters/bb/check-commands.ts";
 import { createLaunchGate } from "../adapters/bb/launch-gate.ts";
 import { createLaunchPrepare } from "../adapters/bb/launch-prepare.ts";
 import { createPreviousGuard } from "../adapters/bb/launch-previous.ts";
@@ -13,7 +14,7 @@ import { executorLimit, launchAllowedProjects, launchAttestedProviders, launchPe
 import { readCurrentEnvironment } from "../core/application/view/environment-read.ts";
 import { readAuthority } from "../core/organization/published-authority.ts";
 import { executorPin } from "../core/orchestration/assignment/executor-identity.ts";
-import { cardBrief } from "../core/ports/stage-brief.ts";
+import { cardBrief, withChecker } from "../core/ports/stage-brief.ts";
 import type { SqlReader } from "../core/storage/sql-port.ts";
 import { readTesterRequirements } from "../core/orchestration/pipeline/requirements-flow.ts";
 import type { ReadTestRequirements } from "../core/ports/test-requirements.ts";
@@ -41,6 +42,7 @@ export const snapshotRights = createLaunchRights({ readAuthority, attestedProvid
 const previousGuard = createPreviousGuard(orchestrationCore.deliver);
 export const launchPrepare = createLaunchPrepare({
   previous: previousGuard,
+  installChecker: installAgentChecker,
   prepareMapGraph: (reader, taskId, bindingId, scope) => sharedMapGraphCache(scope).prepare(reader, mapBriefTarget(reader, taskId, bindingId)),
   pruneMapGraphs: (reader, scope) => sharedMapGraphCache(scope).prune(reader),
 });
@@ -66,10 +68,12 @@ export const createLaunchSection = (testRequirements?: ReadTestRequirements<SqlR
         environmentRecorded: (reader, hostId) => readCurrentEnvironment(reader, context.nodeId, startup.id, hostId) !== null,
         observations: launchPrepare.observations, rights: snapshotRights,
         // Команды — из карточки заявки (их дал план техлида), а не из критериев задачи.
-        stage: (reader, { taskId, assignmentId, projectId, bindingId }) => {
+        stage: (reader, { taskId, assignmentId, projectId, bindingId, hostId }) => {
           const card = readCard(reader, taskId);
+          const brief = readStageBrief(reader, taskId, testRequirements);
+          const checker = launchPrepare.checker(taskId, hostId);
           return {
-            ...readStageBrief(reader, taskId, testRequirements),
+            ...withChecker(brief, checker),
             ...pinAvailableMapBrief(reader, projectId, card, context.now, () => mapBriefTarget(reader, taskId, bindingId),
               focus => mapGraphCache.current(reader, focus, launchPrepare.mapGraph())),
             subjects: verdictSubjects(reader, assignmentId), commands: card?.commands ?? [],

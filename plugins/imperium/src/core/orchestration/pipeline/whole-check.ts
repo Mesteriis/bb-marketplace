@@ -1,3 +1,7 @@
+import type { CheckDigestRenderer } from "../../domain/check-digest.ts";
+import { cleanCheckDigest, cleanCheckTail } from "../../storage/check-output.ts";
+import { checkNote } from "./check-note.ts";
+import { schemeProposalRemoved } from "../../storage/project-scheme.ts";
 import { performanceFindingText } from "../../domain/quality-performance.ts";
 import { blocksPerformance } from "../../domain/quality-report.ts";
 import { limitQualityReport } from "../../domain/quality-report-limits.ts";
@@ -46,6 +50,7 @@ function needsWholeCheck(reader: SqlReader, run: PipelineRun): boolean {
 
 /** Запись RESULT.md связывает показанный SHA с проверкой либо с решением владельца. */
 export function wholeOfferState(reader: SqlReader, run: PipelineRun): "unneeded" | "stale" | "bound" {
+  if (run.wait_reason === "result_ready" && run.wait_params?.schemeRemoved !== 1 && schemeProposalRemoved(reader, run.campaign_id)) return "stale";
   const marked = requirementsVersion(reader, run.campaign_id) === 1;
   if (!marked && !needsWholeCheck(reader, run)) return "unneeded";
   const { wait_params: params, result_head: head } = run;
@@ -116,6 +121,7 @@ export function grantWholeAsIs(tx: Tx, runId: string, taskId: string, by: Stamp)
 
 export function wholeFailureWarning(report: WholeCheckReport): string {
   const failed = report.checks.find(failedCommand);
+  if (failed === undefined && report.architecture?.failed) return report.architecture.note;
   if (failed === undefined) return report.quality?.report.findings.some(blocksPerformance)
     ? "В общей проверке повторились ошибки команды замера" : "Не удалось подтвердить результат общей проверки";
   const command = failed.displayCommand ?? failed.command;
@@ -135,11 +141,17 @@ export function wholeUnavailableWarning(code: string): string {
 
 export function saveCheckedResult(tx: Tx, proof: WholeCheckReport, tail: string, now: number): void {
   const clean = cleanerOf(tx);
-  const stored = proof.basis === undefined ? proof : { ...proof, checks: proof.checks.map((one) =>
-    ({ ...one, displayCommand: clean?.record(one.command) ?? one.command })) };
-  const excerpt = (clean?.text(tail) ?? tail).slice(-4000);
+  const checks = proof.checks.map(({ digest: input, ...one }) => {
+    const digest = cleanCheckDigest(tx, input);
+    return { ...one, ...(digest === undefined ? {} : { digest }),
+      ...(proof.basis === undefined ? {} : { displayCommand: clean?.record(one.command) ?? one.command }) };
+  });
+  const stored = { ...proof, checks };
+  const excerpt = checks.some(({ digest }) => digest !== undefined) ? cleanCheckTail(tx, tail) : (clean?.text(tail) ?? tail).slice(-4000);
   const quality = stored.quality && { ...stored.quality, report: limitQualityReport(stored.quality.report, 500) };
-  const safe = quality ? { ...stored, quality: clean?.record(quality) ?? quality } : stored;
+  const architecture = stored.architecture;
+  const safe = { ...stored, ...(quality ? { quality: clean?.record(quality) ?? quality } : {}),
+    ...(architecture ? { architecture: { ...architecture, note: clean?.text(architecture.note) ?? architecture.note } } : {}) };
   const marked = proof.outcome === "fail" ? { ...safe, tailHash: sha256Hex(excerpt) } : safe;
   metaSet(tx, wholeCheckKey(proof.runId), JSON.stringify(marked), now, "pipeline");
   const key = tailKey(proof.runId);
@@ -153,22 +165,27 @@ export function brokenWholeTail(reader: SqlReader, report: WholeCheckReport | un
   return tail === undefined || (report.tailHash !== undefined && sha256Hex(tail) !== report.tailHash);
 }
 
-function savedFailure(reader: SqlReader, report: WholeCheckReport) {
+function savedFailure(reader: SqlReader, report: WholeCheckReport, render?: CheckDigestRenderer) {
   const failed = report.checks.find(failedCommand);
   if (failed === undefined) return undefined;
   const tail = metaGet(reader, tailKey(report.runId)) ?? "";
   const reason = failed.timedOut ? "Истёк срок выполнения." : `Код выхода: ${failed.exitCode}.`;
-  const what = `Исправьте сбой общей проверки заявки на коммите ${report.candidateHead}.\nКоманда: ${failed.command}\n${reason}\n\n${tail}`;
+  const intro = `Исправьте сбой общей проверки заявки на коммите ${report.candidateHead}.\n`;
+  const detail = render !== undefined && failed.digest !== undefined
+    ? checkNote(render, { ...failed, command: failed.displayCommand ?? failed.command, tail, durationMs: failed.durationMs ?? 0 }, failed.digest, 4000 - intro.length)
+    : `Команда: ${failed.command}\n${reason}\n\n${tail}`;
+  const what = intro + detail;
   return { ...failed, what };
 }
 
 /** Доработка идёт теми же шагами, что и дополнительная карточка стадии по замечанию владельца. */
 export function wholeRepair(
-  reader: SqlReader, report: WholeCheckReport, version: PipelineVersion, run: PipelineRun, cards: readonly CardFacts[],
+  reader: SqlReader, report: WholeCheckReport, version: PipelineVersion, run: PipelineRun, cards: readonly CardFacts[], render?: CheckDigestRenderer,
 ): Omit<NewCard, "task_id" | "campaign_id"> | string {
-  const failure = savedFailure(reader, report);
+  const failure = savedFailure(reader, report, render);
   const issues = report.quality?.report.findings.filter(blocksPerformance) ?? [];
-  if (failure === undefined && issues.length === 0) return "whole_check_stage_unavailable";
+  const architecture = report.architecture?.failed ? report.architecture.note : undefined;
+  if (failure === undefined && issues.length === 0 && architecture === undefined) return "whole_check_stage_unavailable";
   const source = failure ? cards.find(({ task_id }) => task_id === failure.sourceRefs[0]!.taskId)
     : cards.filter((card) => card.phase === "accepted" && card.kind === "work"
         && version.stages.some((stage) => stage.kind === "fanout" && stage.key === card.stage_key)).at(-1);
@@ -180,7 +197,7 @@ export function wholeRepair(
   if (cards.filter(({ kind, phase }) => kind !== "verify" && phase !== "cancelled" && phase !== "archived").length >= run.limits!.cards) return "limit_cards";
   return {
     stage_key: stage.key, kind: "work", plan_key, role: source!.role, label: null,
-    what: failure?.what ?? [`Устраните повторяющиеся ошибки команды замера на коммите ${report.candidateHead}.`,
+    what: failure?.what ?? architecture ?? [`Устраните повторяющиеся ошибки команды замера на коммите ${report.candidateHead}.`,
       ...issues.slice(0, 19).map(({ performance }) => performanceFindingText(performance!))].join("\n"),
     commands: failure ? [failure.command] : [], subject_task_id: null, step: null, round: 1,
   };

@@ -1,3 +1,4 @@
+import { SCHEME_PIPELINE } from "../../core/domain/project-scheme.ts";
 import { INTRODUCTION_PIPELINE } from "../../core/domain/introduction.ts";
 import { useState } from "react";
 import { MAX_CHANGE_TEXT } from "../../core/domain/pipeline-change.ts";
@@ -7,8 +8,8 @@ export function ChangeInput({ controls }: { controls: Controls }) {
   const [open, show] = useState(false);
   const [text, edit] = useState("");
   const { run } = controls.data;
-  // У знакомства нет требований: менять в нём нечего, пожелания уже записаны в бэклог.
-  if (run.pipelineId === INTRODUCTION_PIPELINE || !["running", "paused", "waiting_owner"].includes(run.state)) return null;
+  // Знакомство и составление схемы принимают только отчёты своих стадий.
+  if (run.pipelineId === INTRODUCTION_PIPELINE || run.pipelineId === SCHEME_PIPELINE || !["running", "paused", "waiting_owner"].includes(run.state)) return null;
   if (!open) return <button disabled={controls.busy} onClick={() => show(true)}>Изменить заявку</button>;
   return <form className="if-prompt" onSubmit={async event => {
     event.preventDefault();

@@ -16,6 +16,7 @@ import {
 import type { RequeueDeps } from "../../core/orchestration/pipeline/requeue.ts";
 import { readRunPairs } from "../../core/orchestration/pipeline/roles.ts";
 import { readRun, touchRun } from "../../core/orchestration/pipeline/store.ts";
+import { pinSchemeRunBase } from "../../core/orchestration/pipeline/scheme-check.ts";
 import type { ModelRef } from "../../core/orchestration/pipeline/types.ts";
 import type { SpawnMainRequest, ThreadSnapshot } from "../../core/ports/index.ts";
 import type { RequestBranchPort } from "../../core/ports/request-branch.ts";
@@ -143,9 +144,11 @@ export function mainThreads(context: TransportsContext, ports: MainThreadPorts) 
     const at = await ports.machine(project, campaignId);
     if (ports.stopped() || at === undefined || "refused" in at) return undefined;
     if (uow.read(reader => introductionBindingLost(reader, campaignId))) return undefined;
-    const base = uow.read(reader => readIntroductionOptions(reader, campaignId)?.commit) ?? at.head;
-    const opened = await ports.branch.open({ hostId: at.hostId, repository: at.repository, request: campaignId }, base);
-    return opened.ok ? { hostId: at.hostId, branch: opened.value.branch } : undefined;
+    const introduction = uow.read(reader => readIntroductionOptions(reader, campaignId)?.commit);
+    const opened = await ports.branch.open({ hostId: at.hostId, repository: at.repository, request: campaignId }, introduction ?? at.head);
+    if (!opened.ok) return undefined;
+    if (opened.value.created && introduction === undefined) write(tx => pinSchemeRunBase(tx, campaignId, opened.value.head, clock.now()));
+    return { hostId: at.hostId, branch: opened.value.branch };
   }
 
   async function create(campaignId: string, request: Request): Promise<MainPreparationWait | undefined> {

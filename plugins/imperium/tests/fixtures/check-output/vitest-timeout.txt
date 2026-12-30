@@ -1,0 +1,21 @@
+
+ RUN  v5.1.2 /work
+
+ ❯ example.test.mjs (1 test | 1 failed) 48ms
+   × deadline 47ms
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  example.test.mjs > deadline
+TestTimeoutError: Test timed out in 40ms.
+If this is a long-running test, pass a timeout value as the last argument or configure it globally with "testTimeout".
+ ❯ example.test.mjs:1:115
+
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  1 failed (1)
+   Start at  15:52:06
+   Duration  211ms (tests 57%, transform 28%, import 11%, worker 4%)

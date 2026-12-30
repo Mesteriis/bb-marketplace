@@ -560,3 +560,51 @@ describe("поручение карточки заявки", () => {
     expect(brief()!.returnedBy).toBe("проверка изменила не только тесты");
   });
 });
+
+function checkedSubject(digest: string | null = null) {
+  card("need", { kind: "verify" });
+  run(tx => {
+    const by = { actor: "pipeline", now: 1 };
+    addCard(tx, { task_id: "subject", campaign_id: "c1", stage_key: "need", kind: "work", plan_key: null, role: null, label: null,
+      what: null, commands: ["go test ./..."], subject_task_id: null, step: null, round: 2 }, by);
+    patchCard(tx, "subject", { head_branch: "card-subject", head_commit: "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb" }, by);
+    for (const [step, round, id, commit, code] of [
+      [0, 2, "fresh", "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", 0],
+      [1, 2, "other-commit", "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", 23],
+      [0, 1, "other-round", "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", 42],
+    ] as const) {
+      tx.run(`INSERT INTO check_run(run_id,task_id,attempt_id,run_no,command_id,candidate,simulated,complete,version_sources_json,commit_sha,created_at,updated_at,created_by)
+         VALUES (?,'subject','at',?,?,?,0,1,'{}',?,1,1,'check')`, [id, round * 10 + step, id, "candidate", commit]);
+      tx.run(`INSERT INTO check_command_output(run_id,criterion_id,command,exit_code,timed_out,tail,duration_ms,digest_json,created_at,updated_at,created_by)
+         VALUES (?,'k1','go test ./...',?,0,'детали',5,?,1,1,'check')`, [id, code, id === 'fresh' ? digest : null]);
+      tx.run(`INSERT INTO pipeline_check(task_id,step,round,run_id,commit_sha,started_at,finished_at,outcome,created_at,updated_at,created_by)
+         VALUES ('subject',?,?,?,?,1,2,'pass',1,1,'check')`, [step, round, id, commit]);
+    }
+  });
+}
+
+it("даёт проверяющим только послесдаточный итог того же коммита и круга", () => {
+  checkedSubject();
+  expect(brief()?.review?.checked).toBe("✓ go test ./... — код 0");
+  run(tx => { patchCard(tx, "subject", { head_commit: "cccccccccccccccccccccccccccccccccccccccc" }, { actor: "pipeline", now: 2 }); });
+  expect(brief()?.review?.checked).toBeUndefined();
+});
+
+it("поручение показывает упавший тест при коде 0 и просит проверить расхождение", () => {
+  checkedSubject(JSON.stringify({
+    tool: "go test", unit: "tests", passed: 6, failed: 1, skipped: 0, warnings: null, lines: 20,
+    failures: [{ name: "TestCatalogue", text: "Ожидался ответ 200, получен 503" }], more: [], hidden: 0,
+  }));
+  const result = assignmentRequest({
+    taskId: "t1", bbProjectId: "bbp1", hostId: "h1", providerId: "claude-code", model: "sonnet", permissionMode: "auto",
+    taskTitle: "Ревью", requirements: [], criteria: [], sections: [], limitChars: 20_000, allowedActions: ["review.verify"],
+    stage: { ...brief()!, subjects: [{ taskId: "subject", title: "Каталог", rev: 1 }] },
+  }, text => text);
+  expect(result.ok).toBe(true);
+  if (!result.ok) throw new Error(result.code);
+  expect(result.request.prompt).toContain("код 0, но в выводе есть упавшие");
+  expect(result.request.prompt).toContain("TestCatalogue");
+  expect(result.request.prompt).toContain("Ожидался ответ 200, получен 503");
+  expect(result.request.prompt.split("## Что поручали автору")[0]).toContain("Проверь, не скрыта ли ошибка");
+  expect(result.request.prompt).not.toContain("не повторяй без причины");
+});

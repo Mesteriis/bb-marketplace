@@ -1,4 +1,7 @@
+import type { CheckDigest } from "../../core/domain/check-digest.ts";
 import type { QualityReport } from "../../core/domain/quality-report.ts";
+import type { SchemeDiff } from "../../core/domain/project-scheme.ts";
+import type { SchemeConflict } from "../../core/domain/scheme-proposal.ts";
 import type { ChangeBudget } from "../../core/domain/card-scope.ts";
 import type { RequirementChoice } from "../../core/domain/requirement-choice.ts";
 import type { PipelineChange } from "../../core/domain/pipeline-change.ts";
@@ -118,6 +121,8 @@ export type Run = RunRow & {
   result: null | "merged" | "branch_kept";
   mergeUnconfirmed?: boolean;
   mergeAfterDecision?: boolean;
+  schemeProposal?: { readonly diff: SchemeDiff; readonly ids: readonly string[]; readonly conflicts: readonly SchemeConflict[];
+    readonly reasons?: Readonly<Record<string, string>> };
   waiting: Waiting | null;
   note: string | null;
   leftovers: readonly { cardId: string; no: number; path: string; files: number }[];
@@ -130,6 +135,8 @@ export type StageMark = Pick<Stage, "key" | "title" | "kind" | "parallel"> & {
 export type UsageAttempt = AttemptView & Partial<Pick<MeasuredAttempt, "reading" | "unusual" | "comparison" | "roleTitle">>;
 export type Card = {
   scopeNotice?: string;
+  schemeNotice?: string;
+  schemeUnchecked?: string;
   attempts?: readonly UsageAttempt[];
   usage?: UsageTotals | null;
   modelOverride?: Model | null;
@@ -168,12 +175,12 @@ export type Card = {
     threadRef?:{nodeId:string;threadId:string}|null;
     startedAt: number | null;
     endedAt: number | null;
-    kind: "author" | "commands" | "quality" | "review" | "test";
+    kind: "author" | "commands" | "quality" | "review" | "test" | "architecture";
     round: number;
     state: "queued" | "running" | "pass" | "fail" | "unmeasured";
     text: string | null;
     quality?: QualityView;
-    commands?: { criterionId?:string; command: string; exitCode: number | null; timedOut: boolean; tail: string; durationMs: number }[];
+    commands?: { criterionId?:string; command: string; exitCode: number | null; timedOut: boolean; tail: string; durationMs: number; digest?: CheckDigest }[];
   }[];
 };
 export type ProofCommit = {sha:string; parent:string|null; subject:string; files:string[]; truncated:boolean};

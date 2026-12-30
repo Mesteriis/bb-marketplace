@@ -1,3 +1,4 @@
+import type { SchemeViewData } from "../../core/application/view/project-scheme.ts";
 // P4-03b: порт списка проектов поверх RPC панели. Свой узел называет чтение доски (`localNode`): без него привязка не
 // предлагается. Отвязка подключена с T1552.
 import type { BindableBbProject, ListedProject } from "../../core/application/projects/project-read.ts";
@@ -98,8 +99,8 @@ export function projectsPort(rpc: PanelRpc, commands: CommandSender, shared: Boa
   }
 
   async function introduce(input: IntroduceInput): Promise<ProjectsAnswer> {
-    const { wishes, map, review } = input;
-    const common = { wishes, map, review };
+    const { wishes, map, review, scheme } = input;
+    const common = { wishes, map, review, ...(scheme ? { scheme: true } : {}) };
     const binding = "binding" in input ? input.binding : undefined;
     const command = "binding" in input ? (() => {
       const { scope, payload } = bindCommand(input.binding);
@@ -126,6 +127,18 @@ export function projectsPort(rpc: PanelRpc, commands: CommandSender, shared: Boa
   }
 
   return {
+    scheme: {
+      read: (projectId, selection, includeTests = false, variant) => read<SchemeViewData>(rpc, "projects.scheme", {
+        projectId, ...(selection === undefined ? {} : { selection }), includeTests, ...(variant === undefined ? {} : { variant }),
+      }),
+      async compose(projectId) {
+        const input = { projectId };
+        const sent = await commands.submit({
+          commandId: ids.of(input), name: "project.scheme.compose", scope: { project: projectId }, payload: {},
+        }, { current: () => undefined, reload: changed });
+        if (!answerOf(input, sent).ok) throw new Error("scheme_compose_refused");
+      },
+    },
     codeGraph: codeGraph ?? {
       read: projectId => read<CodeGraphSettingsData>(rpc, "projects.code_graph", { projectId }),
       change: (projectId, change) => read<CodeGraphSettingsData>(rpc, "projects.code_graph", { projectId, ...change },

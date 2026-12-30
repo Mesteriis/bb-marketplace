@@ -1,6 +1,7 @@
 // К1 (T1575, design.md §2): конвейер «Разработка» данными. Правится и копируется как любой другой: в коде нет ни его
 // стадий, ни их порядка. Роли — с постоянными идентификаторами; в хранилище их ставит `seed.ts`.
 import type { ModelRef, PipelineDefinition, StageRole, VerifyStep, WorkStage } from "./types.ts";
+import { ARCHITECT_ROLE } from "./scheme-design.ts";
 
 /** Семейство модели; точную версию называет каталог узла — см. `seed.ts`. */
 export type ModelFamily = "sonnet" | "opus" | "haiku";
@@ -35,7 +36,7 @@ export function developmentPipeline(model: (family: ModelFamily) => ModelRef) {
   const definition: PipelineDefinition = {
     stages: [
       work({ key: "dev-requirements", title: "Требования", kind: "agent", roles: [author("imperium-analyst")], produces: file("requirements.md"), verify: [review] }),
-      work({ key: "dev-architecture", title: "Архитектура", kind: "agent", roles: [author("imperium-architect")], produces: file("design.md"), verify: [review] }),
+      work({ key: "dev-architecture", title: "Архитектура", kind: "agent", roles: [author(ARCHITECT_ROLE)], produces: file("design.md"), verify: [review] }),
       work({ key: "dev-plan", title: "План работ", kind: "plan", roles: [author("imperium-lead")], produces: file("plan.json"), verify: [review] }),
       // Команды дважды: тестировщик может добавить тесты.
       work({ key: "dev-build", title: "Исполнение", kind: "fanout", roles: [author("imperium-developer"), author("imperium-tester")], parallel: 5, verify: [commands, quality, review, trial, commands] }),

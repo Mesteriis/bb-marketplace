@@ -11,7 +11,7 @@ const KEPT = [
   "_bb_migrations", "adapter_capability", "agent_profile", "agent_profile_revision", "agent_profile_revision_source", "agent_role",
   "code_graph", "code_graph_cleanup", "code_graph_clock", "code_graph_job", "approval_lockout", "cluster", "cluster_node", "epoch_history", "event", "executor_identity", "health_check", "health_event",
   "host_environment", "knowledge_item", "knowledge_revision", "lease", "mcp_binding", "mcp_connection",
-  "node_capability_snapshot", "node_key", "owner_credential", "pipeline", "pipeline_version", "project", "project_binding", "project_map",
+  "node_capability_snapshot", "node_key", "owner_credential", "pipeline", "pipeline_version", "project", "project_binding", "project_map", "project_scheme",
   "release_candidate", "retry_policy", "skill_binding", "sqlite_sequence", "team", "team_membership", "tool_grant",
   "tool_grant_stale", "upstream_candidate", "upstream_component", "upstream_decision",
 ];

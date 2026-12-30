@@ -1,3 +1,4 @@
+import type { SchemeViewPort } from "./projects/scheme-view.tsx";
 import type { ProjectMapView } from "../core/domain/introduction-map.ts";
 import type { CodeGraphSettingsPort, CodeGraphViewData } from "./code-graph.ts";
 import type { IntroductionFlags, IntroductionPreview } from "../core/domain/introduction.ts";
@@ -182,6 +183,7 @@ export interface ProjectsPort {
   introduce?(input: IntroduceInput): Promise<ProjectsAnswer>;
   map?(projectId: string): Promise<ProjectMapView & { readonly graph?: CodeGraphViewData }>;
   codeGraph?: CodeGraphSettingsPort;
+  scheme?: SchemeViewPort;
   mapSettings?(projectId: string, enabled?: boolean): Promise<{ readonly enabled: boolean; readonly editable: boolean }>;
   removeMap?(projectId: string, fingerprint: string): Promise<void>;
   inventory?(bbProjectId: string, flags: IntroductionFlags): Promise<IntroductionPreview>;

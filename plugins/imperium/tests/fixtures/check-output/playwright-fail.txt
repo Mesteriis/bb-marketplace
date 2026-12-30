@@ -1,0 +1,27 @@
+
+Running 3 tests using 1 worker
+
+(node:40073) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+  ✓  1 sample.spec.js:1:122 › good (4ms)
+  -  2 sample.spec.js:1:163 › later
+  ✘  3 sample.spec.js:1:236 › outer › inner › wrong (2ms)
+
+
+  1) sample.spec.js:1:236 › outer › inner › wrong ──────────────────────────────────────────────────
+
+    Error: expect(received).toBe(expected) // Object.is equality
+
+    Expected: 2
+    Received: 1
+
+    > 1 | const {test,expect}=require('/work/js/node_modules/@playwright/test/index.js'); test('good',()=>expect(1).toBe(1)); test.skip('later',()=>{});test.describe('outer',()=>test.describe('inner',()=>test('wrong',()=>expect(1).toBe(2))));
+        |                                                                                                                                                                                                                                                                       ^
+        at /work/sample.spec.js:1:263
+
+    Error Context: test-results/sample-outer-inner-wrong/error-context.md
+
+  1 failed
+    sample.spec.js:1:236 › outer › inner › wrong ───────────────────────────────────────────────────
+  1 skipped
+  1 passed (462ms)

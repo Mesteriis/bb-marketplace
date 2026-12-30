@@ -1,8 +1,10 @@
 // P7-14, выходы (1), (9), (11), (11а): хранилище проверки — функции над переданной транзакцией. Сначала итоги всех
 // обязательных критериев и полнота полей записи, потом записи: доказательства пишет только полный запуск. Решает только
 // последний запуск текущей попытки. Строки добавляются и не правятся.
+import { parseCheckDigest, type CheckDigest } from "../domain/check-digest.ts";
 import type { CriteriaState, CriteriaStatePort } from "../ports/criteria-state.ts";
 import { KeptCopySchema, type CheckObservation, type KeptCopy, type ObservedCriterion, type ObservedVersions, UNKNOWN_HOST_VERSION } from "../ports/file-check.ts";
+import { cleanCheckDigest, cleanCheckTail } from "../storage/check-output.ts";
 import { canonicalJson, sha256Hex } from "../storage/hash-chain.ts";
 import { cleanerOf } from "../storage/sanitizer.ts";
 import type { SqlReader } from "../storage/sql-port.ts";
@@ -226,25 +228,15 @@ function insertResult(tx: Tx, input: RunInput, { criterion }: Judged, item: RunI
   );
 }
 
-/** Столько конца вывода хранит запись запуска. */
-const OUTPUT_TAIL_CHARS = 4000;
-/** Управляющие последовательности терминала и знаки, кроме перевода строки и табуляции: в записи им нечего делать. */
-const CONTROLS = /\u001b\[[0-?]*[ -/]*[@-~]|\u001b\][^\u0007\u001b\n]*(?:\u0007|\u001b\\)|\u001b[@-_]?|[\u0000-\u0008\u000b-\u001f\u007f]/g;
-
-/** Вывод чужой: секреты скрываются по шаблонам и именам полей, обрезается уже очищенное. */
-function outputTail(tx: Tx, tail: string): string {
-  const plain = tail.replace(CONTROLS, "");
-  return (cleanerOf(tx)?.record(plain) ?? plain).slice(-OUTPUT_TAIL_CHARS);
-}
-
 /** Команда, код выхода и конец вывода — для окна. */
 function insertOutput(tx: Tx, { runId, now }: RunInput, { criterion, seen }: Judged): void {
   const { run } = seen;
   if (!run) return;
+  const digest = cleanCheckDigest(tx, run.digest);
   tx.run(
-    `INSERT INTO check_command_output (run_id, criterion_id, command, exit_code, timed_out, tail, duration_ms, created_at, updated_at, created_by)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-    [runId, criterion.id, cleanerOf(tx)?.text(run.command) ?? run.command, run.exitCode, run.timedOut ? 1 : 0, outputTail(tx, run.tail), run.durationMs, now, now, CHECKER],
+    `INSERT INTO check_command_output (run_id, criterion_id, command, exit_code, timed_out, tail, duration_ms, digest_json, created_at, updated_at, created_by)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    [runId, criterion.id, cleanerOf(tx)?.text(run.command) ?? run.command, run.exitCode, run.timedOut ? 1 : 0, cleanCheckTail(tx, run.tail), run.durationMs, digest === undefined ? null : JSON.stringify(digest), now, now, CHECKER],
   );
 }
 
@@ -296,7 +288,7 @@ export interface LastRunView {
   /** `exitCode`, `timedOut`, `tail`, `durationMs` есть только у критерия-команды, которую запускали. */
   readonly items: readonly {
     readonly criterionId: string; readonly command: string | null; readonly result: string; readonly reason: string | null;
-    readonly exitCode?: number | null; readonly timedOut?: boolean; readonly tail?: string; readonly durationMs?: number;
+    readonly exitCode?: number | null; readonly timedOut?: boolean; readonly tail?: string; readonly durationMs?: number; readonly digest?: CheckDigest;
   }[];
 }
 
@@ -320,7 +312,7 @@ export function readLastRun(reader: SqlReader, taskId: string): LastRunView | nu
   if (run === undefined) return null;
   const rows = reader.all<LastItemRow>(
     `SELECT r.criterion_id AS id, r.result, r.reason, k.expect_kind AS kind, k.path, m.command AS planned,
-        o.command AS ran, o.exit_code AS exitCode, o.timed_out AS timedOut, o.tail, o.duration_ms AS durationMs FROM check_result r
+        o.command AS ran, o.exit_code AS exitCode, o.timed_out AS timedOut, o.tail, o.duration_ms AS durationMs, o.digest_json AS digestJson FROM check_result r
        LEFT JOIN criterion_check k ON k.criterion_id = r.criterion_id AND k.criterion_version = r.criterion_version
        LEFT JOIN criterion_command m ON m.criterion_id = r.criterion_id AND m.criterion_version = r.criterion_version
        LEFT JOIN check_command_output o ON o.run_id = r.run_id AND o.criterion_id = r.criterion_id
@@ -333,14 +325,16 @@ export function readLastRun(reader: SqlReader, taskId: string): LastRunView | nu
 interface LastItemRow {
   readonly id: string; readonly result: string; readonly reason: string | null; readonly kind: string | null; readonly path: string | null;
   readonly planned: string | null; readonly ran: string | null; readonly exitCode: number | null; readonly timedOut: number | null; readonly tail: string | null;
-  readonly durationMs: number | null;
+  readonly durationMs: number | null; readonly digestJson: string | null;
 }
 
-function itemOf({ id, result, reason, kind, path, planned, ran, exitCode, timedOut, tail, durationMs }: LastItemRow): LastRunView["items"][number] {
+function itemOf({ id, result, reason, kind, path, planned, ran, exitCode, timedOut, tail, durationMs, digestJson }: LastItemRow): LastRunView["items"][number] {
   const file = kind === null || path === null ? null : checkCommand(kind, path);
+  const digest = parseCheckDigest(digestJson);
   return {
     criterionId: id, command: planned ?? file, result, reason,
     ...(ran === null ? {} : { exitCode, timedOut: timedOut === 1, tail: tail ?? "", durationMs: durationMs ?? 0 }),
+    ...(digest === undefined ? {} : { digest }),
   };
 }
 

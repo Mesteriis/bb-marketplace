@@ -83,6 +83,11 @@ const unlock = () => s.remove(join(repo, ".git", "refs", "heads", "main.lock"));
 const names = () => (readdirSync(repo, { recursive: true }) as string[]).filter((path) => path !== ".git" && !path.startsWith(".git/")).sort();
 const status = () => s.git(repo, "status", "--porcelain");
 
+const silentDigest = {
+  tool: null, unit: null, passed: null, failed: null, skipped: null, warnings: null,
+  failures: [], more: [], hidden: 0, lines: 0,
+};
+
 it("общая проверка работает на итоговом коммите в чистой копии и удаляет её даже при провале", async () => {
   await result((dir) => write(join(dir, "joined.txt"), "общий результат\n"));
   write(join(repo, "local.txt"), "файл владельца\n");
@@ -94,7 +99,9 @@ it("общая проверка работает на итоговом комм�
     "test -f generated.txt && echo 'FAIL общий результат' && exit 7",
     "test -f joined.txt",
   ])).toEqual({ ok: true, value: { checks: [
-    { exitCode: 0, timedOut: false }, { exitCode: 7, timedOut: false }, { exitCode: 0, timedOut: false },
+    { exitCode: 0, timedOut: false, durationMs: expect.any(Number), digest: silentDigest },
+    { exitCode: 7, timedOut: false, durationMs: expect.any(Number), digest: { ...silentDigest, lines: 1 } },
+    { exitCode: 0, timedOut: false, durationMs: expect.any(Number), digest: silentDigest },
   ], tail: "FAIL общий результат\n" } });
   expect(readdirSync(s.path()).filter((name) => name.startsWith("imperium-check-"))).toEqual([]);
   expect(await s.git(repo, "worktree", "list", "--porcelain")).toBe(before);
@@ -108,7 +115,10 @@ it("общая проверка восстанавливает отслежив�
   expect(await adapter.checkResult({ hostId: "host", repository: repo, request: "run-1" }, await head(), [
     "echo подмена > joined.txt && git add joined.txt && mkdir node_modules && touch node_modules/installed",
     "grep -q 'общий результат' joined.txt && git diff --cached --quiet && test -f node_modules/installed",
-  ])).toEqual({ ok: true, value: { checks: [{ exitCode: 0, timedOut: false }, { exitCode: 0, timedOut: false }], tail: "" } });
+  ])).toEqual({ ok: true, value: { checks: [
+    { exitCode: 0, timedOut: false, durationMs: expect.any(Number), digest: silentDigest },
+    { exitCode: 0, timedOut: false, durationMs: expect.any(Number), digest: silentDigest },
+  ], tail: "" } });
 });
 
 it("общая проверка не засчитывает успех команды, сменившей HEAD", async () => {

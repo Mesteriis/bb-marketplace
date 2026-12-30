@@ -129,7 +129,7 @@ describe("первый пуск: записи одной транзакцией"
       asked.push(input);
       return { permissionMode: "full", branch: "imperium/todo", materials: ["docs/plan.json"] };
     } }).ok).toBe(true);
-    expect(asked).toEqual([{ taskId: "t1", assignmentId: "as1", projectId: "p1", bindingId: "b1" }]);
+    expect(asked).toEqual([{ taskId: "t1", assignmentId: "as1", projectId: "p1", bindingId: "b1", hostId: "h1" }]);
     const request = JSON.parse(one<{ payload_json: string }>("SELECT payload_json FROM outbox")!.payload_json) as Record<string, unknown>;
     expect(request).toMatchObject({ permissionMode: "full", environment: { workspace: { baseBranch: { kind: "named", name: "imperium/todo" } } } });
     expect(request.prompt).toContain("## Материалы заявки");

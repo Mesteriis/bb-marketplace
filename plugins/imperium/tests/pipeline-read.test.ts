@@ -1,11 +1,13 @@
 // К8 (T1575, contract.md «Чтения», «Времена»): view.runs, view.run, view.changes. Настоящая база и хранилище К1; факты
 // задач и попыток кладутся строками, ожидания — литералы контракта.
+import { renderDigest } from "../assets/imperium-check.mjs";
 import { afterEach, describe, expect, it } from "vitest";
 import { readAttention } from "../src/core/application/view/attention-read.ts";
 import { requireCardRound } from "../src/core/application/pipeline-gate.ts";
 import { readChanges } from "../src/core/application/view/pipeline-changes-read.ts";
 import { readCardsView } from "../src/core/application/view/pipeline-board.ts";
 import { readRunView, readRunsView } from "../src/core/application/view/pipeline-read.ts";
+import { failedCommands } from "../src/core/orchestration/pipeline/commands.ts";
 import { developmentPipeline } from "../src/core/orchestration/pipeline/builtin-development.ts";
 import { addCard, createRun, patchCard, patchRun, readRun, saveVersion, startRun, touchRun } from "../src/core/orchestration/pipeline/store.ts";
 import { runMigrations } from "../src/core/storage/migrate.ts";
@@ -19,10 +21,10 @@ const open: ReturnType<typeof createTestStorage>[] = [];
 afterEach(() => { for (const st of open.splice(0)) st.close(); });
 const by = { actor: "seed", now: 1_000 };
 
-function world(architectureQuality = false) {
+function world(architectureQuality = false, schemaVersion = 24) {
   const st = createTestStorage();
   open.push(st);
-  if (!runMigrations({ holdBreaking: false, port: st.port, host: st.host, defs: MIGRATION_DEFS, now: () => 0 }).ok) throw new Error("migrations");
+  if (!runMigrations({ holdBreaking: false, port: st.port, host: st.host, defs: MIGRATION_DEFS.filter(({ version }) => version <= schemaVersion), now: () => 0 }).ok) throw new Error("migrations");
   const uow = createUnitOfWork(st.port, () => null);
   const write = (work: (tx: Tx) => void) => {
     const done = uow.run(work);
@@ -242,6 +244,52 @@ describe("view.run", () => {
         { criterionId:"cr2", command: "npm test", exitCode: null, timedOut: true, tail: "", durationMs: 60_000 },
       ],
     });
+  });
+
+  it("после 23 → 24 начатый шаг и старый вывод сохраняются", () => {
+    const w = world(false, 23);
+    w.write((tx) => {
+      tx.run("INSERT INTO pipeline_check (task_id, step, round, run_id, commit_sha, started_at, outcome, created_at, updated_at, created_by) VALUES ('t-arch', 1, 1, 'old', 'abc', 6000, NULL, 1, 1, 'seed')");
+      tx.run("INSERT INTO check_command_output (run_id, criterion_id, command, exit_code, timed_out, tail, duration_ms, created_at, updated_at, created_by) VALUES ('old','cr1','npm test',1,0,'Прежняя ошибка',500,1,1,'seed')");
+    });
+    expect(runMigrations({ holdBreaking: false, port: w.st.port, host: w.st.host, defs: MIGRATION_DEFS, now: () => 7_000 }).ok).toBe(true);
+    expect(w.st.port.all("SELECT digest_json FROM check_command_output")).toEqual([{ digest_json: null }]);
+    expect(w.st.port.all("SELECT started_at, finished_at, outcome FROM pipeline_check")).toEqual([{ started_at: 6000, finished_at: null, outcome: null }]);
+    expect(w.uow.read((rd) => failedCommands(rd, "t-arch", 1, 1))).toBe("npm test\nПрежняя ошибка");
+  });
+
+  it("из 300 сбоев в замечании остаются полная ошибка и имена, скрытые подсчитаны", () => {
+    const w = world();
+    w.write((tx) => {
+      tx.run("INSERT INTO pipeline_check (task_id, step, round, run_id, commit_sha, started_at, finished_at, outcome, created_at, updated_at, created_by) VALUES ('t-arch', 1, 1, 'r1', 'abc', 6000, 7000, 'fail', 1, 1, 'seed')");
+      const digest = { tool: "vitest", unit: "tests", passed: 0, failed: 300, skipped: null, warnings: null, lines: 700,
+        failures: [{ name: "Не найден ответ", text: "Ожидался ответ 200" }, ...Array.from({ length: 8 }, (_, i) =>
+          ({ name: `Сценарий ${i + 2}`, text: "д".repeat(3980) + "\nПоследняя строка" })),
+          { name: "Ещё в выводе:", text: "Дополнительная диагностика" }],
+        more: Array.from({ length: 200 }, (_, i) => `Вариант ${i + 10}`), hidden: 91 };
+      tx.run("INSERT INTO check_command_output (run_id, criterion_id, command, exit_code, timed_out, tail, duration_ms, digest_json, created_at, updated_at, created_by) VALUES ('r1','cr1','npm test',1,0,?,1200,?,1,1,'seed')", ["х".repeat(4000), JSON.stringify(digest)]);
+    });
+    const note = w.uow.read((rd) => failedCommands(rd, "t-arch", 1, 1, renderDigest));
+    expect(note).toContain("Не найден ответ");
+    expect(note).toContain("Ожидался ответ 200");
+    expect(note).toContain("Сценарий 2");
+    expect(note).toContain("Вариант 209");
+    expect(note).toContain("Не показано: 91. Остальное покажет повторный запуск проверки у себя.");
+    expect(note.length).toBeLessThanOrEqual(3960);
+    expect(w.view()!.cards[1]!.steps.at(-1)?.commands).toMatchObject([{ digest: { failed: 300, hidden: 91 } }]);
+  });
+
+  it("неузнанный формат в архиве проверки возвращает конец вывода через общий форматтер", () => {
+    const w = world();
+    w.write((tx) => {
+      tx.run("INSERT INTO pipeline_check (task_id, step, round, run_id, commit_sha, started_at, finished_at, outcome, created_at, updated_at, created_by) VALUES ('t-arch', 1, 1, 'r1', 'abc', 6000, 7000, 'fail', 1, 1, 'seed')");
+      const digest = '{"tool":null,"unit":null,"passed":null,"failed":null,"skipped":null,"warnings":null,"failures":[],"more":[],"hidden":0,"lines":4}';
+      tx.run("INSERT INTO check_command_output (run_id, criterion_id, command, exit_code, timed_out, tail, duration_ms, digest_json, created_at, updated_at, created_by) VALUES ('r1','cr1','npm test',1,0,'Сбой на строке 4',1200,?,1,1,'seed')", [digest]);
+    });
+    const note = w.uow.read((rd) => failedCommands(rd, "t-arch", 1, 1, renderDigest));
+    expect(note).toContain("npm test");
+    expect(note).toContain("Сбой на строке 4");
+    expect(w.view()!.cards[1]!.steps.at(-1)?.commands).toMatchObject([{ digest: { tool: null, lines: 4 } }]);
   });
 
   it("ожидание самой заявки — без карточки", () => {

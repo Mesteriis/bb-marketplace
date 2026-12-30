@@ -34,36 +34,49 @@ const goPackage = (path: string): string => path.slice(0, path.lastIndexOf("/") 
 const goTest = (path: string): boolean => path.endsWith("_test.go");
 const goWork = (path: string): boolean => path.endsWith(".go") && !goTest(path);
 
-export function partLinks(parts: readonly Part[], edges: readonly FileEdge[]): readonly PartLink[] {
-  const partOf = new Map(parts.flatMap(part => part.paths.map(path => [path, part.key] as const)));
+const isGoImport = (edge: FileEdge, includeTests: boolean): boolean =>
+  edge.from.endsWith(".go") && edge.to.endsWith(".go") && !(includeTests && goTest(edge.to));
+
+export const dependencyTargetKey = (edge: FileEdge, includeTests = false): string =>
+  isGoImport(edge, includeTests) ? `package:${goPackage(edge.to)}` : `file:${edge.to}`;
+
+/** Из импорта пакета следует связь со всеми его частями или блоками. */
+export function dependencyTargets(paths: Iterable<string>, owner: (path: string) => string | undefined, includeTests = false) {
   const packageParts = new Map<string, Set<string>>();
-  for (const [path, part] of partOf) {
-    if (!goWork(path)) continue;
+  for (const path of paths) {
+    const part = owner(path);
+    if (part === undefined || !goWork(path)) continue;
     const directory = goPackage(path);
     const members = packageParts.get(directory) ?? new Set<string>();
     members.add(part);
     packageParts.set(directory, members);
   }
+  return (edge: FileEdge): { keys: Iterable<string>; scope?: "package" } => {
+    if (!isGoImport(edge, includeTests)) {
+      const to = owner(edge.to);
+      return { keys: to === undefined ? [] : [to] };
+    }
+    const directory = goPackage(edge.to);
+    if (!goWork(edge.to) || (goWork(edge.from) && goPackage(edge.from) === directory)) return { keys: [] };
+    return { keys: packageParts.get(directory) ?? [], scope: "package" };
+  };
+}
+
+export function partLinks(parts: readonly Part[], edges: readonly FileEdge[], includeTests = false): readonly PartLink[] {
+  const partOf = new Map(parts.flatMap(part => part.paths.map(path => [path, part.key] as const)));
+  const targets = dependencyTargets(partOf.keys(), path => partOf.get(path), includeTests);
   const found = new Map<string, PartLink & { count: number; sample: FileEdge[] }>();
   const imports = new Set<string>();
   for (const edge of [...edges].sort(edgeOrder)) {
     const from = partOf.get(edge.from);
     if (from === undefined) continue;
-    let destinations: Iterable<string>;
-    let scope: PartLink["scope"];
-    if (edge.from.endsWith(".go") && edge.to.endsWith(".go")) {
-      const directory = goPackage(edge.to);
-      if (!goWork(edge.to) || (goWork(edge.from) && goPackage(edge.from) === directory)) continue;
-      const key = JSON.stringify([edge.from, directory, edge.line]);
+    const { keys, scope } = targets(edge);
+    if (scope === "package") {
+      const key = JSON.stringify([edge.from, dependencyTargetKey(edge, includeTests), edge.line]);
       if (imports.has(key)) continue;
       imports.add(key);
-      destinations = packageParts.get(directory) ?? [];
-      scope = "package";
-    } else {
-      const to = partOf.get(edge.to);
-      destinations = to === undefined ? [] : [to];
     }
-    for (const to of destinations) {
+    for (const to of keys) {
       if (from === to) continue;
       const key = JSON.stringify([from, to, scope]);
       const link = found.get(key) ?? { from, to, count: 0, sample: [], ...(scope === undefined ? {} : { scope }) };

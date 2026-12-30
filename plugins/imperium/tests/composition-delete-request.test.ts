@@ -245,6 +245,15 @@ it("структурная принадлежность сохраняет сс�
   expect(other()).toEqual(before);
 });
 
+it("при удалении заявки исчезает и сохранённая сводка проверки", () => {
+  st.port.run(`INSERT INTO check_run(run_id,task_id,attempt_id,run_no,command_id,candidate,simulated,complete,version_sources_json,created_at,updated_at,created_by)
+    VALUES ('removed-check','card-erase','attempt-erase',1,'cmd',NULL,0,0,'{}',1,1,'seed')`);
+  st.port.run(`INSERT INTO check_command_output(run_id,criterion_id,command,exit_code,timed_out,tail,duration_ms,created_at,updated_at,created_by,digest_json)
+    VALUES ('removed-check','removed-criterion','npm test',1,0,'',12,1,1,'seed','{"failed":1}')`);
+  expect(remove()).toEqual({ ok: true, value: { ok: true } });
+  expect(st.port.all("SELECT digest_json FROM check_command_output WHERE run_id='removed-check'")).toEqual([]);
+});
+
 it("общее событие остаётся видимым, но без текста удалённой заявки", () => {
   expect(uow.run(tx => appendEvent(tx, { id: "shared", originNodeId: "node", actor: { kind: "user", id: "owner" },
     action: "task.update", result: "ok", confidence: "observed", sourceTs: 1, receivedTs: 1,
@@ -275,7 +284,7 @@ it.each([
   ["check_command_output", "run_id", "'a','criterion','true',0,0,'',1"],
   ["check_run_basis", "subject_id", "'review','a','run',1"],
 ] as const)("схема 20 защищает %s от замены через rowid", (table, key, values) => {
-  st.port.run(`INSERT INTO ${table} VALUES (${values},1,1,'seed'${table === "check_run" ? ",NULL" : ""})`);
+  st.port.run(`INSERT INTO ${table} VALUES (${values},1,1,'seed'${table === "check_run" || table === "check_command_output" ? ",NULL" : ""})`);
   const columns = st.port.all<{ name: string }>(`PRAGMA table_info(${table})`).map(({ name }) => name);
   const clone = columns.map(column => column === key ? "'b'" : table === "check_run" && column === "run_no" ? "2" : column).join(",");
   expect(() => st.port.run(`INSERT OR REPLACE INTO ${table} (rowid,${columns.join(",")}) SELECT rowid,${clone} FROM ${table}`)).toThrow(`${table} is append-only`);

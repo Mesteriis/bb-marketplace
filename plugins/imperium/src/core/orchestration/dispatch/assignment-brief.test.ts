@@ -627,3 +627,35 @@ it("отказ очистки справки оставляет допустим
     text => text.includes("Большая справка") ? null : text);
   expect(added).toEqual(ordinary);
 });
+
+it("даёт одну команду, сохраняя переменную, кавычки и перевод строки", () => {
+  const result = assignmentRequest({ ...ROWS, stage: {
+    checker: "'/данные/команда проверки'",
+    commands: ["value='a b' && printf '%s' \"$value\"\nprintf ';'", "go test ./..."],
+  } }, asIs);
+  expect(result).toMatchObject({ ok: true });
+  const expected = String.raw`'/данные/команда проверки' 'value='\''a b'\'' && printf '\''%s'\'' "$value"
+printf '\'';'\''' 'go test ./...'`;
+  expect(result.ok && result.request.prompt).toContain(expected);
+  expect(result.ok && result.request.prompt).toContain("Для отдельного теста — та же команда");
+});
+
+it("для свежего итога просит ревьюера не повторять проверку без причины", () => {
+  const result = assignmentRequest({ ...ROWS, stage: {
+    review: { subjectId: "subj-1", branch: "imperium/c1", stage: "Исполнение", commands: ["go test ./..."], criteria: [], checked: "✓ go test ./... — прошло 4" },
+    subjects: [{ taskId: "subj-1", title: "Список", rev: 1 }],
+  } }, asIs);
+  expect(result.ok && result.request.prompt).toContain("✓ go test ./... — прошло 4");
+  expect(result.ok && result.request.prompt).toContain("не повторяй без причины");
+  expect(result.ok && result.request.prompt).not.toContain("прогони их, если это нужно");
+});
+
+it("дополнительная команда не вытесняет прежнее поручение у предела размера", () => {
+  const commands = ["go test ./..."];
+  const before = { ...ROWS, limitChars: 2000, stage: { commands } };
+  const expected = assignmentRequest(before, asIs);
+  expect(expected.ok).toBe(true);
+  const added = assignmentRequest({ ...before, stage: { commands, checker: "'/" + "a".repeat(2000) + "'" } }, asIs);
+  expect(added).toEqual(expected);
+  expect(added.ok && added.request.prompt).toContain("Их запускает Империум после сдачи; прогони их сам до сдачи.");
+});

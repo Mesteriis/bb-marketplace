@@ -324,11 +324,45 @@ export async function copyChanges(place: Place, path: string, since: string, con
 export async function readCopyChangedPaths(place: Place, path: string, since: string) {
   const git = place.git.card(await copyAt(place, path));
   if ((await resolved(git, since)) === null) return refuse("source_missing");
-  const tracked = await changedNames(git, since);
-  const untracked = await listed(git, ["ls-files", "-z", "--others", "--exclude-standard"]);
+  const { paths } = await graphFileChanges(git, since);
+  return { ok: true as const, paths };
+}
+
+async function graphFileChanges(git: Git, since: string, head?: string) {
+  const tracked = await changedNames(git, since, head);
+  const untracked = head === undefined ? await listed(git, ["ls-files", "-z", "--others", "--exclude-standard"]) : [];
   const paths = [...new Set([...tracked.map(change => change.path), ...untracked])].sort();
   if (paths.length > 20_000) return refuse("git_output_too_large");
-  return { ok: true as const, paths };
+  const added = [...new Set([...tracked.filter(change => change.status === "A").map(change => change.path), ...untracked])].sort();
+  return { paths, added };
+}
+
+/** Первая запись собственного HEAD создаётся вместе с рабочей копией, до действий автора. */
+async function copyBirth(git: Git): Promise<string> {
+  const log = await git(["reflog", "show", "--format=%H%x00%gs", "HEAD"]);
+  const [base, action] = log.stdout.trimEnd().split("\n").at(-1)?.split("\0") ?? [];
+  return log.code === 0 && action === "" && base && SHA.test(base) ? base : refuse("source_missing");
+}
+
+export async function schemeGraphBasis(place: Place, input: { path: string; head?: string } | { base: string; head: string }) {
+  const git = "path" in input ? place.git.card(await copyAt(place, input.path)) : place.git.repository;
+  const base = "base" in input ? input.base : await copyBirth(git);
+  const candidate = input.head ?? await resolved(git, "HEAD");
+  if (!candidate || (await git(["merge-base", "--is-ancestor", base, candidate])).code !== 0) return refuse("source_missing");
+  const inherited = "path" in input ? await inheritedTip(place, git, base, candidate) : {};
+  const diff = await graphFileChanges(git, base, input.head);
+  const added = inherited.inherited === undefined ? diff.added : (await graphFileChanges(git, inherited.inherited, input.head)).added;
+  return { ok: true as const, base, paths: diff.paths, added, ...inherited };
+}
+
+async function inheritedTip(place: Place, git: Git, base: string, candidate: string) {
+  const tip = await resolved(place.git.repository, `refs/heads/${place.branch}`);
+  if (tip === null) return refuse("branch_missing");
+  const found = await git(["merge-base", tip, candidate]);
+  const inherited = found.stdout.trim();
+  if (found.code !== 0 || !SHA.test(inherited)) return refuse("source_missing");
+  if (inherited === base || (await git(["merge-base", "--is-ancestor", base, inherited])).code !== 0) return {};
+  return { inherited };
 }
 
 type Tracked = Awaited<ReturnType<typeof changedNames>>;

@@ -44,12 +44,12 @@ describe("core key catalogue", () => {
     expect(AREAS.status.length).toBe(8 + 6 + 13 + 24 + 4 + 5 + 5 + 9);
     expect(AREAS.status.length).toBe(74);
     expect(AREAS["ui-shell"].length).toBe(35);
-    expect(AREAS.application.length).toBe(246);
+    expect(AREAS.application.length).toBe(248);
     expect(AREAS.blocked.length).toBe(17);
     expect(AREAS.backup.length).toBe(47);
     expect(AREAS.federation.length).toBe(24);
     expect(AREAS.orchestration.length).toBe(9);
-    expect(AREAS["ui-projects"].length).toBe(169);
+    expect(AREAS["ui-projects"].length).toBe(195);
     expect(AREAS["ui-right"].length).toBe(201);
     expect(AREAS["ui-owner"].length).toBe(17);
     expect(AREAS["ui-campaigns"].length).toBe(19);

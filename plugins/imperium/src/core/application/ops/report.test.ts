@@ -122,6 +122,11 @@ it("принимает предложение только из текущей �
 });
 
 describe("result.report: уровень события и попытка (T558-05, T557-04)", () => {
+  it("сохраняет обоснование архитектурной связи в отчёте своей попытки", () => {
+    expect(report({ result: "pass", architectureReason: "  Нужен общий расчёт  " }).status).toBe("ok");
+    expect(k.row("SELECT json_extract(payload_json,'$.architectureReason') AS reason FROM event WHERE action='result.report'"))
+      .toEqual({ reason: "Нужен общий расчёт" });
+  });
   it("событие отчёта имеет confidence=reported, остальные операции — observed", () => {
     report({ result: "pass", summary: "готово" });
     k.execute("task.update", { scope: { task: "t1" }, payload: { title: "x" }, actor: OWNER });

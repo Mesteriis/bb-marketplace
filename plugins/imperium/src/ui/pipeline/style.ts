@@ -91,14 +91,23 @@ export const style = `
 @media(prefers-reduced-motion:no-preference){.ip .ip-card:not([data-flight]){transition:background .16s,border-color .16s}}
 .ip .ip-command summary{display:flex;align-items:center;gap:.55em;padding:.5em .65em;list-style:none}
 .ip .ip-command summary:before{content:"";width:.4em;height:.4em;border:solid currentColor;border-width:1.5px 1.5px 0 0;transform:rotate(45deg);flex:none}
-.ip .ip-command[open] summary:before{transform:rotate(135deg)}
+.ip .ip-command details[open] > summary:before,.ip .ip-command[open] > summary:before{transform:rotate(135deg)}
 .ip .ip-command code{font: .94em/1.45 ui-monospace,monospace;white-space:pre-wrap;overflow-wrap:anywhere;min-width:0}
 .ip .ip-command [role=img]{flex:none;margin-left:auto;color:var(--destructive-text)}
 .ip .ip-command [data-passed=true]{color:var(--green)}
+.ip .ip-command [data-warning=true]{color:var(--gold)}
 .ip .ip-command svg{display:block;width:1.25em;height:1.25em}
 .ip .ip-command .ip-result-label{position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden}
 .ip .ip-command small{margin-block:.45em}
 .ip .ip-command pre{white-space:pre-wrap;overflow-wrap:anywhere}
+.ip .ip-command .ip-check-title{display:flex;flex-wrap:wrap;align-items:baseline;gap:.2em .7em;min-width:0}
+.ip .ip-command .ip-check-title small{margin:0;color:var(--muted-foreground)}
+.ip .ip-command summary:focus-visible{border-radius:.25em}
+.ip .ip-check-failures{padding-inline-start:1.9em;overflow-wrap:anywhere}
+.ip .ip-check-failures li{margin-block:.45em}
+.ip .ip-check-failures pre{margin:.25em 0 .65em}
+.ip .ip-check-tail{margin-block-start:.5em}
+
 ${columnsStyle}
 ${focusStyle}
 `;

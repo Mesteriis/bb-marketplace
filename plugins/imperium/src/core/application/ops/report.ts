@@ -88,7 +88,10 @@ export function resultReport(deps: ReportDeps = {}): OperationHandler {
     // Ссылка на задачу — чтобы отчёт находился среди событий задачи (авторы результата для приёмки); задача не меняется.
     return {
       entityRefs: [{ type: "evidence", id, rev: 1 }, { type: "task", id: task.id, rev: task.rev }], confidence: "reported",
-      payload: { task_id: task.id, attempt_id: attemptId, result: p.result, summary: (cleanerOf(ctx.tx)?.text(p.summary) ?? p.summary) ?? null, author, ...(diagnosis === undefined ? {} : { diagnosis }) },
+      payload: { task_id: task.id, attempt_id: attemptId, result: p.result, summary: (cleanerOf(ctx.tx)?.text(p.summary) ?? p.summary) ?? null, author,
+        ...(diagnosis === undefined ? {} : { diagnosis }), ...(p.architectureReason === undefined ? {} : {
+          architectureReason: cleanerOf(ctx.tx)?.text(p.architectureReason) ?? p.architectureReason,
+        }) },
     };
   };
 }

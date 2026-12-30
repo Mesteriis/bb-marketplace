@@ -1,0 +1,22 @@
+ok  	example.test/digest/one	(cached)
+--- FAIL: TestOther (0.00s)
+    --- FAIL: TestOther/nested (0.00s)
+        check_test.go:3: incorrect result
+--- FAIL: TestPanic (0.00s)
+panic: panic marker [recovered, repanicked]
+
+goroutine 8 [running]:
+testing.tRunner.func1.2({0x1022f5a60, 0x102328a60})
+	/work:1974 +0x1a0
+testing.tRunner.func1()
+	/work:1977 +0x318
+panic({0x1022f5a60?, 0x102328a60?})
+	/work:860 +0x12c
+example.test/digest/two.TestPanic(0x3cbdffba6c8?)
+	/work/two/check_test.go:4 +0x2c
+testing.tRunner(0x3cbdffba6c8, 0x102327f00)
+	/work:2036 +0xc4
+created by testing.(*T).Run in goroutine 1
+	/work:2101 +0x3a8
+FAIL	example.test/digest/two	0.276s
+FAIL

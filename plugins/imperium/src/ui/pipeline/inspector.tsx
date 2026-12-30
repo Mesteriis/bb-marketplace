@@ -26,6 +26,8 @@ export function Inspector({item,port,useThread,open,resume,focus,close}:{
     <h4>{t.task}</h4>
     <p>{card?.what || item.title}</p>
     {card?.scopeNotice && <details><summary>{t.scopeNotice}</summary><p style={{whiteSpace:"pre-wrap"}}>{card.scopeNotice}</p></details>}
+    {card?.schemeNotice && <p role="status">{t.schemeNotChecked} · {card.schemeNotice}</p>}
+    {card?.schemeUnchecked && <p role="status">{card.schemeUnchecked}</p>}
     <CardExecutor holder={card?.holder ?? item.holder}/>
     {card?.attempts && <CardUsage total={card.usage} attempts={card.attempts} useThread={useThread} stale={stale}
       roleAttempt={port.roleAttempt} roleReadKey={item.runSeq}/>}

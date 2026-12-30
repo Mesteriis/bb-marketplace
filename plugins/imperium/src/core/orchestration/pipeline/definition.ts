@@ -5,6 +5,7 @@ import { z } from "zod";
 import { INTRODUCTION_PIPELINE, isIntroduction } from "../../domain/introduction.ts";
 import { CODE_LANGUAGES } from "../../domain/pipeline-checks.ts";
 import { opponentStage, researchStep, researchSurvey } from "./research.ts";
+import { INTRODUCTION_SCHEME_STAGE, SCHEME_PIPELINE, schemeStage } from "./builtin-scheme.ts";
 import { existingProjectPipeline } from "./builtin-existing-project.ts";
 import type { ModelRef, PipelineDefinition, QualityStep, Stage, WorkStage } from "./types.ts";
 
@@ -122,12 +123,12 @@ function workIssues(stage: WorkStage, proposal: boolean, introduction: boolean):
 }
 
 /** План и исполнение стоят парой; владелец один и последним. */
-function inOrder(stages: readonly Stage[], at: number, introduction: boolean): boolean {
+function inOrder(stages: readonly Stage[], at: number, introduction: boolean, scheme: boolean): boolean {
   const stage = stages[at]!;
   const { kind } = stage;
   const last = at === stages.length - 1;
   if (kind === "owner") return last;
-  if (last) return false;
+  if (last) return scheme && kind === "agent";
   if (kind === "plan") return stages[at + 1]!.kind === "fanout";
   return kind !== "fanout" || stages[at - 1]?.kind === "plan" || (introduction && stage.source !== undefined);
 }
@@ -150,14 +151,14 @@ function unknownIssues(stage: WorkStage, known: Known): Found[] {
   ]);
 }
 
-function stageIssues(stages: readonly Stage[], at: number, known: Known | undefined): DefinitionIssue[] {
+function stageIssues(stages: readonly Stage[], at: number, known: Known | undefined, scheme: boolean): DefinitionIssue[] {
   const stage = stages[at]!;
   const introduction = isIntroduction({ stages });
   const invalidSource = stage.kind !== "owner" && stage.source !== undefined &&
     (!introduction || stage.kind !== "fanout" || !stages.slice(0, at).some(prior => prior.kind === "plan" && prior.key === stage.source));
   const found: Found[] = [
     ...(stages.findIndex((other) => other.key === stage.key) === at ? [] : [["key", "key_duplicate"] as const]),
-    ...(inOrder(stages, at, introduction) ? [] : [["kind", "kind_order"] as const]),
+    ...(inOrder(stages, at, introduction, scheme) ? [] : [["kind", "kind_order"] as const]),
     ...(invalidSource ? [["source", "kind_order"] as const] : []),
     ...fileIssues(stages, at),
     ...(stage.kind === "owner" ? [] : workIssues(stage, stage.produces !== undefined && researchStep({ stages }, stage) === "proposal", introduction)),
@@ -169,7 +170,7 @@ function stageIssues(stages: readonly Stage[], at: number, known: Known | undefi
 /** Карточки стадий вне исполнения заняты заранее: плану должно остаться хотя бы одна. */
 function roomIssues({ stages, limits }: PipelineDefinition): DefinitionIssue[] {
   const introduction = isIntroduction({ stages });
-  const taken = stages.filter(stage => stage.kind !== "fanout" && !(introduction && stage.key === "ex-merge")).length;
+  const taken = stages.filter(stage => stage.kind !== "fanout" && !(introduction && (stage.key === "ex-merge" || stage.key === INTRODUCTION_SCHEME_STAGE))).length;
   return limits.cards > taken || !stages.some((stage) => stage.kind === "fanout") ? [] : [{ stage_key: null, field: "limits.cards", code: "limits_range" }];
 }
 
@@ -192,16 +193,28 @@ function fixedIntroduction(definition: PipelineDefinition, id: string | undefine
   if (!isIntroduction(definition) && id !== INTRODUCTION_PIPELINE) return [];
   const { stages } = definition;
   const valid = (id === undefined || id === INTRODUCTION_PIPELINE) && stages.length === fixedStages.length &&
-    stages.every((stage, index) => fixedStage(stage, fixedStages[index]!));
+    stages.every((stage, index) => fixedStage(stage, fixedStages[index]!)) && stages.some(stage => schemeSeat(stage, INTRODUCTION_SCHEME_STAGE));
   return valid ? [] : [{ stage_key: null, field: "stages", code: "introduction_fixed" }];
+}
+
+function schemeSeat(stage: Stage, key: string): boolean {
+  return stage.key === key && stage.kind === "agent" && stage.roles.length === 1 && stage.roles[0]?.role === "imperium-architect";
+}
+
+function fixedScheme(definition: PipelineDefinition): DefinitionIssue[] {
+  const [stage] = definition.stages;
+  const expected = schemeStage({ provider_id: "claude-code", model_id: "sonnet" });
+  return stage !== undefined && definition.stages.length === 1 && fixedStage(stage, expected) && schemeSeat(stage, expected.key)
+    ? [] : [{ stage_key: null, field: "stages", code: "shape_invalid" }];
 }
 
 export function checkDefinition(value: unknown, known?: Known, pipelineId?: string): Checked {
   const parsed = Definition.safeParse(value);
   if (!parsed.success) return { ok: false, issues: parsed.error.issues.map((found) => shapeIssue(value, found.path)) };
   const definition = parsed.data as PipelineDefinition;
-  const issues = [...definition.stages.flatMap((_stage, at) => stageIssues(definition.stages, at, known)), ...roomIssues(definition), ...opponentIssues(definition)];
+  const scheme = pipelineId === SCHEME_PIPELINE;
+  const issues = [...definition.stages.flatMap((_stage, at) => stageIssues(definition.stages, at, known, scheme)), ...roomIssues(definition), ...opponentIssues(definition)];
   if (issues.length > 0) return { ok: false, issues };
-  const fixed = fixedIntroduction(definition, pipelineId);
+  const fixed = scheme ? fixedScheme(definition) : fixedIntroduction(definition, pipelineId);
   return fixed.length === 0 ? { ok: true, definition } : { ok: false, issues: fixed };
 }

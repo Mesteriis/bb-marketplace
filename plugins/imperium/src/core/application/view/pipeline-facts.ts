@@ -1,3 +1,4 @@
+import { parseCheckDigest, type CheckDigest } from "../../domain/check-digest.ts";
 import { readableJournalBody, visibleJournalEvent } from "../../storage/journal-visibility.ts";
 import { wholeCheckOf, type WholeCheckReport } from "../../storage/pipeline-whole-check.ts";
 // К8 (T1575): чтение записей заявки и фактов о задачах её карточек для окна. Читает таблицы само: `application` не
@@ -121,6 +122,7 @@ export interface CommandOutput {
   readonly timedOut: boolean;
   readonly tail: string;
   readonly durationMs: number;
+  readonly digest?: CheckDigest;
 }
 export interface CheckRecord {
   readonly run_id: string | null;
@@ -211,13 +213,14 @@ function readAttempts(reader: SqlReader, ids: string, depth: "rows" | "full"): A
 }
 
 function readOutputs(reader: SqlReader, checks: readonly CheckRecord[]): Map<string, CommandOutput[]> {
-  const rows = reader.all<{ run_id: string; criterion_id: string; command: string; exit_code: number | null; timed_out: number; tail: string; duration_ms: number }>(
-    `SELECT run_id, criterion_id, command, exit_code, timed_out, tail, duration_ms FROM check_command_output WHERE run_id ${IN_LIST} ORDER BY run_id, rowid`,
+  const rows = reader.all<{ run_id: string; criterion_id: string; command: string; exit_code: number | null; timed_out: number; tail: string; duration_ms: number; digest_json: string | null }>(
+    `SELECT run_id, criterion_id, command, exit_code, timed_out, tail, duration_ms, digest_json FROM check_command_output WHERE run_id ${IN_LIST} ORDER BY run_id, rowid`,
     [JSON.stringify(checks.map((check) => check.run_id))],
   );
   const found = new Map<string, CommandOutput[]>();
   for (const row of rows) {
-    const output = { criterionId: row.criterion_id, command: row.command, exitCode: row.exit_code, timedOut: row.timed_out === 1, tail: row.tail, durationMs: row.duration_ms };
+    const digest = parseCheckDigest(row.digest_json);
+    const output = { criterionId: row.criterion_id, command: row.command, exitCode: row.exit_code, timedOut: row.timed_out === 1, tail: row.tail, durationMs: row.duration_ms, ...(digest === undefined ? {} : { digest }) };
     found.set(row.run_id, [...(found.get(row.run_id) ?? []), output]);
   }
   return found;

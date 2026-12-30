@@ -1,4 +1,5 @@
 import { SPECIALIST_ROLE } from "../../domain/pipeline-specialist.ts";
+import { SCHEME_ADVICE_STEP } from "../../domain/scheme-check.ts";
 // К8 (T1575, contract.md «Card», «Времена»): карточка окна из записей — состояние, держатель, шаги и времена. Только
 // случившееся: чего не было, то `null`.
 import { shownModel } from "../pipeline-model-retry.ts";
@@ -19,7 +20,7 @@ export interface Step {
   readonly verifyTaskId?: string;
   readonly checkRunId?: string;
   readonly threadRef?: Holder["threadRef"];
-  readonly kind: "author" | "commands" | "quality" | "review" | "test";
+  readonly kind: "author" | "commands" | "quality" | "review" | "test" | "architecture";
   readonly round: number;
   readonly state: StepState;
   readonly startedAt: number | null;
@@ -233,7 +234,7 @@ function reviewStep(context: CardContext, work: CardRecord, verify: readonly Ver
   return {
     taskId: work.subject_task_id ?? undefined, step: work.step ?? undefined, verifyTaskId: work.task_id,
     attemptId: attempt?.id, threadRef: threadOf(work),
-    kind: checkKind(verify, work.step ?? 0), round: work.round, state,
+    kind: work.step === SCHEME_ADVICE_STEP ? "architecture" : checkKind(verify, work.step ?? 0), round: work.round, state,
     startedAt: state === "queued" ? null : (attempt?.created_at ?? null), endedAt: work.verdict_at, text: work.verdict_text,
   };
 }
@@ -249,9 +250,11 @@ function wholeQualitySteps(context: ViewContext, card: CardRecord): Step[] {
 /** По кругам, внутри круга — в порядке проверок стадии: автор раньше всех. */
 function stepsOf(context: ViewContext, card: CardRecord, stage: StageBody): Step[] {
   const verify = stage.verify ?? [];
+  const firstReview = verify.findIndex(entry => entry.kind === "agent");
+  const adviceAt = firstReview === -1 ? verify.length : firstReview - 0.5;
   const ordered = [
     ...authorSteps(context, card).map((step) => ({ step, at: -1 })),
-    ...verifyCards(context, card).map((work) => ({ step: reviewStep(context, work, verify), at: work.step ?? 0 })),
+    ...verifyCards(context, card).map((work) => ({ step: reviewStep(context, work, verify), at: work.step === SCHEME_ADVICE_STEP ? adviceAt : work.step ?? 0 })),
     ...context.facts.checks.filter((check) => check.task_id === card.task_id).map((check) => ({ step: executedStep(context, check, verify), at: check.step })),
   ];
   return [...ordered.sort((a, b) => a.step.round - b.step.round || a.at - b.at).map((entry) => entry.step), ...wholeQualitySteps(context, card)];

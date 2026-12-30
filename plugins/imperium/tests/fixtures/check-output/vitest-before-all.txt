@@ -1,0 +1,19 @@
+
+ RUN  v5.1.2 /work
+
+ ❯ example.test.mjs (1 test | 1 skipped) 3ms
+
+⎯⎯⎯⎯⎯⎯ Failed Suites 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  example.test.mjs > session
+Error: setup unavailable
+ ❯ example.test.mjs:1:179
+
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  1 skipped (1)
+   Start at  15:52:05
+   Duration  173ms (transform 56%, import 26%, worker 9%, tests 8%, environment 1%)

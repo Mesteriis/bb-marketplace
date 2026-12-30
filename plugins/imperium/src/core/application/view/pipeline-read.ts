@@ -1,6 +1,8 @@
 import { INTRODUCTION_BINDING_LOST, skippedStages } from "../../domain/introduction.ts";
 import { readIntroductionOptions } from "../../storage/pipeline-introduction.ts";
 import { scopeNotes } from "../../storage/pipeline-card-scope.ts";
+import { schemeUncheckedLine } from "../../domain/scheme-check.ts";
+import { cardScheme, uncheckedSchemeFiles } from "../../storage/pipeline-scheme-check.ts";
 import { damagedChange } from "../../storage/applied-pipeline-change.ts";
 import { openRequirementChoiceView } from "../../storage/requirement-choice.ts";
 import { readRequirementAssumptions } from "../../storage/pipeline-requirements.ts";
@@ -9,6 +11,7 @@ import { isChangeWork } from "../../domain/pipeline-change.ts";
 import { readChangeIntakeIssue } from "../../storage/pipeline-change-cursor.ts";
 import { readPipelineChanges } from "../../storage/pipeline-changes.ts";
 import { mergeAfterDecision } from "../../storage/pipeline-merge.ts";
+import { proposalDiff } from "../../storage/project-scheme.ts";
 import { isResearch } from "../../domain/pipeline-research.ts";
 import { choiceOf } from "../ops/pipeline-choice.ts";
 import { pinnedIdeasPipeline } from "../projects/ideas.ts";
@@ -72,10 +75,10 @@ export function contextOf(run: RunRecord, facts: CardFactSet, roles: ReadonlyMap
 }
 
 export function loadRun(reader: SqlReader, run: RunRecord, roles: ReadonlyMap<string, string>, depth: "rows" | "full", launching?: Launching): Loaded {
-  return loadFacts(reader, run, roles, readCardFacts(reader, run.campaign_id, depth), launching);
+  return loadFacts(reader, run, roles, readCardFacts(reader, run.campaign_id, depth), launching, depth === "full");
 }
 
-function loadFacts(reader: SqlReader, run: RunRecord, roles: ReadonlyMap<string, string>, facts: CardFactSet, launching?: Launching): Loaded {
+function loadFacts(reader: SqlReader, run: RunRecord, roles: ReadonlyMap<string, string>, facts: CardFactSet, launching?: Launching, includeScheme = false): Loaded {
   const version = readVersionBody(reader, run);
   const context = { ...contextOf(run, facts, roles, launching), missed: (card: CardRecord) => skippedLine(reader, card.task_id, card.round) };
   const stageOf = (key: string) => version.stages.find((stage) => stage.key === key)!;
@@ -85,7 +88,11 @@ function loadFacts(reader: SqlReader, run: RunRecord, roles: ReadonlyMap<string,
   const notices = scopeNotes(reader, visible);
   const cards = visible.map((card) => {
     const scopeNotice = notices.get(card.task_id);
-    return { ...cardView(context, card, stageOf(card.stage_key), finished), ...(scopeNotice ? { scopeNotice } : {}) };
+    const scheme = includeScheme ? cardScheme(reader, { task_id: card.task_id, round: card.round })?.outcome : undefined;
+    const partial = uncheckedSchemeFiles(scheme);
+    return { ...cardView(context, card, stageOf(card.stage_key), finished), ...(scopeNotice ? { scopeNotice } : {}),
+      ...(scheme?.kind === "unavailable" ? { schemeNotice: scheme.reason } : {}),
+      ...(partial ? { schemeUnchecked: schemeUncheckedLine(partial) } : {}) };
   });
   const reached = [...version.stages].reverse().find((stage) => cards.some((card) => card.stageKey === stage.key && card.state !== "cancelled"));
   return { run, version, facts, cards, current: reached ?? version.stages[0]! };
@@ -154,6 +161,7 @@ export function readRunsView(reader: SqlReader, filter: ProjectReadFilter & { re
 
 function runOf(reader: SqlReader, loaded: Loaded, from: RunSource) {
   const { run, version, current } = loaded;
+  const proposal = proposalDiff(reader, run.campaign_id);
   const picked = choiceOf(reader, run.campaign_id);
   const changeChoice = ASKING.has(run.state) && readActiveChangeChoices(reader, [run.campaign_id]).has(run.campaign_id);
   return {
@@ -161,6 +169,7 @@ function runOf(reader: SqlReader, loaded: Loaded, from: RunSource) {
     resultHead: run.wait_reason === "result_ready" || picked.decision !== null ? run.result_head : null,
     mergeUnconfirmed: run.state === "stopped" && run.merging_head !== null,
     ...(mergeAfterDecision(reader, run.campaign_id) ? { mergeAfterDecision: true } : {}),
+    ...(proposal ? { schemeProposal: proposal } : {}),
     limits: run.limits_json === null ? version.limits : (JSON.parse(run.limits_json) as VersionBody["limits"]),
     startedAt: run.started_at, endedAt: run.ended_at, waiting: run.state === "stopped" && run.wait_reason === INTRODUCTION_BINDING_LOST
       ? null : waitingOf(run, null, pinnedIdeasPipeline(reader, run.campaign_id)),

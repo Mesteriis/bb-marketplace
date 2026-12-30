@@ -1,5 +1,6 @@
 // К8 (T1575): записи прогона для операций заявки. Хранилище конвейера живёт в `orchestration`, а операции — в
 // `application`: между ними этот порт, связывает композиция.
+import type { SchemeConflict } from "../domain/scheme-proposal.ts";
 
 export type RunState = "backlog" | "running" | "paused" | "waiting_owner" | "stopped" | "done";
 
@@ -94,8 +95,8 @@ export interface PipelineRunsPort<Tx> {
    */
   waitsForSurvey(tx: Tx, campaignId: string): boolean;
   resume(tx: Tx, campaignId: string, by: RunStamp, note?: string): "running" | "waiting_owner" | "refused";
-  /** Итог принят: заявка закрыта, вопрос о ней снят. */
-  finish(tx: Tx, campaignId: string, result: "merged" | "branch_kept", by: RunStamp, shownHead?: string, commandId?: string): void;
+  /** Итог принят: заявка закрыта, вопрос снят. Конфликты схемы остаются для бэклога. */
+  finish(tx: Tx, campaignId: string, result: "merged" | "branch_kept", by: RunStamp, shownHead?: string, commandId?: string): readonly SchemeConflict[] | void;
   /** Останавливает заявку и называет живые попытки её карточек: остановить их — дело зовущего. */
   stop(tx: Tx, campaignId: string, by: RunStamp): readonly string[];
   /** Что сделать, чтобы вернуть заявку на стадию либо повторить её. Только чтения. */

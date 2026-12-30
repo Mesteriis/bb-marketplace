@@ -1,4 +1,6 @@
 // К6 (T1575, contract.md стыки 8 и 11): запуски команд карточки — какие из записанных в силе и чем кончился `check.run`.
+import { parseCheckDigest, type CheckDigestRenderer } from "../../domain/check-digest.ts";
+import { checkNote } from "./check-note.ts";
 import { headBoundSteps } from "../../domain/pipeline-checks.ts";
 import type { SqlReader } from "../../storage/sql-port.ts";
 import { metaGet } from "../dispatch/meta-marks.ts";
@@ -79,8 +81,27 @@ export function savedCommandResult(reader: SqlReader, check: CheckStep) {
   return result.kind === "done" ? { id: saved.id, result } : undefined;
 }
 
-/** Замечание автору: не прошедшие команды с хвостом вывода; пусто — запуска этого шага нет. */
-export const failedCommands = (reader: SqlReader, taskId: string, step: number, round: number): string => reader.all<{ command: string; tail: string }>(
-  "SELECT o.command, o.tail FROM pipeline_check p JOIN check_command_output o ON o.run_id = p.run_id " +
-    "WHERE p.task_id = ? AND p.step = ? AND p.round = ? AND (o.exit_code IS NULL OR o.exit_code <> 0) ORDER BY o.rowid", [taskId, step, round],
-).map((row) => `${row.command}\n${row.tail.slice(-2_000)}`).join("\n\n");
+/** Замечание автору: не прошедшие команды; пусто, если запуска шага нет. */
+export function failedCommands(reader: SqlReader, taskId: string, step: number, round: number, render?: CheckDigestRenderer, limit = 3960): string {
+  const rows = reader.all<{ command: string; tail: string; exitCode: number | null; timedOut: number; durationMs: number; digestJson: string | null }>(
+    "SELECT o.command, o.tail, o.exit_code AS exitCode, o.timed_out AS timedOut, o.duration_ms AS durationMs, o.digest_json AS digestJson " +
+      "FROM pipeline_check p JOIN check_command_output o ON o.run_id = p.run_id " +
+      "WHERE p.task_id = ? AND p.step = ? AND p.round = ? AND (o.exit_code IS NULL OR o.exit_code <> 0) ORDER BY o.rowid", [taskId, step, round],
+  );
+  const recorded = rows.map(row => ({ ...row, digest: parseCheckDigest(row.digestJson) }));
+  const legacy = ({ command, tail }: typeof rows[number]) => `${command}\n${tail.slice(-2000)}`;
+  if (render === undefined || !recorded.some(({ digest }) => digest !== undefined)) return rows.map(legacy).join("\n\n");
+  const notes: string[] = [];
+  let left = limit;
+  for (const [i, row] of recorded.entries()) {
+    const remainder = recorded.length - i - 1;
+    const omitted = remainder > 0 ? `\n\nНе показано команд: ${remainder}` : "";
+    const budget = left - omitted.length;
+    const note = row.digest === undefined ? legacy(row).slice(0, budget)
+      : checkNote(render, { ...row, timedOut: row.timedOut === 1 }, row.digest, budget);
+    notes.push(note);
+    left -= note.length + 2;
+    if (remainder > 0 && left < 160) return notes.join("\n\n") + omitted;
+  }
+  return notes.join("\n\n");
+}

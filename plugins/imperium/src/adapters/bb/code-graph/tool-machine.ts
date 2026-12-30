@@ -90,7 +90,7 @@ export function graphToolOnMachine(context: TransportsContext) {
   const query: CodeGraphToolPorts["query"] = async (hostId, request, signal) => {
     const parsed = codeGraphContract.codeGraphQuery.input.safeParse(request);
     if (!parsed.success) return { ok: false, code: "unsupported" };
-    const result = await client().call("codeGraphQuery", parsed.data, { hostId, signal, timeoutMs: 15_000 });
+    const result = await client().call("codeGraphQuery", parsed.data, { hostId, signal, timeoutMs: "repository" in request ? 26_000 : 15_000 });
     if (!result.ok) return result;
     const snapshot = { commit: result.commit, hidden: result.hidden };
     if (result.files !== undefined) return { ok: true, files: result.files, ...snapshot };

@@ -21,6 +21,18 @@ const base = (plan: ImpactBase["plan"], ids = ["R1", "R2"]): ImpactBase => ({
   facts: [], blocks: [], interfaces: [], historicalKeys: [],
 });
 
+it("при пересчёте сохраняет привязку карточки к изменению схемы и проверяет новые ссылки", () => {
+  const snapshot = base([{ ...card("a", ["R1"]), schemeChanges: ["block:api"] }], ["R1"]);
+  const plan = { ...snapshot, context: { ...snapshot.context, schemeChanges: ["block:api"] } };
+  const empty = { requirements: [], positions: [], interfaces: [], scenarios: [] };
+  expect(analyzeImpact(plan, empty)).toMatchObject({ ok: true, value: { positions: [
+    { key: "a", replacement: { schemeChanges: ["block:api"] } },
+  ] } });
+  expect(analyzeImpact(plan, { ...empty, positions: [
+    { kind: "add", card: { ...replacement("b", ["R1"]), schemeChanges: ["block:unknown"] }, reason: "Новая связь" },
+  ] })).toEqual({ ok: false, code: "unknown_scheme_change", key: "b", ids: ["block:unknown"] });
+});
+
 it("Android: оставляет четыре попытки, назначает две переделки и одну добавку с R3 и R4", () => {
   const cards = ["a", "b", "c", "d", "e", "f"].map((key, i) => card(key, [i < 4 ? "R1" : "R2"]));
   const snapshot = { ...base(cards), facts: cards.map(({ key }, i) => ({ key, taskId: "task-" + key, round: 1,

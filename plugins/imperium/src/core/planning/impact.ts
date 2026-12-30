@@ -86,9 +86,10 @@ function indexActions(base: ImpactBase, positions: ChangeProposal["positions"]) 
 type Actions = NonNullable<ReturnType<typeof indexActions>>;
 
 function planCard(card: PlanCard, active: ReadonlySet<string>): ProposedCard {
-  const { role, label, estimateGaps: _gaps, covers, paths, ...rest } = card;
+  const { role, label, estimateGaps: _gaps, covers, paths, schemeChanges, ...rest } = card;
   return { ...rest, after: [...rest.after], commands: [...rest.commands], ...(role === null ? {} : { role }), ...(label === null ? {} : { label }),
-    covers: covers?.filter(id => active.has(id)) ?? [], ...(paths === undefined ? {} : { paths: [...paths] }) };
+    covers: covers?.filter(id => active.has(id)) ?? [], ...(paths === undefined ? {} : { paths: [...paths] }),
+    ...(schemeChanges === undefined ? {} : { schemeChanges: [...schemeChanges] }) };
 }
 
 function nextPlan(base: ImpactBase, { actions, added }: Actions, requirements: readonly RequirementItem[]) {

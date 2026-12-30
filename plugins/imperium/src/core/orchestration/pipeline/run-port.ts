@@ -1,4 +1,5 @@
 import { queueGraph } from "../../storage/code-graph.ts";
+import { acceptProposedScheme, beginSchemeProposal } from "../../storage/project-scheme.ts";
 import { queueMapRefresh, mapRefreshMayRun, runningMapRefresh } from "../../storage/project-map-refresh.ts";
 import { waitForProjectMapCheck } from "../../storage/project-map-brief.ts";
 import { INTRODUCTION_PIPELINE, isIntroduction } from "../../domain/introduction.ts";
@@ -28,6 +29,16 @@ import { touchRun } from "./store.ts";
 import { forgetFailedWholeCheck, forgetWholeAsIs, grantWholeAsIs, wholeOfferState } from "./whole-check.ts";
 import { stopPipelineRun } from "./stop-run.ts";
 import { clearCheckStarts } from "./check-attempts.ts";
+import { schemeAuthor } from "./scheme-design.ts";
+
+function pinSchemeAtStart(tx: Tx, campaignId: string, now: number): void {
+  const run = readRun(tx, campaignId);
+  if (!run || run.version === null) return;
+  const version = readVersion(tx, run.pipeline_id, run.version);
+  if (!version?.stages.some(stage => schemeAuthor(stage, "work", null))) return;
+  const project = tx.get<{ project_id: string | null }>("SELECT project_id FROM campaign WHERE id=?", [campaignId])?.project_id;
+  if (project) beginSchemeProposal(tx, campaignId, project, now);
+}
 
 const HOUR = 3_600_000;
 
@@ -136,7 +147,10 @@ export const pipelineRunsPort: PipelineRunsPort<Tx> = {
   },
   start(tx, campaignId, by, author) {
     const started = startRun(tx, campaignId, by, author);
-    if (started) waitForProjectMapCheck(tx, campaignId, by.now);
+    if (started) {
+      waitForProjectMapCheck(tx, campaignId, by.now);
+      pinSchemeAtStart(tx, campaignId, by.now);
+    }
     return started;
   },
   explain: (tx, campaignId, prompt, by) => void patchRun(tx, campaignId, { prompt }, by),
@@ -169,11 +183,13 @@ export const pipelineRunsPort: PipelineRunsPort<Tx> = {
     }
     if (requirementsVersion(tx, campaignId) === 1 &&
       !bindAcceptedRequirementSnapshot(tx, campaignId, shownHead ?? run.result_head, by.now, commandId)) throw new Error("requirement_snapshot_missing");
+    const conflicts = result === "merged" ? acceptProposedScheme(tx, campaignId, by.now) : undefined;
     patchRun(tx, campaignId, { result, wait_reason: null, wait_params: null, wait_since: null, ...(shownHead === undefined ? {} : { result_head: shownHead }) }, by);
     forgetStall(tx, campaignId, by);
     closeRun(tx, campaignId, by);
     markMerging(tx, campaignId, null);
     acceptSummary(tx, campaignId, by.now);
+    return conflicts;
   },
   stop: stopPipelineRun,
   control(tx, campaignId, { kind, stage_key, note }) {

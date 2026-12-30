@@ -24,6 +24,7 @@ import { cleanerOf } from "../../core/storage/sanitizer.ts";
 import type { SqlReader } from "../../core/storage/sql-port.ts";
 import { CHANGE_CLASSIFY_TOOL, changeClassificationOffered } from "./pipeline-change-tool.ts";
 import { graphConfiguration, type CodeGraphToolSource } from "./code-graph-tool.ts";
+import { ARCHITECTURE_TOOL, architectureOffered } from "./architecture-tool.ts";
 import { IDEA_TOOL, ideaOffered } from "./idea-tool.ts";
 import type { TransportsContext } from "./imperium-start.ts";
 import type { ToolOperation } from "./tools.ts";
@@ -102,7 +103,7 @@ function mainMessage(reader: SqlReader, run: PipelineRun): string {
 }
 
 export function registerAgentConfiguration(context: TransportsContext,
-  auxiliary: { idea: boolean; classify: boolean; codeGraph?: CodeGraphToolSource; codeGraphReady?: () => boolean } = { idea: true, classify: true },
+  auxiliary: { idea: boolean; classify: boolean; architecture?: boolean; codeGraph?: CodeGraphToolSource; codeGraphReady?: () => boolean } = { idea: true, classify: true },
 ): void {
   context.bb.agents.configure((thread) => {
     const metadata = ImperiumMetadataFromHostSchema.parse({ pluginMetadata: thread.pluginMetadata, providerId: thread.provider.id });
@@ -120,6 +121,7 @@ export function registerAgentConfiguration(context: TransportsContext,
         ...(auxiliary.idea && ideaOffered(context, thread) ? [IDEA_TOOL] : []),
         ...(classify ? [CHANGE_CLASSIFY_TOOL] : []),
         ...(graph ? [graph.tool] : []),
+        ...(auxiliary.architecture && architectureOffered(context, thread) ? [ARCHITECTURE_TOOL] : []),
       ],
       skills: [],
       ...(instructions ? { instructions } : {}),

@@ -1,0 +1,8 @@
+
+ RUN  v5.1.2 /work
+
+
+ Test Files  1 passed (1)
+      Tests  1 passed | 1 skipped (2)
+   Start at  15:52:04
+   Duration  266ms (transform 65%, import 24%, worker 8%, tests 4%)

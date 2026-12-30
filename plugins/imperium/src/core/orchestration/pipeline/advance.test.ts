@@ -108,6 +108,16 @@ const running = (cards: CardFacts[], run: Partial<StepInput["run"]>, over: Parti
 const state = (value: StepInput["run"]["state"], cards: CardFacts[]) => running(cards, { state: value });
 const kinds = (actions: readonly StepAction[]) => actions.map((action) => action.kind);
 
+it("сверяет сданный код после команд и до занятия места ревьюера", () => {
+  const steps = (runs: CardFacts["runs"], schemeChecked?: true) => advance(input([...done,
+    submitted("model", { runs, schemeChecked }),
+  ], { checkArchitecture: true }));
+  expect(steps({})).toEqual([{ kind: "run_commands", task_id: "model", step: 0, round: 1 }]);
+  expect(steps({ 0: "pass" })).toEqual([{ kind: "check_scheme", task_id: "model", round: 1 }]);
+  expect(steps({ 0: "pass" }, true)).toEqual([{ kind: "verify", subject_task_id: "model", stage_key: "build",
+    step: 1, role: { role: "reviewer", model: { provider_id: "claude-code", model_id: "opus" } }, round: 1 }]);
+});
+
 it("три исследования идут сразу, разведчик после местного, сводка после четырёх", () => {
   const definition = newProjectPipeline(() => sonnet).definition;
   const version = { ...definition, pipeline_id: "research-copy", version: 1,
@@ -207,6 +217,7 @@ function simulate(plan: PlanParse, failing: ReadonlySet<string> = new Set()) {
     // `attempt.start`: задача в работе, попытка отправляется; `running` она станет по первой команде исполнителя.
     launch: (action) => change(action.task_id, () => ({ attempt: "dispatching", dispatched: true, phase: "work", turnActive: true })),
     run_commands: (action) => change(action.task_id, (one) => ({ runs: { ...one.runs, [action.step]: "running" } })),
+    check_scheme: (action) => change(action.task_id, () => ({ schemeChecked: true })),
     run_quality: (action) => change(action.task_id, (one) => ({ runs: { ...one.runs, [action.step]: "running" } })),
     merge: (action) => change(action.task_id, () => ({ merge: { round: action.round, outcome: "merged", files: [] } })),
     // `acceptance.record` закрывает попытку (`attempt-progress.ts`).
@@ -824,7 +835,7 @@ describe("стадии знакомства", () => {
   const review = work("ex-review", ["a", "b", "c", "whole"]);
   const recheck = work("ex-recheck", ["a", "b", "c", "whole"]);
 
-  function step(cards: CardFacts[], options: { map: boolean; review: boolean }, state: StepInput["run"]["state"] = "running", reviewMergeReady = false, version = intro) {
+  function step(cards: CardFacts[], options: { map: boolean; review: boolean; scheme?: boolean }, state: StepInput["run"]["state"] = "running", reviewMergeReady = false, version = intro) {
     const request = input(cards);
     return advance({ ...request, version, run: { ...request.run, state }, plans: { "ex-split": plan },
       ...(reviewMergeReady ? { reviewMerge: "ready" as const } : {}), introduction: { ...options, commit: "1234567890123456789012345678901234567890" } });
@@ -838,6 +849,13 @@ describe("стадии знакомства", () => {
     expect(created(step([split, ...read], on))).toEqual([["ex-map", null]]);
     expect(created(step([split, ...read, ...map], on))).toEqual([["ex-review", "a"], ["ex-review", "b"], ["ex-review", "c"], ["ex-review", "whole"]]);
     expect(created(step([split, ...read, ...map, ...review], on))).toEqual([["ex-recheck", "a"], ["ex-recheck", "b"], ["ex-recheck", "c"], ["ex-recheck", "whole"]]);
+  });
+
+  it("по галочке ставит архитектора после карты и закрывает знакомство после принятой схемы", () => {
+    const on = { map: true, review: false, scheme: true };
+    expect(created(step([split, ...read], on))).toEqual([["ex-map", null]]);
+    expect(created(step([split, ...read, ...map], on))).toEqual([["ex-scheme", null]]);
+    expect(step([split, ...read, ...map, ...work("ex-scheme", [null])], on)).toEqual([{ kind: "record_introduction" }]);
   });
 
   it("галочки действуют независимо, последняя стадия не требует карточки или вопроса", () => {

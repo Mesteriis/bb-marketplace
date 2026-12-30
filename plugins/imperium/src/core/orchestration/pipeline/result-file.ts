@@ -1,4 +1,4 @@
-import { changeRevisionFile } from "../../storage/applied-pipeline-change.ts";
+import { appliedPlan, changeRevisionFile } from "../../storage/applied-pipeline-change.ts";
 // К6 (T1575, design.md §2): «итог пишет код». Один и тот же ход заявки даёт один и тот же текст, поэтому повторная запись
 // оставляет прежнюю вершину ветки заявки.
 import type { RequirementReason, RunRequirements } from "../../domain/requirement-proof.ts";
@@ -12,6 +12,11 @@ import { qualitySection, wholeQualitySection } from "./quality-notes.ts";
 import { readCards, readVersion } from "./store.ts";
 import { isChangeWork } from "../../domain/pipeline-change.ts";
 import type { PipelineCard, PipelineRun, PipelineVersion } from "./types.ts";
+import type { PlanParse } from "./plan-file.ts";
+import { schemeProposalRemoved } from "../../storage/project-scheme.ts";
+import { cardScheme, schemeLine, unusedSchemeChanges, wholeScheme } from "./scheme-check.ts";
+import { uncheckedSchemeFiles, type SchemeOutcome } from "../../storage/pipeline-scheme-check.ts";
+import { schemeUncheckedLine } from "../../domain/scheme-check.ts";
 
 const DEFAULT_PATH = "docs/imperium/{run}/RESULT.md";
 /** Замечание проверяющей в итоге — только началом: целиком оно в заявке. */
@@ -86,6 +91,44 @@ function requirementsSection(view: RunRequirements | undefined, cards: readonly 
     ...(history.length ? ["### Прошлые провалы", "", ...history, ""] : [])];
 }
 
+const plain = (value: string): string => value.replace(/\s+/gu, " ").replace(/[\\`*_{}\[\]<>]/g, "\\$&");
+
+function verifiedSchemeChanges(reader: SqlReader, runId: string, cards: readonly PipelineCard[], done: readonly PipelineCard[]) {
+  const plan = cards.filter(card => card.plan_round === card.round && (card.plan as PlanParse | null)?.ok).at(-1);
+  if (!plan) return new Set<string>();
+  const effective = appliedPlan(reader, runId, { taskId: plan.task_id, round: plan.round, head: plan.head_commit });
+  const parts = effective?.plan ?? (plan.plan as Extract<PlanParse, { ok: true }>).cards;
+  const checked = new Set(done.filter(card => {
+    const outcome = cardScheme(reader, { task_id: card.task_id, round: card.round })?.outcome;
+    return outcome?.kind === "passed" && !outcome.unchecked;
+  }).map(card => card.plan_key));
+  return new Set(parts.filter(card => checked.has(card.key)).flatMap(card => card.schemeChanges ?? []));
+}
+
+function cardSchemeLine(outcome: SchemeOutcome | undefined): string | undefined {
+  if (outcome?.kind === "unavailable") return `не выполнена — ${plain(outcome.reason)}`;
+  const partial = uncheckedSchemeFiles(outcome);
+  return partial && plain(schemeUncheckedLine(partial));
+}
+
+function schemeSection(reader: SqlReader, runId: string, cards: readonly PipelineCard[], done: readonly PipelineCard[], titles: ReadonlyMap<string, { title: string }>) {
+  if (schemeProposalRemoved(reader, runId)) return ["## Сверка архитектурной схемы", "",
+    "- Предложение схемы снято, потому что карта проекта удалена. Заявка продолжена без схемы.", ""];
+  const whole = wholeScheme(reader, runId)?.outcome;
+  const lines = done.flatMap(card => {
+    const line = cardSchemeLine(cardScheme(reader, { task_id: card.task_id, round: card.round })?.outcome);
+    return line ? [`- №${card.no} ${plain(titles.get(card.task_id)?.title ?? "")}: ${line}.`] : [];
+  });
+  if (whole?.kind === "unavailable") lines.push(`- Общая сверка не выполнена — ${plain(whole.reason)}.`);
+  if (whole?.kind === "failed") lines.push("- Общая сверка не пройдена.", ...whole.findings.map(item => `  - ${plain(schemeLine(item))}`));
+  if (whole?.kind === "passed" && !whole.unchecked) lines.push("- Общая сверка пройдена.");
+  const partial = uncheckedSchemeFiles(whole);
+  if (partial) lines.push(`- Общая сверка: ${plain(schemeUncheckedLine(partial))}.`);
+  const unused = unusedSchemeChanges(reader, runId, verifiedSchemeChanges(reader, runId, cards, done));
+  if (unused.length) lines.push(`- Изменения схемы без подтверждения: ${unused.map(plain).join(", ")}.`);
+  return lines.length ? ["## Сверка архитектурной схемы", "", ...lines, ""] : [];
+}
+
 export function resultFile(
   reader: SqlReader, run: PipelineRun, version: PipelineVersion,
   whole?: { readonly commands: number; readonly head: string } | { readonly warning: string },
@@ -109,7 +152,7 @@ export function resultFile(
     path: resultPath(version, run.campaign_id),
     text: [`# Итог заявки «${title}»`, "", `Ветка: \`${run.branch}\`. Текст заявки: \`${requestFile(run.campaign_id)}\`.`, "", ...(revision ? [`Редакция требований: \`${revision.path}\`.`, ""] : []), ...proof, ...requirementsSection(requirements, cards), ...sections,
       ...discussionSection(reader, run.campaign_id, version), ...qualitySection(reader, version, done),
-      ...wholeQualitySection(wholeQuality), ...uncheckedSection(reader, done, titles),
+      ...wholeQualitySection(wholeQuality), ...schemeSection(reader, run.campaign_id, cards, done, titles), ...uncheckedSection(reader, done, titles),
       ...strippedSection(reader, done, titles)].join("\n"),
   };
 }

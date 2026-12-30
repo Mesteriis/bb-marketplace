@@ -21,6 +21,7 @@ export interface FormatContext {
   readonly researchRun?: string;
   readonly verify?: readonly VerifyStep[];
   readonly requirements?: { readonly path: string; readonly ids: readonly string[] };
+  readonly schemeChanges?: readonly string[] | undefined;
 }
 
 /** Доска показывает область над названием карточки. */
@@ -36,7 +37,7 @@ function roleWords([first, ...others]: readonly FormatRole[]): string {
 }
 
 /** Тип требует строки на каждое поле схемы: новое поле без слов не соберётся. */
-const fields = (roles: readonly FormatRole[]): Record<Exclude<keyof typeof PLAN_CARD.shape, "covers">, string> => ({
+const fields = (roles: readonly FormatRole[]): Record<Exclude<keyof typeof PLAN_CARD.shape, "covers" | "schemeChanges">, string> => ({
   key: `обязательно: латиница в нижнем регистре, цифры, \`-\` и \`_\`, начинается с буквы или цифры, до ${KEY_CHARS} знаков; в плане не повторяется.`,
   title: `обязательно: название карточки на доске, до ${PLAN_LIMITS.title} знаков.`,
   what: `обязательно: поручение исполнителю — что сделать и в каких файлах, до ${PLAN_LIMITS.what} знаков. Из заявки он делает только названное здесь.`,
@@ -106,7 +107,7 @@ function coversWords({ path, ids }: NonNullable<FormatContext["requirements"]>):
   ].join("\n");
 }
 
-export function planFormat({ maxCards, roles, researchRun, verify = [], requirements }: FormatContext): string {
+export function planFormat({ maxCards, roles, researchRun, verify = [], requirements, schemeChanges }: FormatContext): string {
   if (researchRun !== undefined) return researchFormat(researchRun, verify);
   return [
     `Формат \`plan.json\` — чистый JSON без комментариев: объект с одним полем \`cards\`, в нём от 1 до ${maxCards} карточек. Лишние поля — и в объекте, и в карточке — отклоняются вместе со всем планом.`,
@@ -115,5 +116,6 @@ export function planFormat({ maxCards, roles, researchRun, verify = [], requirem
     `Поля карточки:\n${Object.entries(fields(roles)).map(([field, words]) => `- \`${field}\` — ${words}`).join("\n")}`,
     estimateWords(verify),
     ...(requirements ? [coversWords(requirements)] : []),
+    ...(schemeChanges?.length ? [`- \`schemeChanges\` — необязательный массив изменений схемы, которые выполняет карточка. Доступны только ключи: ${JSON.stringify(schemeChanges)}.`] : []),
   ].join("\n\n");
 }

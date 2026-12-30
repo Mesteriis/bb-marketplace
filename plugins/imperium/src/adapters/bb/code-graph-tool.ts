@@ -22,6 +22,8 @@ import { createRequestBranch } from "./request-branch.ts";
 import { registerImperiumTool } from "./tools.ts";
 
 export type { CodeGraphToolPorts, GraphRoute } from "./code-graph-tool-query.ts";
+export { authorized as graphThreadAccess, bindingOf as graphProjectBinding, graphLocation as graphWorkspace, graphRoute,
+  portsOf as graphToolPorts, resolveAt as graphAccessIn, seenCard as graphCardIn, stillReadable as graphStillReadable, unchanged as sameGraphAccess };
 export const CODE_GRAPH_TOOL = "imperium_code_graph";
 
 type HostReads = "source" | "workspace" | "changed";
@@ -64,6 +66,7 @@ type Binding = { id: string; projectId: string; rev: number; sourceRef: string |
 const graphRoute = ({ id, rev }: Binding, bbProjectId: string): GraphRoute => ({ id, rev, bbProjectId });
 type Card = { attemptId: string; projectId: string; campaign: string; hostId: string | null; state: string;
   current: string | null; role: string | null; pipeline: string | null; version: number | null; stage: string | null; kind: string | null;
+  step: number | null;
   fenceEpoch: number; fenceAttempt: number };
 
 const read = createHostReader({ defaultTimeoutMs: 15_000 });
@@ -77,7 +80,7 @@ function bindingOf(reader: SqlReader, nodeId: string, bbProjectId: string) {
 }
 
 const CARD = `SELECT a.id AS attemptId,t.project_id AS projectId,t.campaign_id AS campaign,a.host_id AS hostId,
-  a.execution_state AS state,t.current_attempt_id AS current,c.role,r.pipeline_id AS pipeline,r.version,c.stage_key AS stage,c.kind,
+  a.execution_state AS state,t.current_attempt_id AS current,c.role,r.pipeline_id AS pipeline,r.version,c.stage_key AS stage,c.kind,c.step,
   a.fence_epoch AS fenceEpoch,a.fence_attempt AS fenceAttempt
   FROM execution_attempt a JOIN task t ON t.id=a.task_id
   LEFT JOIN pipeline_card c ON c.task_id=t.id LEFT JOIN pipeline_run r ON r.campaign_id=t.campaign_id`;
@@ -172,18 +175,25 @@ function portsOf(context: TransportsContext, ports: CodeGraphToolSource): CodeGr
       const changed = await branch.readCopyChangedPaths({ hostId: source.hostId, repository: source.path, request: scope.campaign }, copy.path, commit, { signal });
       return changed.ok ? changed.value : undefined;
     }),
+    schemeBasis: ports.schemeBasis ?? (async (scope, source, copy, signal) => {
+      if (!scope.campaign || source.hostId !== copy.hostId) return undefined;
+      const read = await branch.schemeGraphBasis({ hostId: source.hostId, repository: source.path, request: scope.campaign }, { path: copy.path }, { signal });
+      return read.ok ? read.value : undefined;
+    }),
   };
 }
 
+function resolveAt(context: TransportsContext, reader: SqlReader, threadId: string, projectId: string) {
+  const binding = bindingOf(reader, context.nodeId, projectId);
+  const card = cardOf(reader, context.nodeId, threadId);
+  if (!binding || (card && !cardAllowed(reader, context.nodeId, binding, card))) return undefined;
+  const scope: GraphScope = { projectId: binding.projectId, bbProjectId: projectId,
+    ...(card ? { campaign: card.campaign, hostId: card.hostId } : {}) };
+  return { binding, card, scope };
+}
+
 function resolve(context: TransportsContext, threadId: string, projectId: string) {
-  return context.storage.uow.read(reader => {
-    const binding = bindingOf(reader, context.nodeId, projectId);
-    const card = cardOf(reader, context.nodeId, threadId);
-    if (!binding || (card && !cardAllowed(reader, context.nodeId, binding, card))) return undefined;
-    const scope: GraphScope = { projectId: binding.projectId, bbProjectId: projectId,
-      ...(card ? { campaign: card.campaign, hostId: card.hostId } : {}) };
-    return { binding, card, scope };
-  });
+  return context.storage.uow.read(reader => resolveAt(context, reader, threadId, projectId));
 }
 
 function unchanged(initial: NonNullable<ReturnType<typeof resolve>>, current: ReturnType<typeof resolve>): boolean {

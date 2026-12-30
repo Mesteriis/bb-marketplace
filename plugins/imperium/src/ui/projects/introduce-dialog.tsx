@@ -264,9 +264,11 @@ export function IntroduceDialog({ port, existing, opener, onAnswer, onClose, t =
         {wishError !== undefined && <p id={wishErrorId} role="alert">{wishError}</p>}
         <fieldset disabled={sending}>
           <label className="introduction-check"><input name="map" type="checkbox" checked={flags.map}
-            onChange={(event) => setFlags({ ...flags, map: event.target.checked })} /> {t("projects.introduce.map")}</label>
+            onChange={(event) => setFlags({ ...flags, map: event.target.checked, ...(flags.scheme ? { scheme: event.target.checked } : {}) })} /> {t("projects.introduce.map")}</label>
           <label className="introduction-check"><input name="review" type="checkbox" checked={flags.review}
             onChange={(event) => setFlags({ ...flags, review: event.target.checked })} /> {t("projects.introduce.review")}</label>
+          <label className="introduction-check"><input name="scheme" type="checkbox" checked={flags.map && flags.scheme === true}
+            disabled={!flags.map} onChange={(event) => setFlags({ ...flags, scheme: event.target.checked })} /> {t("projects.introduce.scheme")}</label>
         </fieldset>
         <div data-part="facts">
           <p role="status">{estimate}</p>

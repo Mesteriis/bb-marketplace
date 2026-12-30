@@ -18,7 +18,7 @@ const S1_RPC = words(`task.create task.assign task.transition view.filter view.h
   profile.create profile.edit profile.publish team.limits.set launch.settings.set criteria.modify attempt.start effects.release
   check.run review.verify task.accept node.admit_local freeze_new request_stop`);
 const LAUNCH_RPC = ["launch.unfreeze"];
-const INTRODUCTION_RPC = ["project.introduce"];
+const INTRODUCTION_RPC = ["project.introduce", "project.scheme.compose"];
 /** T1552 (D1184): ежедневные кнопки окна сверх перечня S1. */
 const DAILY_RPC = words(`review.reject task.update task.cancel task.archive project.unbind profile.archive`);
 /** К8 (T1575): управление заявкой конвейера. */
@@ -27,7 +27,7 @@ const PIPELINE_RPC = words(`pipeline.run.create pipeline.run.start pipeline.run.
 const PIPELINE_DEF_RPC = words(`pipeline.create pipeline.save pipeline.copy pipeline.archive`);
 const S1_READS = words(`owner.session.context owner.confirm.read owner.confirm.set view.workspace view.task view.attempt_observation view.journal
   view.diagnostics view.attention view.team view.roster_options view.agents view.roles view.models projects.list projects.candidates projects.inventory projects.ideas`);
-const MAP_RPC = ["projects.map", "projects.map.delete", "projects.map.settings", "projects.code_graph"];
+const MAP_RPC = ["projects.map", "projects.map.delete", "projects.map.settings", "projects.code_graph", "projects.scheme"];
 /** Чтения доски и её диалогов (P4-04b, P4-05b): сверх перечня приёмки 06-1. */
 const BACKUP_RPC = words(`backup.list backup.make backup.restore`);
 const TRANSFER_RPC = words(`export.list export.make import.begin import.chunk import.preview import.apply import.list import.read import.delete request.delete.preview request.delete.apply`);
@@ -65,7 +65,7 @@ describe("подключённые пары приёмки 06-1", () => {
 
   it("вспомогательные RPC: подключённые и ждущие функции, включая запросы и ответы карточки", () => {
     expect(sorted([...AUXILIARY, ...Object.keys(AWAITING_READS)])).toEqual(sorted([...S1_READS, ...BOARD_READS, ...STEP_READS, ...PIPELINE_READS, ...BACKUP_RPC, ...TRANSFER_RPC, ...MAP_RPC, "view.role_resources", "view.profile_trial"]));
-    expect(AUXILIARY).toHaveLength(52);
+    expect(AUXILIARY).toHaveLength(53);
     expect(Object.keys(AWAITING_READS)).toHaveLength(0);
   });
 
@@ -119,15 +119,15 @@ describe("пара вне литерала не достигается", () => {
 
 describe("ожидаемая ревизия на входе (D805, D812)", () => {
   const REQUIRED = words("task.assign task.transition project.bind profile.edit profile.publish profile.archive criteria.modify check.run attempt.start review.verify task.accept request_stop review.reject task.update task.cancel task.archive project.unbind pipeline.run.start pipeline.run.pause pipeline.run.resume pipeline.run.stop pipeline.run.accept pipeline.run.choose pipeline.run.return pipeline.run.repeat pipeline.run.update pipeline.run.delete change.analyze change.decide question.answer");
-  const FORBIDDEN = words("task.create campaign.create role.create role.resources.set role.save role.copy profile.create profile.validate profile.trial team.limits.set launch.settings.set node.admit_local effects.release freeze_new launch.unfreeze pipeline.run.create pipeline.run.delete.selected pipeline.create pipeline.save pipeline.copy pipeline.archive change.create");
+  const FORBIDDEN = words("task.create campaign.create role.create role.resources.set role.save role.copy profile.create profile.validate profile.trial team.limits.set launch.settings.set node.admit_local effects.release freeze_new launch.unfreeze pipeline.run.create pipeline.run.delete.selected pipeline.create pipeline.save pipeline.copy pipeline.archive change.create project.scheme.compose");
   const NONE = words("view.filter view.history result.report project.introduce");
 
-  it("три перечня — по карточке; вместе это 56 операций среза", () => {
+  it("три перечня — по карточке; вместе это 57 операций среза", () => {
     expect(sorted(REVISION_AT_ENTRY.required)).toEqual(sorted(REQUIRED));
     expect(sorted(REVISION_AT_ENTRY.forbidden)).toEqual(sorted(FORBIDDEN));
     expect(sorted(REVISION_AT_ENTRY.none)).toEqual(sorted(NONE));
     const operations = [...new Set([...S1_RPC, ...LAUNCH_RPC, ...INTRODUCTION_RPC, ...DAILY_RPC, ...PIPELINE_RPC, ...PIPELINE_DEF_RPC, "role.resources.set", "role.save", "role.copy", "profile.validate", "profile.trial", ...CONNECTED.tool])];
-    expect(operations).toHaveLength(56);
+    expect(operations).toHaveLength(57);
     expect(sorted([...REQUIRED, ...FORBIDDEN, ...NONE])).toEqual(sorted(operations));
   });
 

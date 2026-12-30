@@ -1,5 +1,6 @@
 // R19: переносимые снимки. Вложенные документы состоят из типизированных полей для чтения.
 import { z } from "zod";
+import { CheckDigestSchema } from "./check-digest.ts";
 import { projectMapShape } from "./introduction-map.ts";
 import { portableCode, transferCode, transferDocument, transferHash, transferIdentifier, transferInteger, transferText } from "./transfer-fields.ts";
 
@@ -60,7 +61,7 @@ export const requestSnapshot = z.strictObject({
   plans: z.array(z.strictObject({ id, revision: num, changes: doc })),
   decisions: z.array(z.strictObject({ id, kind: code, subject: doc, basis: optionalText, affected: doc, at: num })),
   checks: z.array(z.strictObject({ id, taskId: id, run: num, candidate: hash.nullable(), complete: num, simulated: num })),
-  checkResults: z.array(z.strictObject({ runId: id, criterionId: id, evidenceId: id.nullable(), revision: num, text, result: code, reason: optionalText, size: num.nullable(), sha256: digest.nullable() })),
+  checkResults: z.array(z.strictObject({ runId: id, criterionId: id, evidenceId: id.nullable(), revision: num, text, result: code, reason: optionalText, size: num.nullable(), sha256: digest.nullable(), digest: CheckDigestSchema.optional() })),
   acceptance: z.array(z.strictObject({ id, taskId: id, result: code, at: num })),
   stageChecks: z.array(z.strictObject({ taskId: id, step: num, round: num, commit: hash, outcome: code.nullable() })),
   evidence: z.array(z.strictObject({ id, taskId: id, level: code, result: code, commit: hash.nullable(), requirementIds: z.array(id), hash: hash.nullable() })),

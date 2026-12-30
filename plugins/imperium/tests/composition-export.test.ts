@@ -20,6 +20,11 @@ it("владелец получает один проверяемый файл �
   db.run(`INSERT INTO campaign (id, project_id, title, goal, state, created_at, updated_at, created_by) VALUES
     ('c1', 'p', 'Заявка №1', 'Собрать отчёт из /Users/example/private/report.md; контрольный-секрет-экспорта', 'completed', 1, 1, 'seed'),
     ('c2', 'p', 'Чужая заявка', NULL, 'draft', 2, 2, 'seed')`);
+  db.run("INSERT INTO pipeline_run (campaign_id,pipeline_id,branch,state,created_at,updated_at,created_by) VALUES ('c1','p0','fixture','stopped',1,1,'seed')");
+  db.run(`INSERT INTO project_scheme (project_id,scheme_json,updated_at)
+    VALUES ('p','{"blocks":[{"key":"a","title":"Принятая схема проекта","purpose":"Разделяет код","parts":[]}],"rules":[]}',1)`);
+  db.run(`INSERT INTO project_scheme_proposal (campaign_id,project_id,base_json,scheme_json,updated_at)
+    VALUES ('c1','p','{}','{"blocks":[{"key":"b","title":"Проект схемы заявки","purpose":"Меняет разделение","parts":[]}],"rules":[]}',1)`);
   db.run("INSERT INTO task (id, campaign_id, project_id, title, phase, availability, created_at, updated_at, created_by) VALUES ('t1', 'c1', 'p', 'Карточка', 'accepted', 'runnable', 1, 1, 'seed')");
   db.run("INSERT INTO requirement (id, campaign_id, code, text, status, created_at, updated_at, created_by) VALUES ('r1', 'c1', 'R1', 'Проверить итог', 'active', 1, 1, 'seed')");
   db.run("INSERT INTO artifact (id, project_id, task_id, owner_node_id, kind, sha256, size, created_at, updated_at, created_by) VALUES ('a1', 'p', 't1', 'borrowed-node', 'result', ?, 3, 1, 1, 'seed')",
@@ -46,8 +51,12 @@ it("владелец получает один проверяемый файл �
   for (const excluded of ["Чужая заявка", "/Users/example", "контрольный-секрет-экспорта", "переписка", "подпись", "borrowed-node"]) {
     expect(content).not.toContain(excluded);
   }
-  expect((JSON.parse((await h.callRpc("export.make", { scope: "project", id: "p" })).value.content).requests as { request: { id: string } }[])
-    .map(({ request }) => request.id)).toEqual(["c1", "c2"]);
+  const projectContent = (await h.callRpc("export.make", { scope: "project", id: "p" })).value.content as string;
+  expect((JSON.parse(projectContent).requests as { request: { id: string } }[]).map(({ request }) => request.id)).toEqual(["c1", "c2"]);
+  for (const exported of [content, projectContent]) {
+    expect(exported).not.toContain("Принятая схема проекта");
+    expect(exported).not.toContain("Проект схемы заявки");
+  }
   await expect(h.callRpc("export.make", { scope: "project", id: "p" }, { kind: "plugin" })).rejects.toThrow("transport_not_allowed");
 });
 

@@ -25,7 +25,7 @@ export const EXPOSURE = {
   "task.pause": ALL, "task.resume": AGENT, "task.cancel": AGENT, "task.archive": AGENT, "task.dependency_replace": PANEL,
   // К6 (T1575): связь карточек заявки даёт только политика конвейера — ни одним транспортом.
   "task.dependency_add": INTERNAL,
-  "task.estimate.set": AGENT, "task.estimate.get": ALL, "project.bind": PANEL, "project.unbind": PANEL, "project.introduce": PANEL,
+  "task.estimate.set": AGENT, "task.estimate.get": ALL, "project.bind": PANEL, "project.unbind": PANEL, "project.introduce": PANEL, "project.scheme.compose": PANEL,
   "view.filter": ALL, "view.history": ALL, "view.search": ALL, "context.request": ALL,
   "change.create": PANEL, "change.analyze": PANEL, "change.decide": PANEL, "question.ask": AGENT, "question.answer": PANEL,
   "result.report": AGENT, "review.request": AGENT, "review.verify": AGENT, "review.reject": PANEL,

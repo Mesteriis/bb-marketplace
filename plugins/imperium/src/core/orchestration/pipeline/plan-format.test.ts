@@ -22,11 +22,17 @@ describe("формат plan.json в поручении", () => {
   });
 
   it("каждое поле схемы разбора названо своей строкой и есть в образце", () => {
-    expect(Object.keys(PLAN_CARD.shape).sort()).toEqual(["after", "commands", "covers", "estimate", "key", "label", "paths", "role", "title", "what"]);
+    expect(Object.keys(PLAN_CARD.shape).sort()).toEqual(["after", "commands", "covers", "estimate", "key", "label", "paths", "role", "schemeChanges", "title", "what"]);
     // `paths` необязательно: описано словами, в образце его нет.
     for (const field of [...FIELDS, "paths"]) expect(format).toMatch(new RegExp(`^- \`${field}\` — `, "m"));
     const used = (JSON.parse(sample) as { cards: object[] }).cards.flatMap((card) => Object.keys(card));
     expect([...new Set(used)].sort()).toEqual(FIELDS);
+  });
+
+  it("называет только изменения предлагаемой схемы и сохраняет старую подсказку", () => {
+    const words = planFormat({ maxCards: 36, roles: ROLES, schemeChanges: ["block:api"] });
+    expect(words).toContain('- `schemeChanges` — необязательный массив изменений схемы, которые выполняет карточка. Доступны только ключи: ["block:api"].');
+    expect(format).not.toContain("schemeChanges");
   });
 
   it("добавляет covers и путь только для принятой редакции", () => {

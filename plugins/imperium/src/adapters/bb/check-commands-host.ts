@@ -1,6 +1,8 @@
 // К4 (T1575): host-часть проверки командами проекта. Команду называет критерий задачи (план техлида), а не исполнитель; она
 // идёт в рабочей копии карточки со сроком, по сроку снимается вместе с потомками. Без оболочки — где строка есть простой
 // перечень аргументов. Код здесь исполняемый по замыслу (тесты и сборка проекта), поэтому перечня разрешённых программ нет.
+import { createOutputKeeper, digestOf } from "../../../assets/imperium-check.mjs";
+import { CheckDigestSchema } from "../../core/domain/check-digest.ts";
 import * as processSdk from "@get-bb/plugin-sdk/process";
 import { createHash, randomUUID, type Hash } from "node:crypto";
 import { realpathSync } from "node:fs";
@@ -10,6 +12,7 @@ import { delimiter, isAbsolute, join, resolve } from "node:path";
 import { z } from "zod";
 import { servicePlace } from "../../core/domain/service-paths.ts";
 import { KeptCopySchema } from "../../core/ports/file-check.ts";
+import { installChecker } from "./check-runner-host.ts";
 import { cardExcludes } from "./card-excludes.ts";
 import { createGitLaunch, workspaceGit, type GitLaunch } from "./projects-repo-facts-host.ts";
 import { checkoutCheckCopy, restoreCheckWorkspace, withCheckCopy } from "./check-workspace-restore.ts";
@@ -35,9 +38,13 @@ const LOOK_MS = 1000;
 const Command = z.string().min(1).max(MAX_COMMAND_CHARS);
 const Timeout = z.number().int().positive().max(MAX_MS);
 const AttemptId = z.string().min(1).max(128).optional();
-const Output = z.strictObject({ exitCode: z.number().int().nullable(), timedOut: z.boolean(), tail: z.string(), durationMs: z.number().int().nonnegative(), missing: z.boolean() });
+const Output = z.strictObject({ exitCode: z.number().int().nullable(), timedOut: z.boolean(), tail: z.string(), durationMs: z.number().int().nonnegative(), missing: z.boolean(), digest: CheckDigestSchema.optional() });
 
 export const checkCommandsContract = {
+  installChecker: {
+    input: z.strictObject({ text: z.string().min(1).max(512 * 1024), sha256: z.string().regex(/^[0-9a-f]{64}$/) }),
+    output: z.strictObject({ command: z.string().nullable() }),
+  },
   runCheckCommand: {
     input: z.strictObject({ cwd: z.string(), command: Command, timeoutMs: Timeout, attemptId: AttemptId }),
     /** `exitCode` пуст: не запускалась, снята по сроку или сигналом. `missing` — нет самой программы команды. */
@@ -106,12 +113,40 @@ export function argvOf(command: string): string[] | null {
 function ending(bytes: Buffer, dropped: boolean): string {
   const text = bytes.toString("utf8");
   const tail = text.slice(-SENT_CHARS);
-  return !dropped && tail.length === text.length ? tail : tail.slice(tail.indexOf("\n") + 1);
+  if (!dropped && tail.length === text.length) return tail;
+  const line = tail.indexOf("\n");
+  return line === -1 ? "" : tail.slice(line + 1);
+}
+
+/** По обе стороны пропуска keeper мог оставить строку, оборванную посередине значения. */
+function completeOutput(keeper: ReturnType<typeof createOutputKeeper>): string {
+  const text = keeper.text();
+  if (keeper.dropped() === 0) return text;
+  const segments = text.split(/\n(\[Пропущено байт вывода: \d+; строк всего: \d+\])\n/g);
+  if (segments.length === 1) return "";
+  return segments.map((segment, i) => {
+    if (i % 2 !== 0) return segment;
+    const firstLine = segment.indexOf("\n");
+    const start = i === 0 ? 0 : firstLine < 0 ? segment.length : firstLine + 1;
+    const end = i === segments.length - 1 ? segment.length : Math.max(0, segment.lastIndexOf("\n"));
+    return segment.slice(start, end);
+  }).join("\n");
+}
+
+function parseOutput(command: string, ended: Ended, keeper: ReturnType<typeof createOutputKeeper>): Ended {
+  try {
+    const digest = CheckDigestSchema.safeParse(digestOf(command, ended, completeOutput(keeper))).data;
+    return digest === undefined ? ended : { ...ended, digest };
+  } catch {
+    // Отказ разбора не меняет код выхода состоявшейся проверки.
+    return ended;
+  }
 }
 
 /** Ждёт конца команды: срок и отмена снимают дерево; после любого конца — всё, что от команды осталось. */
-function watched(child: Child, offspring: ReturnType<typeof offspringOf>, timeoutMs: number, signal: AbortSignal, kill: Kill, capture?: CheckCapture): Promise<Ended> {
+function watched(child: Child, command: string, offspring: ReturnType<typeof offspringOf>, timeoutMs: number, signal: AbortSignal, kill: Kill, capture?: CheckCapture): Promise<Ended> {
   const startedAt = performance.now();
+  const keeper = createOutputKeeper();
   return new Promise((resolve) => {
     let tail = Buffer.alloc(0);
     let dropped = false;
@@ -123,6 +158,7 @@ function watched(child: Child, offspring: ReturnType<typeof offspringOf>, timeou
     let looking: ReturnType<typeof setTimeout> | undefined;
     let checkedBackground: Promise<void> | undefined;
     const keep = (chunk: Buffer) => {
+      keeper.push(chunk);
       const all = Buffer.concat([tail, chunk]);
       dropped ||= all.length > SENT_BYTES;
       tail = all.subarray(-SENT_BYTES);
@@ -158,8 +194,9 @@ function watched(child: Child, offspring: ReturnType<typeof offspringOf>, timeou
       const text = failure?.message ?? ending(tail, dropped);
       // Вверх: прошедшее меньше миллисекунды — не ноль.
       const durationMs = Math.ceil(performance.now() - startedAt);
+      const ended = { exitCode: exitCode(code), timedOut, tail: text, durationMs };
       void Promise.resolve(checkedBackground).then(offspring.sweep).then(() =>
-        resolve({ exitCode: exitCode(code), timedOut, tail: text, durationMs }));
+        resolve(parseOutput(command, ended, keeper)));
     };
     signal.addEventListener("abort", cancel, { once: true });
     if (signal.aborted) cancel();
@@ -386,6 +423,12 @@ async function retryCheckCommands({ cwd, head, commands, timeoutMs }: Retry, con
   }).catch(() => ({ runs: null }));
 }
 
+function visibleOutcome(ended: Ended, tail: string, missing: boolean): CommandOutcome {
+  const { digest, ...rest } = ended;
+  if (missing || (rest.exitCode === null && !rest.timedOut) || digest === undefined) return { ...rest, tail, missing };
+  return { ...rest, tail, missing, digest };
+}
+
 async function executeCheck({ cwd, command, timeoutMs }: Run, { signal, experimental_paths }: Context,
   { processes = systemProcesses, kill = killProcess, headDrainMs = 30_000 }: CheckCommandDeps,
   record: ReturnType<typeof runRecord>, capture?: CheckCapture): Promise<CommandOutcome> {
@@ -402,12 +445,13 @@ async function executeCheck({ cwd, command, timeoutMs }: Run, { signal, experime
     const { pid } = child;
     const note = (started?: string) => void record.write({ mark, ...(pid === undefined ? {} : { pid }), ...(started === undefined ? {} : { started }) }).catch(() => undefined);
     // Слушатели процесса встают сразу: ждать записи между запуском и ними нельзя.
-    const done = watched(child, offspringOf(pid ?? -1, `${RUN_MARK}=${mark}`, processes, kill, note), timeoutMs, signal, kill, capture);
+    const done = watched(child, command, offspringOf(pid ?? -1, `${RUN_MARK}=${mark}`, processes, kill, note), timeoutMs, signal, kill, capture);
     note();
     const ended = await done;
     const notice = proxyExcluded && ended.exitCode !== 0 ? "\nпрокси с паролем не передан" : "";
     const tail = notice === "" ? ended.tail : ended.tail + (ended.tail.endsWith("\n") || ended.tail === "" ? notice.slice(1) : notice);
-    return { ...ended, tail, missing: ended.exitCode === 127 && (await programMissing(command, cwd, env)) };
+    const missing = ended.exitCode === 127 && (await programMissing(command, cwd, env));
+    return visibleOutcome(ended, tail, missing);
   } finally {
     await Promise.all([record.remove(mark), tools && rm(tools, { recursive: true, force: true })]);
   }
@@ -494,6 +538,7 @@ export function createCheckCommandHandlers(deps: CheckCommandDeps = {}) {
     return next;
   };
   return {
+    installChecker,
     // Два пути к одной копии (через ссылку) — одна очередь.
     runCheckCommand: (input: Run, context: Context, resultKey?: string, capture?: CheckCapture) => {
       const copy = realPath(input.cwd);

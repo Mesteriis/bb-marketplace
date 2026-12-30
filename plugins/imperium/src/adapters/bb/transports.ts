@@ -1,6 +1,7 @@
 // P3C-06: фаза `transports` участка транспортов — RPC панели, инструменты исполнителя и их выдача тредам.
 import { registerAgentConfiguration } from "./agent-config.ts";
 import { registerCodeGraphTool, type CodeGraphToolSource } from "./code-graph-tool.ts";
+import { registerArchitectureTool } from "./architecture-tool.ts";
 import { registerCli } from "./cli.ts";
 import { registerChangeClassifyTool } from "./pipeline-change-tool.ts";
 import { registerIdeaTool } from "./idea-tool.ts";
@@ -23,6 +24,7 @@ export function registerTransports(
   context.registerOptional("cli", () => registerCli(context, threads, sources, ids, host["pipeline.run.pause"]));
   const idea = context.registerOptional("idea", () => registerIdeaTool(context, threads, ids.newCommandId));
   const classify = context.registerOptional("classify", () => registerChangeClassifyTool(context));
+  const architecture = context.registerOptional("architecture", () => registerArchitectureTool(context, threads, graph));
   let graphRegistered: boolean | undefined;
   if (graph) {
     const registerGraph = () => {
@@ -31,5 +33,5 @@ export function registerTransports(
     if (graph.onAvailable) graph.onAvailable(registerGraph);
     else registerGraph();
   }
-  registerAgentConfiguration(context, { idea, classify, codeGraph: graph, codeGraphReady: () => graphRegistered === true });
+  registerAgentConfiguration(context, { idea, classify, architecture, codeGraph: graph, codeGraphReady: () => graphRegistered === true });
 }

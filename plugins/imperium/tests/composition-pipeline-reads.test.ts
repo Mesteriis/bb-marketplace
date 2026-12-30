@@ -37,7 +37,7 @@ async function world(models: readonly string[] = [SONNET, OPUS, HAIKU]) {
 async function seeded() {
   const w = await world();
   await vi.waitFor(() => expect(sql(w.h).all("SELECT id FROM pipeline ORDER BY id"))
-    .toEqual([{ id: "development" }, { id: "existing-project" }, { id: "new-project" }]));
+    .toEqual([{ id: "development" }, { id: "existing-project" }, { id: "new-project" }, { id: "project-scheme" }]));
   return w;
 }
 const run = (w: Awaited<ReturnType<typeof world>>, campaign: string, state: string) => sql(w.h).run(
@@ -55,9 +55,10 @@ describe("чтения конвейеров", () => {
     expect(await w.view("view.pipelines")).toEqual({
       ok: true,
       value: { builtin: null, builtinGaps: [], pipelines: [
-        { pipelineId: "existing-project", name: "Знакомство с проектом", state: "active", version: 1, stageCount: 7, activeRuns: 0, builtinNewer: false },
+        { pipelineId: "existing-project", name: "Знакомство с проектом", state: "active", version: 1, stageCount: 8, activeRuns: 0, builtinNewer: false },
         { pipelineId: "new-project", name: "Новый проект", state: "active", version: 1, stageCount: 8, activeRuns: 0, builtinNewer: false },
         { pipelineId: "development", name: "Разработка", state: "active", version: 1, stageCount: 5, activeRuns: 3, builtinNewer: false },
+        { pipelineId: "project-scheme", name: "Схема проекта", state: "active", version: 1, stageCount: 1, activeRuns: 0, builtinNewer: false },
       ] },
     });
   });
@@ -101,10 +102,10 @@ describe("чтения конвейеров", () => {
     expect((await w.view("view.pipeline", { pipelineId: "development", extra: 1 })).ok).toBe(false);
   });
 
-  it("неполный каталог оставляет три конвейера и помечает отсутствующие модели", async () => {
+  it("неполный каталог оставляет четыре конвейера и помечает отсутствующие модели", async () => {
     const w = await world([SONNET]);
     await vi.waitFor(() => expect(sql(w.h).all("SELECT id FROM pipeline ORDER BY id"))
-      .toEqual([{ id: "development" }, { id: "existing-project" }, { id: "new-project" }]));
+      .toEqual([{ id: "development" }, { id: "existing-project" }, { id: "new-project" }, { id: "project-scheme" }]));
     expect(await w.view("view.pipelines")).toMatchObject({ ok: true, value: { builtin: null, builtinGaps: [] } });
     const answer = await w.view("view.pipeline", { pipelineId: "development" });
     const { stages } = answer.value as { stages: { verify: unknown[] }[] };

@@ -2,11 +2,12 @@ import { useEffect, useState, type ReactNode } from "react";
 import type { ProjectMapView } from "../../core/domain/introduction-map.ts";
 import type { ProjectsPort } from "../ports.ts";
 import { projectsT as t } from "./server-badge.tsx";
-import { CodeGraphView } from "./code-graph-view.tsx";
+import { SchemePanel } from "./scheme-view.tsx";
+import { CodeGraphStatus, CodeGraphView } from "./code-graph-view.tsx";
 import type { CodeGraphViewData } from "../code-graph.ts";
 import { CodeGraphSettings } from "../settings/code-graph-settings.tsx";
 
-type Port = Pick<ProjectsPort, "map" | "removeMap" | "introduce" | "codeGraph">;
+type Port = Pick<ProjectsPort, "map" | "removeMap" | "introduce" | "codeGraph" | "scheme">;
 interface Activity {
   subscribe(listener: () => void): () => void;
   run(runId: string): Promise<{ run: { state: string } }>;
@@ -61,7 +62,7 @@ function Unread({ paths }: { paths: Saved["map"]["unread"] }) {
   </>;
 }
 
-function Details({ saved, checked, graph }: { saved: Saved; checked: boolean; graph?: CodeGraphViewData | undefined }) {
+function Details({ saved, checked, graph, scheme }: { saved: Saved; checked: boolean; graph?: CodeGraphViewData | undefined; scheme?: ReactNode }) {
   const { map, commit, createdAt, incomplete, stale } = saved;
   const titles = new Map(map.parts.map(part => [part.key, part.title]));
   const staleKeys = new Set(stale);
@@ -75,7 +76,10 @@ function Details({ saved, checked, graph }: { saved: Saved; checked: boolean; gr
       {!checked && <p role="status">{t("projects.map.unchecked")}</p>}
     </header>
     <Section title={t("projects.map.overview")}><p>{map.overview}</p></Section>
-    <CodeGraphView parts={map.parts} {...(graph === undefined ? {} : { graph })}/>
+    {scheme === undefined ? <CodeGraphView parts={map.parts} {...(graph === undefined ? {} : { graph })}/> : <>
+      {graph && <CodeGraphStatus graph={graph} showLimits={false}/>}
+      {scheme}
+    </>}
     <Section title={t("projects.map.parts")}>
       <div className="project-map-parts">{map.parts.map(part =>
         <article className="project-map-part" key={part.key} data-stale={staleKeys.has(part.key)}>
@@ -99,6 +103,12 @@ function Details({ saved, checked, graph }: { saved: Saved; checked: boolean; gr
     </Section>
     <Section title={t("projects.map.unread")}><Unread paths={map.unread}/></Section>
   </>;
+}
+
+function schemeFor(projectId: string, port: Port, revision: number, activity?: Activity) {
+  return port.scheme === undefined ? undefined
+    : <SchemePanel projectId={projectId} port={port.scheme} revision={revision}
+      {...(activity === undefined ? {} : { subscribe: activity.subscribe })}/>;
 }
 
 export function ProjectMap({ projectId, port, activity }: { projectId: string; port: Port; activity?: Activity }) {
@@ -176,12 +186,13 @@ export function ProjectMap({ projectId, port, activity }: { projectId: string; p
   }
 
   const saved = view?.saved;
+  const scheme = schemeFor(projectId, port, revision, activity);
   return <article className="project-map" aria-label={t("projects.map.title")}>
     <style>{styles}</style>
     {error && <p role="alert">{t("projects.map.error")}</p>}
     {deleteError && <p role="alert">{t("projects.map.deleteError")}</p>}
     {view === undefined ? !error && <p role="status">{t("projects.map.loading")}</p>
-      : saved ? <Details saved={saved} checked={view.checked} graph={view.graph}/> : <>
+      : saved ? <Details saved={saved} checked={view.checked} graph={view.graph} scheme={scheme}/> : <>
         <p>{t("projects.map.empty")}</p>
         {view.graph && <CodeGraphView parts={[]} graph={view.graph}/>}
       </>}

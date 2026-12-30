@@ -93,6 +93,32 @@ it("предпросмотр без записи, импорт пережива�
   expect(saved(restarted)).toEqual({ n: 0 });
 });
 
+it("переносит сводку проверки в историческую заявку", async () => {
+  const h = host();
+  await start(h, { presence: exportPresence });
+  seed(h, "checked", "Проверенная заявка");
+  sql(h).run("INSERT INTO project(id,name,created_at,updated_at,created_by) VALUES ('p','Стенд',1,1,'seed')");
+  sql(h).run("UPDATE campaign SET project_id='p' WHERE id='checked'");
+  sql(h).run("INSERT INTO task(id,campaign_id,project_id,title,phase,availability,created_at,updated_at,created_by) VALUES ('card','checked','p','Карточка','review','runnable',1,1,'seed')");
+  sql(h).run("INSERT INTO check_run(run_id,task_id,attempt_id,run_no,command_id,simulated,complete,version_sources_json,created_at,updated_at,created_by) VALUES ('check','card','attempt',1,'cmd',0,0,'{}',1,1,'seed')");
+  sql(h).run("INSERT INTO check_result(run_id,criterion_id,criterion_version,criterion_text,result,created_at,updated_at,created_by) VALUES ('check','k1',1,'Тесты','fail',1,1,'seed')");
+  const digest = { tool: "vitest", unit: "tests", passed: 5, failed: 1, skipped: 0, warnings: null,
+    failures: [{ name: "Пустой ответ", text: "Ожидался объект, получен null" }], more: [], hidden: 0, lines: 30 };
+  sql(h).run("INSERT INTO check_command_output(run_id,criterion_id,command,exit_code,timed_out,tail,duration_ms,digest_json,created_at,updated_at,created_by) VALUES ('check','k1','npm test',1,0,'Подробный хвост',40,?,1,1,'seed')", [JSON.stringify(digest)]);
+  const content = await file(h, "checked");
+  expect(JSON.parse(content).requests[0].checkResults).toMatchObject([{ digest: {
+    tool: "vitest", passed: 5, failed: 1, failures: [{ name: "Пустой ответ", text: "Ожидался объект, получен null" }],
+  } }]);
+  await h.unload();
+  const archive = host();
+  await start(archive, { presence: exportPresence });
+  const { token, preview } = await upload(archive, content);
+  expect(await apply(archive, token, preview)).toEqual({ ok: true, value: { imported: 1, skipped: 0 } });
+  expect(await archive.callRpc("import.read", { id: "checked" })).toMatchObject({ ok: true, value: {
+    checkResults: [{ digest: { passed: 5, failed: 1, failures: [{ name: "Пустой ответ", text: "Ожидался объект, получен null" }] } }],
+  } });
+});
+
 it("без действующего допущенного свидетельства интерфейса импорт после предпросмотра не пишет", async () => {
   const source = host();
   await start(source, { presence: exportPresence });

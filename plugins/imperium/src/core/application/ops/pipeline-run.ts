@@ -1,3 +1,4 @@
+import { SCHEME_PIPELINE } from "../../domain/project-scheme.ts";
 import { activeRequestBinding } from "../../storage/pipeline-introduction.ts";
 import { INTRODUCTION_BINDING_LOST, INTRODUCTION_PIPELINE, isIntroduction } from "../../domain/introduction.ts";
 import { retireDamagedChoices } from "../../storage/change-alternatives.ts";
@@ -6,6 +7,7 @@ import { pendingChangeRevision, hasOpenProposal, damagedChange } from "../../sto
 // остановка. Пуски держит состояние заявки: шаг конвейера вне `running` ничего не пускает.
 // Записи прогона — за портом `ports/pipeline-runs.ts`.
 import { isReviewIdea } from "../../storage/review-ideas.ts";
+import { recordSchemeConflictIdeas } from "../scheme-conflict-ideas.ts";
 import { wasReplacedOffer } from "../../storage/pipeline-whole-check.ts";
 import { requirementsVersion } from "../../storage/pipeline-requirements.ts";
 import { z } from "zod";
@@ -70,7 +72,7 @@ export const RUN_CREATE_PAYLOAD = z.strictObject({
 export const stamp = (ctx: OperationContext): RunStamp => ({ actor: ctx.actor.id, now: ctx.now });
 
 function ordinaryPipeline(ctx: OperationContext, id: string): void {
-  if (id === INTRODUCTION_PIPELINE) reject("pipeline_not_found");
+  if (id === INTRODUCTION_PIPELINE || id === SCHEME_PIPELINE) reject("pipeline_not_found");
   const row = ctx.tx.get<{ body_json: string }>(
     "SELECT v.body_json FROM pipeline p JOIN pipeline_version v ON v.pipeline_id = p.id AND v.version = p.head_version WHERE p.id = ?", [id],
   );
@@ -310,7 +312,8 @@ const accept = (deps: PipelineRunDeps): OperationHandler => (ctx) => {
   const { id, payload, run } = merged ? mergedTarget(ctx, deps) : acceptRunTarget(ctx, deps);
   if (!payload.merge && run.merging_head != null) return rejectTemporary("merge_pending");
   const marked = requirementsVersion(ctx.tx, id) === 1;
-  deps.runs.finish(ctx.tx, id, decided(payload.merge, seen, marked), stamp(ctx), undefined, marked ? ctx.envelope.command_id : undefined);
+  const conflicts = deps.runs.finish(ctx.tx, id, decided(payload.merge, seen, marked), stamp(ctx), undefined, marked ? ctx.envelope.command_id : undefined);
+  recordSchemeConflictIdeas(ctx.tx, { nodeId: deps.nodeId, runs: deps.runs, contract: deps.contract, newId: ctx.newId }, id, conflicts, ctx.now);
   const after = deps.runs.run(ctx.tx, id)!;
   return { entityRefs: [{ type: "pipeline_run", id, rev: after.rev }], newRev: after.rev, payload: { merge: payload.merge, to: after.state } };
 };

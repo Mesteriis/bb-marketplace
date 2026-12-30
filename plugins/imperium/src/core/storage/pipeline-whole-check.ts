@@ -1,3 +1,4 @@
+import type { CheckDigest } from "../domain/check-digest.ts";
 import { blocksPerformance, performanceAsRemark, type QualityReport } from "../domain/quality-report.ts";
 import type { SqlReader } from "./sql-port.ts";
 import { readJson } from "./pipeline-requirement-plan.ts";
@@ -16,6 +17,8 @@ export interface CheckCommand {
 export interface CommandResult {
   readonly exitCode: number | null;
   readonly timedOut: boolean;
+  readonly durationMs?: number;
+  readonly digest?: CheckDigest;
 }
 
 export interface WholeCheckReport {
@@ -24,6 +27,7 @@ export interface WholeCheckReport {
   readonly basis?: string;
   readonly tailHash?: string;
   readonly outcome: "pass" | "fail";
+  readonly architecture?: { readonly failed: boolean; readonly note: string };
   readonly quality?: {
     readonly startedAt: number;
     readonly endedAt: number;
@@ -47,7 +51,7 @@ export function withAdvisoryWholeQuality(report: WholeCheckReport, quality: Whol
   const passedAdvisory = performanceFailure && !failedBenchmark;
   return {
     ...report,
-    outcome: passedAdvisory ? report.checks.some(failedCommand) ? "fail" : "pass" : failedBenchmark ? "fail" : report.outcome,
+    outcome: passedAdvisory ? (report.architecture?.failed || report.checks.some(failedCommand) ? "fail" : "pass") : failedBenchmark ? "fail" : report.outcome,
     quality: {
       ...quality, outcome: passedAdvisory ? "pass" : quality.outcome,
       report: { ...quality.report, findings },

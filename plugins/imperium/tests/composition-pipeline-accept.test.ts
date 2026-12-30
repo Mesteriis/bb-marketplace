@@ -17,6 +17,7 @@ import type { PresenceAnswer } from "../src/adapters/bb/owner-presence.ts";
 import { pipelineRunsPort } from "../src/core/orchestration/pipeline/run-port.ts";
 import { addCard, patchCard, patchRun, readRun, saveVersion, setRunState } from "../src/core/orchestration/pipeline/store.ts";
 import { saveCheckedResult, wholeCheckOf } from "../src/core/orchestration/pipeline/whole-check.ts";
+import { acceptProposedScheme, beginSchemeProposal, proposeScheme, readScheme, saveScheme } from "../src/core/storage/project-scheme.ts";
 import { disposeStorageHosts } from "./support/fake-storage-host.ts";
 import { createSandbox, type Sandbox } from "./support/p3c-repo-facts.ts";
 import { booted, seed, unloadWorlds, type World } from "./support/root-world.ts";
@@ -195,6 +196,38 @@ const DONE = { state: "done", result: "merged", wait_reason: null };
 const OK_HASH = "a12b7cb43c9d9134b5bb1b35e9096b66775d9e92e7611d1cc92b02edd6782a87";
 
 describe("принять итог", () => {
+  it.each([false, true])("вторая заявка с конфликтом схемы закрывается и оставляет одну идею из ревью, потеря ответа %s", async lose => {
+    const w = await world();
+    expect(w.t.storage().uow.run(tx => {
+      const block = { key: "api", title: "Вход", purpose: "Принимает", parts: [] };
+      saveScheme(tx, "p1", { blocks: [block], rules: [] }, 1);
+      tx.run("INSERT INTO campaign (id,project_id,title,state,created_at,updated_at,created_by) VALUES ('first-design','p1','Первая схема','active',1,1,'seed')");
+      tx.run("INSERT INTO pipeline_run (campaign_id,pipeline_id,version,branch,state,created_at,updated_at,created_by) VALUES ('first-design','short',1,'imperium/first-design','running',1,1,'seed')");
+      beginSchemeProposal(tx, "first-design", "p1", 2);
+      beginSchemeProposal(tx, w.id, "p1", 2);
+      expect(proposeScheme(tx, "first-design", [{ op: "put_block", block: { ...block, title: "Публичный API" }, why: "Уточнить имя" }], 3).ok).toBe(true);
+      expect(proposeScheme(tx, w.id, [{ op: "put_block", block: { ...block, title: "Порт API" }, why: "Разделить входы" }], 3).ok).toBe(true);
+      expect(acceptProposedScheme(tx, "first-design", 4)).toEqual([]);
+    })).toMatchObject({ ok: true });
+    const body = await w.body(true);
+    if (lose) {
+      w.around.lose = "answer";
+      expect(await w.call("pipeline.run.accept", body)).toMatchObject({ status: "unknown", error: { code: "outcome_unknown" } });
+      w.around.lose = undefined;
+      await w.t.reload();
+    }
+    expect(await w.call("pipeline.run.accept", body)).toMatchObject(MERGED);
+    expect(await w.call("pipeline.run.accept", body)).toMatchObject(MERGED);
+    expect(w.run()).toMatchObject(DONE);
+    expect(readScheme(w.t.port, "p1")?.blocks).toEqual([{ key: "api", title: "Публичный API", purpose: "Принимает", parts: [] }]);
+    expect(w.t.port.all(`SELECT c.title, c.goal, r.state, c.project_id AS project, json_extract(o.value,'$.runId') AS origin
+      FROM campaign c JOIN pipeline_run r ON r.campaign_id=c.id JOIN meta m ON m.key='review-idea:'||c.id
+      JOIN meta o ON o.key='review-origin:'||c.id`)).toEqual([{
+      title: "Конфликт схемы: Порт API", project: "p1", origin: w.id, state: "backlog",
+      goal: "Заявка «Список дел».\nБлок: api.\nПредложение: Порт API.\nНазначение: Принимает.\nОбоснование: Разделить входы.\nПричина: блок уже изменён в принятой схеме.",
+    }]);
+  }, 30_000);
+
   it("сверяет 250 файлов Git порциями и после предела продолжает меньшей порцией", async () => {
     const w = await world(() => () => undefined);
     const ids = Array.from({ length: 250 }, (_, i) => `batch-${String(i + 1).padStart(3, "0")}`);

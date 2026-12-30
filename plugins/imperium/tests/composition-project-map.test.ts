@@ -1,3 +1,5 @@
+import { beginGraphJob, finishGraphJob, nextGraphJob, queueGraph, saveGraph } from "../src/core/storage/code-graph.ts";
+import { beginSchemeProposal, proposeScheme, saveScheme } from "../src/core/storage/project-scheme.ts";
 import { projectSourceKey } from "../src/adapters/bb/pipeline-files.ts";
 import { afterAll, afterEach, beforeEach, expect, it, vi } from "vitest";
 import { projectMapRecorder } from "../src/core/orchestration/pipeline/project-map-record.ts";
@@ -44,8 +46,8 @@ function write(work: (tx: Tx) => void): void {
 const saved = () => readProjectMap(db.port, "p");
 const save = () => write(tx => saveProjectMap(tx, { projectId: "p", runId: "intro", commit: original, map, now: 10 }));
 
-it("миграции 20 → 22 сохраняют существующие проекты и добавляют карту", () => {
-  expect(db.port.get("SELECT value FROM meta WHERE key = 'schema_version'")).toEqual({ value: "22" });
+it("миграции 20 → 24 сохраняют существующие проекты и добавляют карту", () => {
+  expect(db.port.get("SELECT value FROM meta WHERE key = 'schema_version'")).toEqual({ value: "24" });
   expect(db.port.get("SELECT name FROM project WHERE id = 'p'")).toEqual({ name: "Склад" });
   save();
   expect(saved()).toMatchObject({ commit: "1111111111111111111111111111111111111111", createdAt: 10, stale: new Set(), incomplete: false });
@@ -68,8 +70,10 @@ it("удаление заявки сохраняет карту, отдельн�
   write(tx => { expect(deleteRequest(tx, "intro", { now: 20, actor: "owner" })).toMatchObject({ ok: true }); });
   expect(db.port.get("SELECT id FROM campaign WHERE id='intro'")).toBeUndefined();
   expect(saved()?.map.overview).toBe("Первая карта");
+  db.port.run("INSERT INTO project_scheme (project_id,scheme_json,updated_at) VALUES ('p','{\"blocks\":[],\"rules\":[]}',1)");
   write(tx => deleteProjectMap(tx, "p"));
   expect(saved()).toBeUndefined();
+  expect(db.port.get("SELECT project_id FROM project_scheme")).toBeUndefined();
 });
 
 it("только полный набор принятых отчётов текущего круга заменяет карту", () => {
@@ -201,6 +205,7 @@ it("чтение и удаление карты закрыты, когда пр�
     saveProjectMap(tx, { projectId: "p1", runId: "intro", commit: original, now: 10, map }))).toMatchObject({ ok: true });
   expect(await t.h.callRpc("projects.list", {})).toEqual({ ok: true, value: [] });
   expect(await t.h.callRpc("projects.map", { projectId: "p1" })).toEqual({ ok: false, code: "not_found" });
+  expect(await t.h.callRpc("projects.scheme", { projectId: "p1" })).toEqual({ ok: false, code: "not_found" });
   expect(await t.h.callRpc("projects.map.delete", { projectId: "p1", fingerprint: "a".repeat(64) }))
     .toEqual({ ok: false, code: "not_found" });
   expect(readProjectMap(port, "p1")?.map.overview).toBe("Первая карта");
@@ -233,4 +238,98 @@ it("владелец меняет настройку карты через RPC �
   expect(await settings(true)).toEqual({ ok: true, value: { enabled: true, editable: true } });
   await expect(t.h.callRpc("projects.map.settings", { projectId: "p1", enabled: false }, { kind: "plugin" }))
     .rejects.toThrow("transport_not_allowed");
+});
+
+it("зарегистрированное чтение схемы показывает части до составления", async () => {
+  const { h } = await owned();
+  const part = { key: "api", title: "Приём", purpose: "Описание", paths: ["src/api.ts"], mainFiles: [], dependsOn: [], tests: [] };
+  const port = sql(h);
+  expect(createUnitOfWork(port, () => null).run(tx =>
+    saveProjectMap(tx, { projectId: "p1", runId: "intro", commit: original, now: 10, map: { ...map, parts: [part] } })).ok).toBe(true);
+  expect(await h.callRpc("projects.scheme", { projectId: "p1" })).toMatchObject({
+    ok: true, value: { composed: false, nodes: [{ id: "p:api", title: "Приём", size: 1 }],
+      links: [], placed: { nodes: [{ id: "p:api", x: 12, y: 12 }] } },
+  });
+});
+
+it("показывает взаимную связь блоков, части блока и непривязанную часть, тестовые связи считаются по переключателю", async () => {
+  const { h } = await owned();
+  const port = sql(h);
+  port.run(`INSERT INTO project_binding(id,project_id,node_id,bb_project_id,state,created_at,updated_at,created_by)
+    VALUES ('b1','p1',?,'bb-map','active',1,1,'seed')`, [meta(h, "node_id")]);
+  const sourceKey = projectSourceKey({ type: "local_path", hostId: "host-own", path: "/srv/bb-map" });
+  expect(createUnitOfWork(port, () => null).run(tx => {
+    saveProjectMap(tx, { projectId: "p1", runId: "intro", bindingId: "b1", sourceKey, commit: original, now: 10,
+      map: { ...map, parts: [{ ...a, paths: ["a.ts", "a.test.ts"] }, b, { ...a, key: "c", title: "Импорт", paths: ["c.ts"], mainFiles: [] }] } });
+    saveScheme(tx, "p1", { blocks: [
+      { key: "api", title: "Веб", purpose: "Описание", parts: ["a"] },
+      { key: "core", title: "Ядро", purpose: "Описание", parts: ["b"] },
+    ], rules: [] }, 10);
+    queueGraph(tx, "p1", original, 10);
+    const lease = beginGraphJob(tx, nextGraphJob(tx)!, { token: "lease", bindingId: "b1", sourceKey, commit: original })!;
+    saveGraph(tx, "p1", "fixture", { ok: true, commit: original, files: [
+      { from: "a.ts", to: "b.ts", line: 12 }, { from: "b.ts", to: "a.ts", line: 5 }, { from: "a.test.ts", to: "b.ts", line: 7 },
+    ], counts: { files: 3, symbols: 0, edges: 3 }, bytes: 42, ms: 1 }, 11);
+    finishGraphJob(tx, lease);
+  }).ok).toBe(true);
+  const scope = { projectId: "p1" };
+  expect(await h.callRpc("projects.scheme", scope)).toMatchObject({ ok: true, value: {
+    composed: true, checked: true, nodes: [{ id: "b:api", size: 1 }, { id: "b:core", size: 1 },
+      { id: "unassigned", target: { kind: "unassigned" }, size: 1 }],
+    links: [{ a: "b:api", b: "b:core", count: 1, back: 1, sample: [
+      { from: "a.ts", to: "b.ts", line: 12 }, { from: "b.ts", to: "a.ts", line: 5 },
+    ] }],
+  } });
+  expect(await h.callRpc("projects.scheme", { ...scope, includeTests: true })).toMatchObject({ ok: true, value: {
+    links: [{ a: "b:api", b: "b:core", count: 2, back: 1 }],
+  } });
+  expect(await h.callRpc("projects.scheme", { ...scope, selection: { kind: "block", id: "api" } })).toMatchObject({
+    ok: true, value: { title: "Веб", nodes: [{ id: "p:a", size: 2 }], links: [] },
+  });
+  expect(await h.callRpc("projects.scheme", { ...scope, selection: { kind: "unassigned" } })).toMatchObject({
+    ok: true, value: { nodes: [{ id: "p:c", title: "Импорт", size: 1 }], links: [] },
+  });
+});
+
+it("чтение схемы выбирает только предложение указанной заявки своего проекта", async () => {
+  const { h } = await owned();
+  const port = sql(h);
+  for (const [run, project, title] of [["c1", "p1", "К"], ["r2", "p1", "Веб"], ["foreign", "p2", "Чужая"]]) {
+    port.run("INSERT OR IGNORE INTO project(id,name,created_at,updated_at,created_by) VALUES (?,?,1,1,'seed')", [project, project]);
+    port.run("INSERT OR IGNORE INTO campaign(id,project_id,title,state,created_at,updated_at,created_by) VALUES (?,?,?,'active',1,1,'seed')", [run, project, title]);
+    port.run(`INSERT INTO pipeline_run(campaign_id,pipeline_id,version,branch,state,created_at,updated_at,created_by)
+      VALUES (?,'development',1,'fixture','running',1,1,'seed')`, [run]);
+  }
+  expect(createUnitOfWork(port, () => null).run(tx => {
+    for (const project of ["p1", "p2"]) {
+      saveProjectMap(tx, { projectId: project, runId: "intro", commit: original, now: 10, map });
+      saveScheme(tx, project, { blocks: [{ key: "api", title: "Приём", purpose: "", parts: ["a"] }], rules: [] }, 10);
+    }
+    for (const [run, project, title] of [["c1", "p1", "Первый"], ["r2", "p1", "Веб-вход"], ["foreign", "p2", "Чужой"]]) {
+      beginSchemeProposal(tx, run!, project!, 11);
+      expect(proposeScheme(tx, run!, [{ op: "put_block", why: "Разделение", block: {
+        key: "api", title: title!, purpose: "", parts: ["a"],
+      } }], 12).ok).toBe(true);
+    }
+    expect(proposeScheme(tx, "r2", [
+      { op: "put_block", why: "Выделить ядро", block: { key: "core", title: "Ядро", purpose: "", parts: ["b"] } },
+      { op: "put_rule", rule: { from: "api", to: "core", state: "allowed", why: "Передача заявки" } },
+    ], 13, true).ok).toBe(true);
+  }).ok).toBe(true);
+  const scope = { projectId: "p1" };
+  expect(await h.callRpc("projects.scheme", scope)).toMatchObject({ ok: true, value: {
+    proposals: [{ id: "c1", title: "К" }, { id: "r2", title: "Веб" }], nodes: [{ title: "Приём" }, { id: "unassigned" }],
+  } });
+  expect(await h.callRpc("projects.scheme", { ...scope, variant: { kind: "proposed", runId: "r2" } }))
+    .toMatchObject({ ok: true, value: {
+      nodes: [{ title: "Веб-вход" }, { title: "Ядро" }],
+      rules: [{ from: "b:api", to: "b:core", state: "allowed", why: "Передача заявки" }],
+      placed: { lines: [{ a: "b:api", b: "b:core", count: 0 }] },
+    } });
+  expect(await h.callRpc("projects.scheme", { ...scope, variant: { kind: "difference", runId: "r2" } }))
+    .toMatchObject({ ok: true, value: { difference: { diff: { blocks: { changed: [{
+      before: { title: "Приём" }, after: { title: "Веб-вход" },
+    }] } } } } });
+  expect(await h.callRpc("projects.scheme", { ...scope, variant: { kind: "proposed", runId: "foreign" } }))
+    .toEqual({ ok: false, code: "not_found" });
 });

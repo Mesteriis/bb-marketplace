@@ -87,7 +87,7 @@ describe("вызов публикации с ячейкой каталога", (
     expect(throwing.cell()).toBeUndefined();
   });
 
-  it.each(["pipeline.run.create", "pipeline.run.start", "pipeline.run.resume"])("%s публикует профили заявки — каталог в ячейке", async (name) => {
+  it.each(["pipeline.run.create", "pipeline.run.start", "pipeline.run.resume", "project.scheme.compose"])("%s публикует профили заявки — каталог в ячейке", async (name) => {
     const seen: unknown[] = [];
     const catalog = started(sdk(providers, answers), () => (seen.push(catalog.cell()), { status: "ok" }) as never);
     await catalog.execute({ name }, evidence);

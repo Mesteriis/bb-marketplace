@@ -68,6 +68,7 @@ export const PAYLOAD_SCHEMAS: Readonly<Record<CatalogOperation, z.ZodType>> = {
     project_id: identifier.optional(), new_project_name: z.string().optional(), node_id: identifier, bb_project_id: identifier,
   }),
   "project.introduce": PROJECT_INTRODUCE_PAYLOAD,
+  "project.scheme.compose": nothing,
   "project.unbind": z.strictObject({ binding_id: identifier }),
   "campaign.create": CAMPAIGN_CREATE_PAYLOAD,
   "question.answer": REQUIREMENT_CHOICE_ANSWER,

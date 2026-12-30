@@ -7,6 +7,7 @@ import { acceptTarget } from "../../src/core/application/ops/task.ts";
 import type { CommandActor } from "../../src/core/application/envelope.ts";
 import { checkRunGoal } from "../../src/core/application/ops/checks.ts";
 import type { Result } from "../../src/core/application/result.ts";
+import type { CommandRun } from "../../src/core/ports/file-check.ts";
 import type { Sanitizer } from "../../src/core/storage/sanitizer.ts";
 import { OWNER } from "./ops-kit.ts";
 import { checksWorld, type Register, type Send } from "./checks-kit.ts";
@@ -23,7 +24,7 @@ export interface HostState {
   /** Есть ли рабочая копия на host; `"unknown"` — host не отвечает, `"unanswered"` — пути нет в ответе. */
   rootExists: boolean | "unknown" | "unanswered";
   /** К4: исход команды проверки по её тексту; строка — host не ответил. Нет ключа — код 0. */
-  commands: Record<string, { exitCode: number | null; timedOut?: boolean; tail?: string; durationMs?: number; missing?: boolean } | string>;
+  commands: Record<string, Pick<CommandRun, "exitCode"> & Partial<CommandRun> | string>;
   /** Пока не разрешён — команда «идёт». */
   gate?: Promise<void> | undefined;
   /** К4: отпечаток рабочей копии; `null` — не читается. */
