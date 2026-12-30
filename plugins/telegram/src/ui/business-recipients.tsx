@@ -72,7 +72,7 @@ export function SelectedPrivateChats({ selected, known, find, change, label = "F
         onClick={() => change([...selected, id])}>{fill(tr("Select {0}"), [<bdi>{name}</bdi>])}</button>
     </li>)}</ul>}
     {!!selected.length && <ul aria-label={tr("Selected private chats")}>{selected.map((id) => <li key={id}>
-      <button type="button" className="mtg-action" onClick={() => change(selected.filter((entry) => entry !== id))}>{fill(tr("Remove {0}"), [<bdi>{names[id] ?? known.find((row) => row.id === id)?.name ?? tr("Chat {0}", [id])}</bdi>])}
+      <button type="button" className="mtg-action" onClick={() => change(selected.filter((entry) => entry !== id))}>{fill(tr("Remove {0} from the list"), [<bdi>{names[id] ?? known.find((row) => row.id === id)?.name ?? tr("Chat {0}", [id])}</bdi>])}
       </button>
     </li>)}</ul>}
   </>;

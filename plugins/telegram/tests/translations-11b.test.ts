@@ -3,6 +3,9 @@ import { expect, test } from "vitest";
 import ru from "../src/ui/i18n/ru.json";
 
 const expected: Record<string, string> = {
+  "Confirm sign-out of other devices": "Завершить другие сеансы",
+  "Remove {0}": "Удалить {0}",
+  "Remove {0} from the list": "Убрать {0} из списка",
   "Telegram session confirmed.": "Сеанс Telegram подтверждён.",
   "The session changed. Review the refreshed devices.": "Сеанс изменился. Проверьте обновлённый список устройств.",
   "Telegram did not confirm this session. Refresh the list before retrying.": "Telegram не подтвердил этот сеанс. Обновите список перед повтором.",

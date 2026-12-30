@@ -19,7 +19,7 @@ test.each([["en", "Load links", "Delete link", "Delete the link Order?"],
   expect(screen.getByText(question).tagName).toBe("P");
 });
 
-test.each([["en", "Find chats", "Select Anna", "Remove Boris"], ["ru", "Найти чаты", "Выбрать Anna", "Убрать Boris"]] as const)(
+test.each([["en", "Find chats", "Select Anna", "Remove Boris from the list"], ["ru", "Найти чаты", "Выбрать Anna", "Убрать Boris из списка"]] as const)(
   "names the recipient buttons in one phrase (%s)", async (language, find, select, remove) => {
   const view = render(<TelegramLocaleProvider preference={language}><SelectedPrivateChats selected={["2"]} known={[{ id: "2", name: "Boris" }]}
     find={async () => [{ id: "1", name: "Anna" }]} change={vi.fn()} /></TelegramLocaleProvider>);

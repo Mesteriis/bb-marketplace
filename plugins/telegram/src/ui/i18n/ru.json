@@ -1083,7 +1083,7 @@
   "Confirm showing stories": "Показывать мои истории",
   "Confirm sign-in": "Подтвердить вход",
   "Confirm sign-out": "Завершить сеанс",
-  "Confirm sign-out of other devices": "Выйти на других устройствах",
+  "Confirm sign-out of other devices": "Завершить другие сеансы",
   "Confirm Stars payment": "Оплатить звёздами",
   "Confirm Stars reaction": "Отправить платную реакцию",
   "Confirm Stars subscription": "Оформить подписку за звёзды",
@@ -3869,7 +3869,7 @@
   "Remove username": "Удалить имя пользователя",
   "Remove your personal channel from your Telegram profile?": "Убрать личный канал из профиля Telegram?",
   "Remove your Telegram emoji status?": "Убрать ваш эмодзи-статус в Telegram?",
-  "Remove {0}": "Убрать {0}",
+  "Remove {0}": "Удалить {0}",
   "Remove {0} from recent chats": "Убрать {0} из недавних чатов",
   "Remove {0} from recent searches": "Удалить {0} из последних поисков",
   "Remove {0} from selection": "Удалить {0} из выбора",
@@ -6549,5 +6549,6 @@
   "Delete the link {0}?": "Удалить ссылку {0}?",
   "Select {0}": "Выбрать {0}",
   "Opening period {0}": "Период открытия {0}",
-  "Remove period {0}": "Убрать период {0}"
+  "Remove period {0}": "Убрать период {0}",
+  "Remove {0} from the list": "Убрать {0} из списка"
 }
