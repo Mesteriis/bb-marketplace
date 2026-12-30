@@ -66,7 +66,7 @@ function connection(dir: string) {
   }
 }
 
-type FileStorage = TestStorage & { readonly dir: string };
+type FileStorage = Omit<TestStorage, "image"> & { readonly dir: string };
 
 export function withFileWriter(dir: string, fn: (storage: FileStorage) => void): void {
   const storage = connection(dir);

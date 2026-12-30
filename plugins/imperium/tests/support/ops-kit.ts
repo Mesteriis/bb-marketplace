@@ -381,9 +381,19 @@ export function ownerEvidence(env: Env) {
   return createTestEvidence(env.st, { signer, ownerProof: { crypto: env.crypto, envMode: () => env.envMode } }, env.clock);
 }
 
-export function createOpsKit(options: KitOptions = {}): Kit {
+let migrated: Uint8Array | undefined;
+
+/** Миграции идут один раз на файл тестов: дальше каждый набор получает свою копию готовой базы. */
+function migratedStorage(): TestStorage {
+  if (migrated !== undefined) return createTestStorage(migrated);
   const st = createTestStorage();
   if (!runMigrations({ holdBreaking: false, port: st.port, host: st.host, defs: MIGRATION_DEFS, now: () => 0 }).ok) throw new Error("migrations");
+  migrated = st.image();
+  return st;
+}
+
+export function createOpsKit(options: KitOptions = {}): Kit {
+  const st = migratedStorage();
   const clock = { now: 10_000 };
   const subjects = createTestSubjects(st, options, clock);
   const { uow, app } = buildApp(st, options, clock, subjects);
