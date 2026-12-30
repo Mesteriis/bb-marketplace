@@ -216,7 +216,7 @@ export function ChatEvents({ chatId, load, loadActors, openMessage, openTopic, r
       {page && !page.events.length && !page.next && <p>{tr("No matching recent actions.")}</p>}
       {!!page?.events.length && <ol aria-label={tr("Recent Telegram actions")} className="mtg-scheduled-list">
         {page.events.map((event) => <li key={event.id}>
-          <bdi>{event.actor}</bdi> · {event.action}
+          <bdi>{event.actor}</bdi> · {tr(event.action)}
           {event.detail && <p>{event.detail}</p>}
           {event.topic && <p><bdi>{event.topic.name}</bdi></p>}
           {event.member && <p>{tr("Affected member ")}<bdi>{event.member}</bdi></p>}
