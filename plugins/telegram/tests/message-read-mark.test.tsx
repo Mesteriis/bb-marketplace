@@ -29,11 +29,12 @@ const messages = [{ id: "6", text: "First unread fixture", author: "Fixture", ti
   { id: "7", text: "Second unread fixture", author: "Fixture", time: "" }];
 const history = { before: null, messages, readInbox: 5, unreadCount: 2 };
 
-async function mount(subPath: string) {
+async function mount(subPath: string, rows: readonly object[] = messages) {
   const app = await loadPluginApp(() => import("../app.tsx"));
   const panel = app.navPanels.find(({ id }) => id === "telegram")!;
   const asked: { method: string; payload: unknown }[] = [];
-  const answers: Record<string, unknown> = { notificationChat: chat, messageContext: messages, history, unreadHistory: history,
+  const page = { ...history, messages: rows };
+  const answers: Record<string, unknown> = { notificationChat: chat, messageContext: rows, history: page, unreadHistory: page,
     chatPage: { chats: [chat], nextOffset: null }, markHistoryRead: true };
   const view = renderSlot(panel, { subPath }, { rpc: {
     status: () => ({ state: "ready", connectionId, draftScope: "00000000-0000-4000-8000-0000000000aa" }),
@@ -76,4 +77,24 @@ test("an address from another account asks nothing about the chat and marks noth
   await settle();
   expect(marks()).toEqual([]);
   expect(asked.filter(({ payload }) => (payload as { id?: string } | null)?.id === "1001")).toEqual([]);
+});
+
+// The same history in a forum topic: a notification carries the topic, an address takes it from the message.
+const inTopic = messages.map((message) => ({ ...message, forumTopicId: 9 }));
+
+test.each([
+  ["a click on the system notification", async () => {
+    const page = await mount("", inTopic);
+    await waitFor(() => expect(page.asked.map(({ method }) => method)).toContain("chatPage"));
+    await act(async () => messageTarget.set({ connectionId, notice: { key: "notice-1", chatId: "1001", messageId: "6", topicId: 9 } }));
+    return page;
+  }],
+  ["the page address", () => mount("primary/1001/6", inTopic)],
+])("in a forum topic reads that topic around the message and marks nothing while it is shown: %s", async (_name, open) => {
+  const { view, asked, marks } = await open();
+  await view.findByRole("region", { name: "Message context" });
+  await view.findAllByText("First unread fixture");
+  await waitFor(() => expect(asked).toContainEqual({ method: "messageContext", payload: { id: "1001", messageId: "6", topicId: 9 } }));
+  await settle();
+  expect(marks()).toEqual([]);
 });
