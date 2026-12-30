@@ -1,6 +1,6 @@
 // Тестовая реализация SqlPort на better-sqlite3 в памяти. Только для тестов: код плагина открывает
 // свою базу исключительно через bb.storage.database() (ADR-0002 §1, правило tests/architecture.test.ts).
-// Никогда не открывает файл: только ":memory:".
+// Никогда не открывает файл: только ":memory:" или образ базы из памяти.
 //
 // Время жизни нативных объектов (D1, T084/T099/T109, D835; ADR-0002 §5а). Сборка better-sqlite3 12.11.1 из исходников под
 // Node 24.20.0 аварийно завершала процесс (`Assertion failed: (env) != nullptr` / SIGABRT), когда сборщик мусора уничтожал её
@@ -26,6 +26,8 @@ export interface TestStorage {
   readonly host: MigrationHost;
   /** Закрывает базу; `rolledBack` — пришлось ли откатывать открытую транзакцию. Повторный вызов безопасен. */
   close(): { readonly rolledBack: boolean };
+  /** Образ базы: из него `createTestStorage(image)` открывает независимую копию. */
+  image(): Uint8Array;
 }
 
 type Statement = Database.Statement<unknown[]>;
@@ -34,10 +36,15 @@ type Statement = Database.Statement<unknown[]>;
 const retainedDatabases: Database.Database[] = [];
 
 /** Единственное место, где создаётся база: только в памяти, с удержанием. */
-export function openRetained(): Database.Database {
-  const db = new Database(":memory:");
+export function openRetained(image?: Uint8Array): Database.Database {
+  const db = image === undefined ? new Database(":memory:") : new Database(Buffer.from(image));
   retainedDatabases.push(db);
   return db;
+}
+
+/** Единственное место, где снимается образ базы. */
+function imageOf(db: Database.Database): Uint8Array {
+  return db.serialize();
 }
 
 /** Выражения открытых хранилищ по их базам (кэш хранилища по тексту SQL). */
@@ -95,8 +102,8 @@ function wrap<T>(fn: () => T, failure?: StatementFailure): T {
   }
 }
 
-export function createTestStorage(): TestStorage {
-  const db = openRetained();
+export function createTestStorage(image?: Uint8Array): TestStorage {
+  const db = openRetained(image);
   const cache = new Map<string, Statement>();
   const stmt = (sql: string): Statement => prepareRetained(db, cache, sql);
   let depth = 0;
@@ -205,6 +212,7 @@ export function createTestStorage(): TestStorage {
   return {
     port,
     host,
+    image: () => imageOf(db),
     close() {
       if (closed) return { rolledBack: false };
       closed = true;

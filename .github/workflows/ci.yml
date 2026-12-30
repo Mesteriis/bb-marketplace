@@ -43,7 +43,7 @@ jobs:
           FULL_AUDIT: ${{ inputs.full_audit || false }}
         run: node scripts/ci-matrix.mjs
   plugin:
-    name: Check ${{ matrix.directory }}
+    name: Check ${{ matrix.directory }} ${{ matrix.shard }}
     needs: manifests
     if: needs.manifests.outputs.has_plugins == 'true'
     runs-on: ${{ matrix.runner }}
@@ -70,7 +70,33 @@ jobs:
       - name: Require reproducible dependencies
         run: test -f package-lock.json || { echo '::error::Add package-lock.json for this independent package'; exit 1; }
       - run: npm ci
+      - name: Install Go for the packages whose tests measure Go code
+        if: matrix.rust
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5
+        with:
+          go-version: "1.26.3"
+          cache: false
+      - name: Install the pinned Rust toolchain and crates
+        if: matrix.rust
+        working-directory: ${{ matrix.directory }}/rust
+        run: |
+          rustup toolchain install
+          cargo fetch --locked
+      - name: Run one shard of the package checks
+        if: matrix.shard != ''
+        env:
+          SHARD: ${{ matrix.shard }}
+        run: |
+          npm run verify:native:fast
+          # The type check needs about 3.5 GB, more than Node's default heap on this runner.
+          if [ "${SHARD%%/*}" = 1 ]; then
+            NODE_OPTIONS=--max-old-space-size=5120 npm run typecheck
+            npm run typecheck:core
+          fi
+          # Shared runners are slower than the machines the limits were set on.
+          npx vitest run --shard="$SHARD" --testTimeout=60000 --retry=1
       - name: Run package checks
+        if: matrix.shard == ''
         shell: bash
         run: |
           if node -e 'process.exit(require("./package.json").scripts?.check ? 0 : 1)'; then

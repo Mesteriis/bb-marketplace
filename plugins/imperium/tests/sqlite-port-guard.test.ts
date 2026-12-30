@@ -15,6 +15,8 @@ import { describe, expect, it } from "vitest";
 const DB_GATE = "openRetained";
 const FORBIDDEN = ["prepare", "exec", "pragma", "transaction", "backup", "function", "aggregate", "table", "loadExtension", "serialize", "iterate"];
 const GATE = "prepareRetained";
+/** Единственное место, где снимается образ базы; выражений оно не создаёт. */
+const IMAGE_GATE = "imageOf";
 
 /** Нарушения: вызов `x.<запрещённое>(…)` вне GATE; в GATE разрешён только `prepare`. Плюс открытие не `":memory:"`. */
 export function scanPortSource(source: string): string[] {
@@ -31,7 +33,7 @@ export function scanPortSource(source: string): string[] {
   const visit = (n: ts.Node): void => {
     if (ts.isCallExpression(n) && ts.isPropertyAccessExpression(n.expression)) {
       const name = n.expression.name.text;
-      if (FORBIDDEN.includes(name) && !(name === "prepare" && insideGate(n))) {
+      if (FORBIDDEN.includes(name) && !(name === "prepare" && insideGate(n)) && !(name === "serialize" && insideFunction(n, IMAGE_GATE))) {
         found.push(`строка ${line(n)}: вызов .${name}(…) вне ${GATE}`);
       }
     }
@@ -39,10 +41,13 @@ export function scanPortSource(source: string): string[] {
     checkAccess(n);
     ts.forEachChild(n, visit);
   };
+  /** Образ из памяти: `Buffer.from(…)` не бывает путём к файлу. */
+  const inMemory = (arg: ts.Expression): boolean => ts.isStringLiteralLike(arg) ? arg.text === ":memory:"
+    : ts.isCallExpression(arg) && arg.expression.getText(file) === "Buffer.from";
   function checkOpening(n: ts.Node): void {
     if (ts.isNewExpression(n) && ts.isIdentifier(n.expression) && n.expression.text === "Database") {
       const arg = n.arguments?.[0];
-      if (n.arguments?.length !== 1 || !arg || !ts.isStringLiteralLike(arg) || arg.text !== ":memory:") {
+      if (n.arguments?.length !== 1 || !arg || !inMemory(arg)) {
         found.push(`строка ${line(n)}: базу можно открывать только new Database(":memory:")`);
       }
       if (!insideFunction(n, DB_GATE)) found.push(`строка ${line(n)}: new Database вне ${DB_GATE}`);
@@ -120,6 +125,15 @@ describe("сканер порта: фикстуры", () => {
   const gate = "function prepareRetained(db: D, c: M, sql: string) { return db.prepare(sql); }\n";
   it("prepare внутри prepareRetained допустим", () => {
     expect(scanPortSource(gate + 'function openRetained() { return new Database(":memory:"); }')).toEqual([]);
+  });
+  it("образ открывается только через Buffer.from, имя переменной может оказаться путём", () => {
+    const open = (arg: string) => scanPortSource(`${gate}function openRetained(image: Buffer) { return new Database(${arg}); }`);
+    expect(open("Buffer.from(image)")).toEqual([]);
+    expect(open("image")).toEqual(['строка 2: базу можно открывать только new Database(":memory:")']);
+  });
+  it("образ снимает только imageOf", () => {
+    expect(scanPortSource("function imageOf(db: D) { return db.serialize(); }")).toEqual([]);
+    expect(scanPortSource("const image = db.serialize();")).toEqual(["строка 1: вызов .serialize(…) вне prepareRetained"]);
   });
   it("прямой prepare вне функции — нарушение", () => {
     expect(scanPortSource(gate + "const has = db.prepare('SELECT 1').get();")).toEqual(["строка 2: вызов .prepare(…) вне prepareRetained"]);
