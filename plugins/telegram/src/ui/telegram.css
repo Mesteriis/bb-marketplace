@@ -1850,6 +1850,16 @@
 
 .mtg-scheduled-list { max-height: 20vh; overflow-y: auto; padding-inline-start: 18px; }
 .mtg-scheduled-list p { margin: 4px 0; overflow-wrap: anywhere; }
+/* A narrow panel must show a sign-in awaiting confirmation whole, with both of its answers. The shade at the
+   lower edge stays while there is more to scroll to. */
+@container (max-width: 600px) {
+  .mtg .mtg-device-list {
+    max-height: 60vh;
+    background:
+      linear-gradient(transparent, var(--mtg-popover)) bottom / 100% 40px no-repeat local,
+      linear-gradient(transparent, color-mix(in oklch, var(--mtg-fg) 18%, transparent)) bottom / 100% 20px no-repeat scroll;
+  }
+}
 .mtg-event-edit p { white-space: pre-wrap; }
 .mtg-topic-color { display: inline-block; width: 0.75em; height: 0.75em; margin-inline-end: 0.4em; border-radius: 50%; }
 .mtg-topic-unread { margin-inline-start: 0.4em; }

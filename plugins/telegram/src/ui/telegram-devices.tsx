@@ -123,7 +123,7 @@ export function TelegramDevices({ load, terminate, approve, terminateOthers, ina
     {open && <>
       {!devices && !error && <p role="status">{tr("Loading devices…")}</p>}
       {devices && devices.length === 0 && <p>{tr("No Telegram devices returned.")}</p>}
-      {!!devices?.length && <ul className="mtg-scheduled-list" aria-label={tr("Telegram active devices")}>
+      {!!devices?.length && <ul className="mtg-scheduled-list mtg-device-list" aria-label={tr("Telegram active devices")}>
         {devices.map((device) => {
           const deviceReview = review && "id" in review && device.id === review.id ? review.kind : undefined;
           const canReview = approve && !device.current && !device.passwordPending && device.unconfirmed;
