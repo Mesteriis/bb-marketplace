@@ -1,3 +1,4 @@
+import { fill } from "./fill.tsx";
 import { useTelegramLocale } from "./i18n/index.tsx";
 import { useRef, useState } from "react";
 import { ApprovalTime, useApprovalSeconds } from "./approval-countdown.tsx";
@@ -35,13 +36,13 @@ export function AgentSendApproval({ payload, expiresAt, submit, cancel }: {
   return <section lang={uiLocale} data-bb-ru-skip className="mtg-agent-approval" aria-label={tr("Telegram send approval")}>
     <strong>{tr("Approve Telegram message")}</strong>
     {parsed.success ? <>
-      {parsed.data.accountLabel && <p>{tr("Telegram account ")}<bdi>{parsed.data.accountLabel}</bdi></p>}
+      {parsed.data.accountLabel && <p>{fill(tr("Telegram account {0}"), [<bdi>{parsed.data.accountLabel}</bdi>])}</p>}
       {parsed.data.replyPreview && <div>
         <strong>{parsed.data.replyKind === "voice" ? tr("Replying to a voice note") :
           parsed.data.replyKind === "video" ? tr("Replying to a video note") : tr("Replying to")}</strong>
         <blockquote className="mtg-agent-text">{parsed.data.replyPreview}</blockquote>
       </div>}
-      {parsed.data.forumTopic && <p>{tr("Telegram topic ")}<bdi>{parsed.data.forumTopic.name}{tr(" · ID ")}{parsed.data.forumTopic.id}</bdi></p>}
+      {parsed.data.forumTopic && <p>{fill(tr("Telegram topic {0} · ID {1}"), [<bdi>{parsed.data.forumTopic.name}</bdi>, parsed.data.forumTopic.id])}</p>}
       <p className="mtg-agent-text">{parsed.data.text}</p>
       <label>{tr("Send to ")}<select value={id} onChange={(event) => setId(event.target.value)} disabled={busy || expired}>
         <option value="">{tr("Choose a Telegram chat")}</option>
@@ -53,7 +54,7 @@ export function AgentSendApproval({ payload, expiresAt, submit, cancel }: {
           </option>;
         })}
       </select></label>
-      {recipient?.sender && <p>{tr("Sending as ")}<bdi>{recipient.sender}</bdi></p>}
+      {recipient?.sender && <p>{fill(tr("Sending as {0}"), [<bdi>{recipient.sender}</bdi>])}</p>}
     </> : <p role="alert">{tr("This approval request is invalid.")}</p>}
     <ApprovalTime seconds={seconds} />
     {failed && <p role="alert">{tr("BB could not submit the decision. Try again.")}</p>}

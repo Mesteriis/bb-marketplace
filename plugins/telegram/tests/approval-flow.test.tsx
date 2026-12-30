@@ -120,7 +120,7 @@ test.each([undefined, 17])("shows the account and topic %s on the send form and 
     });
     try {
       expect(form.getByText("Personal fixture")).toBeTruthy();
-      if (forumTopicId !== undefined) expect(form.getByText("Fixture bot topic · ID 17")).toBeTruthy();
+      if (forumTopicId !== undefined) expect(form.getByText((_, node) => node?.tagName === "P" && node.textContent === "Telegram topic Fixture bot topic · ID 17")).toBeTruthy();
       current = work;
       label = "Work fixture";
       fireEvent.click(form.getByRole("button", { name: "Confirm send" }));
