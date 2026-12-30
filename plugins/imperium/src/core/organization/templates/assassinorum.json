@@ -1,0 +1,7 @@
+{
+  "slug": "assassinorum-specialist",
+  "department": "assassinorum",
+  "kind": "assassin_specialist",
+  "skills": { "mandatory": [{ "name": "debugging", "source": { "kind": "imperium_bundled" } }] },
+  "mcp": { "grants": [] }
+}

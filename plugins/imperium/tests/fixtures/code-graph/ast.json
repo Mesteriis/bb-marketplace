@@ -1,0 +1,1 @@
+{"schema":"ast-bro.graph.v1","file_count":2,"edge_count":1,"edges":[{"from":"two.ts","to":"one.ts","kind":"named","line":1}]}

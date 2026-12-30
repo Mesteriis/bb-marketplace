@@ -1,0 +1,89 @@
+_bb_migrations: id, statement
+acceptance: id=acceptance, task_id=task, by_identity, result, created_at, updated_at, created_by
+adapter_capability: node_id, surface, available, detail, probed_at, sdk_version
+agent_profile: id, name, slug, department, description, kind, archived, current_published_rev, rev, created_at, updated_at, created_by
+agent_profile_revision: id, profile_id, rev_no, state, content_hash, supersedes_rev, body_json=без входящих ссылок, created_at, updated_at, created_by
+agent_profile_revision_source: revision_id, role_id, tools_json=без входящих ссылок, host_id, provider_id, model_id, created_at, updated_at, created_by
+agent_role: id, name, name_key, department, permissions_json=без входящих ссылок, rev, created_at, updated_at, created_by
+approval: command_id, env_mode, payload_hash, nonce, not_after, proof_kind, outcome, created_at, updated_at, created_by
+approval_lockout: id, until, failures, created_at, updated_at, created_by
+artifact: id=artifact, project_id=проверка проекта, task_id=task, owner_node_id, kind, revision, sha256, size, author, scope, pinned_by_release, rev, created_at, updated_at, created_by
+artifact_availability: artifact_id=artifact, node_id, state, verified_at, created_at, updated_at, created_by
+assignment: id=assignment, task_id=task, profile_revision_id, assignee_node_id, assignee_host_id, context_bundle_id=context_bundle, authority_json={review_tasks.* → task}, offline_policy_json=без входящих ссылок, budget_json=без входящих ссылок, state, retry_on_absence, side_effecting, epoch, rev, created_at, updated_at, created_by
+campaign: id, project_id, title, goal, lead_profile_id, state, contract_rev_id=product_contract_revision, limits_json=без входящих ссылок, rev, created_at, updated_at, created_by
+change_request: id=change_request, campaign_id=campaign, source_command_id=command, kind, state, impact_json={source.threadId → thread; basis.contractRevisionId → product_contract_revision; basis.requirements.taskId → task; basis.plan.taskId → task; proposal.questionId → question; proposal.preparations.*.taskId → task; proposal.positions.*.fact.taskId → task; proposal.positions.*.fact.attemptId → execution_attempt; proposal.positions.*.fact.bundles.* → context_bundle; proposal.positions.*.fact.evidence.* → evidence; proposal.alternatives.*.preview.positions.*.fact.taskId → task}, decision_id=decision, applied_contract_rev_id=product_contract_revision, rev, created_at, updated_at, created_by
+check_command_output: run_id=check_run, criterion_id=criterion, command, exit_code, timed_out, tail, duration_ms, created_at, updated_at, created_by
+check_result: run_id=check_run, criterion_id=criterion, criterion_version, criterion_text, result, reason, evidence_id=evidence, size_bytes, sha256, created_at, updated_at, created_by
+check_run: run_id=check_run, task_id=task, attempt_id=execution_attempt, run_no, command_id=command, candidate, simulated, complete, version_sources_json=без входящих ссылок, created_at, updated_at, created_by, commit_sha
+check_run_basis: subject_kind, subject_id, run_id, run_no, created_at, updated_at, created_by
+cluster: cluster_id, epoch, controller_node_id, state, rev, created_at, updated_at, created_by
+cluster_node: node_id, cluster_id, role, key_fingerprint, identity_pubkey, instance_uuid, endpoint, protocol_min, protocol_max, imperium_version, bb_version, sdk_version, admission, scopes_json=без входящих ссылок, last_seen_ts, link_state, credential_ref, rev, created_at, updated_at, created_by
+code_graph: project_id, builder, commit_sha, success_at, updated_at, payload_json=без входящих ссылок, error_code, error_detail, revision, project_id → project.id
+code_graph_cleanup: project_id, host_id, event_no, next_at, retries
+code_graph_clock: id, number
+code_graph_job: project_id, target_commit, queued_at, pending, lease, binding_id, source_key, needs_forget, build_after, build_retries, cleanup_after, cleanup_retries, force, event_no, host_id, source_gone, source_check_after
+command_log: command_id, actor_json=квитанция, name, expected_rev, outcome_json=квитанция, created_at, updated_at, created_by
+commissar_intervention: id=commissar_intervention, rule, reason, observed_json=без входящих ссылок, action, result, task_id=task, attempt_id=execution_attempt, at, created_at, updated_at, created_by
+context_bundle: id=context_bundle, task_id=task, assignment_id=assignment, contract_rev_id=product_contract_revision, manifest_hash, size_bytes, state, rev, created_at, updated_at, created_by
+context_bundle_entry: id, bundle_id=context_bundle, source_id, kind, category, source_uri, version, commit, hash, revision, scope, author, access, size_bytes, knowledge_status, summarizes, included, created_at, updated_at, created_by
+context_bundle_item: id, bundle_id=context_bundle, kind, source_uri, version, commit, hash, scope, author, access, included, created_at, updated_at, created_by
+context_measure: id, attempt_id=execution_attempt, bundle_id=context_bundle, items_inline, items_by_ref, bytes_inline, instruction_chars, tool_schema_bytes, dedupe_hits, usage_json=без входящих ссылок, rotation_of, at, created_at, updated_at, created_by
+coordinator_session: id=coordinator_session, campaign_id=campaign, generation, thread_node_id, thread_id=thread, state, retired_reason, ref_state, ref_note, rev, created_at, updated_at, created_by
+criterion: id=criterion, task_id=task, text, version, mandatory, changed_by, rev, created_at, updated_at, created_by
+criterion_check: criterion_id=criterion, criterion_version, path, expect_kind, expect_value, created_at, updated_at, created_by
+criterion_command: criterion_id=criterion, criterion_version, command, created_at, updated_at, created_by
+decision: id=decision, campaign_id=campaign, kind, subject_json={question_id → question (kind question.answer); draft_id → product_contract_revision (kind contract_accept requirement_withdraw); requirement_id → requirement (kind requirement_withdraw); changeId → change_request (kind change_apply change_reject contract_reword)}, basis, authorized_by, affected_json={* → task (kind question.answer); * → product_contract_revision (kind contract_accept); * → requirement (kind requirement_withdraw); * → change_request (kind change_apply change_reject contract_reword)}, decided_at, created_at, updated_at, created_by
+effective_agent_config: id=effective_agent_config, attempt_id=execution_attempt, config_hash, snapshot_json={attempt_id → execution_attempt}, requested_json=без входящих ссылок, observed_json=без входящих ссылок, diff_json=без входящих ссылок, created_at, updated_at, created_by
+epoch_history: epoch, controller_node_id, started_at, reason, revoked_prev, created_at, updated_at, created_by
+event: seq, id, origin_node_id, origin_seq, source_ts, received_ts, confidence, prev_hash, hash, actor_json=хеш-цепочка журнала, action, reason, permission_json=хеш-цепочка журнала, command_id, correlation_id, causation_id, entity_refs_json=хеш-цепочка журнала, result, payload_json=хеш-цепочка журнала, created_at, updated_at, created_by, hash_format
+evidence: id=evidence, task_id=task, level, applicability, applicability_reason, superseded_by=evidence, covers_paths_json=без входящих ссылок, env_fingerprint, requirement_ids_json={* → requirement}, contract_rev_id=product_contract_revision, source_commit, test_version, artifact_hash, node_id, thread_node_id, thread_id, profile_rev_ids, effective_config_hash, environment_json=без входящих ссылок, command, started_at, finished_at, result, log_ref, executor, limits, ref_state, ref_note, rev, created_at, updated_at, created_by
+execution_attempt: id=execution_attempt, task_id=task, assignment_id=assignment, attempt_no, node_id, host_id, thread_node_id, thread_id=thread, provider_id, model, reasoning_level, environment_json=без входящих ссылок, base_commit, head_commit, fence_epoch, fence_attempt, effective_config_id=effective_agent_config, execution_state, late, ref_state, ref_note, rev, created_at, updated_at, created_by
+executor_identity: actor_id, key_kind, subject_key, created_at, updated_at, created_by
+handoff: id=handoff, task_id=task, from_assignment_id=assignment, to_assignment_id=assignment, reason, task_rev, result_ref, context_bundle_id=context_bundle, expected_outputs_json=без входящих ссылок, acceptance_conditions_json=без входящих ссылок, state, rev, created_at, updated_at, created_by
+health_check: name, state, since, detail_json=без входящих ссылок, observed_at, created_at, updated_at, created_by
+health_event: id, name, from_state, to_state, detail_json=без входящих ссылок, at, created_at, updated_at, created_by
+host_environment: node_id, host_id, provider, env_mode, isolation, topology_checked, method, evidence_level, at, created_at, updated_at, created_by
+inbox: id, source, source_key, payload_json=принадлежность наблюдения, received_ts, processed_at, result, created_at, updated_at, created_by
+knowledge_item: id, scope, kind, statement, status, current_rev, valid_until, sdk_scope, revoked_at, rev, created_at, updated_at, created_by
+knowledge_link: id, item_id, task_id=task, requirement_id=requirement, context_bundle_id=context_bundle, kind, created_at, updated_at, created_by
+knowledge_revision: id, item_id, rev_no, statement, source, source_version, observed_at, status, author, change_reason, created_at, updated_at, created_by
+lease: node_id, lease_id, epoch, granted_at, ttl_ms, renewed_seq, created_at, updated_at, created_by
+mcp_binding: id, connection_id, node_id, host_id, config_version, availability, process_ownership_json=без входящих ссылок, discovered_json=без входящих ссылок, health_json=без входящих ссылок, credential_ref_resolved_on, rev, created_at, updated_at, created_by
+mcp_connection: id, name, description, transport, descriptor_json=без входящих ссылок, credential_ref, auth_json=без входящих ссылок, protocol_version_pinned, owner_scope, rev, created_at, updated_at, created_by
+meta: key, value=правила ключей, created_at, updated_at, created_by
+node_capability_snapshot: id, node_id, version, taken_at, fresh_until, payload_json=без входящих ссылок, payload_hash, created_at, updated_at, created_by
+node_key: fingerprint, node_id, public_key, state, created_at, retired_at, created_by
+outbox: id, kind, target_node_id, effect_class, payload_json={parentThreadId → thread (kind thread.spawn); lifecycleOwnerThreadId → thread (kind thread.spawn)}, dedupe_key, correlation_id, causation_id, fence_epoch, fence_attempt, state, attempts, next_at, last_error, completed_at, created_at, updated_at, created_by
+outbox_origin: outbox_id, origin_kind, subject_kind, subject_id, command_id, parent_outbox_id, step, node_id, created_at, updated_at, created_by
+owner_credential: id, kind, public_key, kdf_params, revoked_at, created_at, updated_at, created_by
+permission_grant: id, subject, permission, scope_json=принадлежность разрешения, granted_by, expires_at, revoked_at, rev, created_at, updated_at, created_by
+pipeline: id, name, state, head_version, seq, rev, created_at, updated_at, created_by
+pipeline_card: task_id=pipeline_card, campaign_id=campaign, stage_key, kind, plan_key, role, label, what, commands_json=без входящих ссылок, subject_task_id=task, step, round, merge_json=без входящих ссылок, no, returns, return_cause_json={from_task_id → task}, asked_round, wait_reason, wait_params_json={task → task; specialist_thread → thread}, wait_since, reminded_round, relaunched_round, head_branch, head_commit, plan_json={requirementsRevision.taskId → task}, plan_round, verdict, verdict_text, verdict_at, rev, created_at, updated_at, created_by
+pipeline_check: task_id=task, step, round, run_id=check_run, commit_sha, started_at, finished_at, outcome, rev, created_at, updated_at, created_by, report_json=без входящих ссылок
+pipeline_run: campaign_id=pipeline_run, pipeline_id, version, branch, state, stage_key, limits_json=без входящих ссылок, author_json=без входящих ссылок, started_at, seq, ended_at, result, deadline_at, paused_at, confirmed_stage_key, wait_reason, wait_params_json={task → task; id → change_request (wait_reason change_damaged)}, wait_since, rev, created_at, updated_at, created_by, result_head, merging_head, main_thread=thread, prompt
+pipeline_version: pipeline_id, version, body_json=без входящих ссылок, created_at, updated_at, created_by
+plan_revision: id=plan_revision, campaign_id=campaign, rev_no, change_request_id=change_request, diff_json={from → product_contract_revision; to → product_contract_revision; added.* → requirement; withdrawn.* → requirement}, created_at, updated_at, created_by
+product_contract_revision: id=product_contract_revision, campaign_id=campaign, rev_no, purpose, scope_json={change_request_id → change_request; requirements.*.id → requirement}, exclusions_json=без входящих ссылок, acceptance_json=без входящих ссылок, status, accepted_by_decision_id=decision, created_at, updated_at, created_by
+project: id, name, kind, rev, created_at, updated_at, created_by
+project_binding: id, project_id, node_id, bb_project_id, source_ref, base_commit, git_transport, repo_identity_hash, state, ref_state, ref_note, rev, created_at, updated_at, created_by
+project_map: project_id, source_run_id, binding_id, source_key, commit_sha, created_at, map_json=без входящих ссылок, stale_json=без входящих ссылок, incomplete, project_id → project.id
+question: id=question, campaign_id=campaign, addressee, text, options_json={detail.attemptId → execution_attempt; detail.dispatchId → remote_dispatch; detail.outboxId → outbox; detail.threadId → thread; detail.thread.threadId → thread; detail.threadIds.* → thread; detail.threads.* → thread}, recommendation, blocks_json={* → task}, status, expires_policy, rev, created_at, updated_at, created_by
+release_candidate: id, version, commit, artifacts_json=без входящих ссылок, matrix_json=без входящих ссылок, state, rev, created_at, updated_at, created_by
+release_candidate_evidence: release_candidate_id, evidence_id=evidence, created_at, updated_at, created_by
+remote_dispatch: dispatch_id=remote_dispatch, cluster_id, assignment_id=assignment, attempt_id=execution_attempt, epoch, fence_epoch, fence_attempt, correlation_id, payload_hash, side, state, thread_node_id, thread_id=thread, last_error_code, settled_at, ref_state, ref_note, rev, created_at, updated_at, created_by
+requirement: id=requirement, campaign_id=campaign, code, text, status, contract_rev_id=product_contract_revision, rev, created_at, updated_at, created_by
+requirement_link: id, requirement_id=requirement, task_id=task, evidence_id=evidence, kind, created_at, updated_at, created_by
+retry_policy: scope, max_attempts, backoff_json=без входящих ссылок, same_failure_limit, created_at, updated_at, created_by
+skill_binding: id, name, description, source_json=без входящих ссылок, tree_hash, version, revision, mode, delivery, body_json=без входящих ссылок, snapshot_ref, rev, created_at, updated_at, created_by
+special_assignment: id, kind, subject_json=принадлежность назначения, state, package_json=без входящих ссылок, rev, created_at, updated_at, created_by
+sqlite_sequence: name, seq
+task: id=task, campaign_id=campaign, project_id=проверка проекта, parent_id=task, title, phase, availability, block_reason, current_assignment_id=assignment, current_attempt_id=execution_attempt, priority, plan_rev, rev, created_at, updated_at, created_by
+task_dependency: task_id=task, depends_on_task_id=task, kind, created_at, updated_at, created_by
+task_estimate: task_id=task, rev, min_s, likely_s, max_s, given_by_kind, given_by_actor, given_at, received_at, plan_rev, attempt_id=execution_attempt, work_type, stages_json=без входящих ссылок, hard_bounds, note, created_at, updated_at, created_by
+team: id, name, description, rev, created_at, updated_at, created_by
+team_membership: id, profile_id, team_id, role_in_team, project_limits_json=без входящих ссылок, since, until, created_at, updated_at, created_by
+tool_grant: id, profile_revision_id, binding_id, kind, name, schema_hash, mode, constraints_json=без входящих ссылок, justification, expires_at, rev, created_at, updated_at, created_by
+tool_grant_stale: grant_id, reason, observed_hash, at, created_at, updated_at, created_by
+upstream_candidate: id, component_id, commit_id, summary, discovered_at, created_at, updated_at, created_by
+upstream_component: id, source_url, subdir, baseline_commit, license_spdx, license_file_hash, imported_paths_json=без входящих ссылок, variant, local_patches_ref, rev, created_at, updated_at, created_by
+upstream_decision: id, candidate_id, decision, analysis_json=без входящих ссылок, decided_by, accepted_in_release, created_at, updated_at, created_by

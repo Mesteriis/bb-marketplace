@@ -1,0 +1,13 @@
+[workspace]
+resolver = "2"
+members = ["crates/*"]
+
+[workspace.package]
+edition = "2024"
+version = "0.1.0"
+publish = false
+license = "MIT"
+
+# Полный перебор графов в тестах слишком медленный без оптимизации.
+[profile.dev]
+opt-level = 2

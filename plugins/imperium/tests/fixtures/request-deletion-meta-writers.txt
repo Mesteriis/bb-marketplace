@@ -1,0 +1,71 @@
+src/adapters/bb/code-graph/settings.ts: graphBuilderKey(hostId, builder)
+src/adapters/bb/idea-tool.ts: key
+src/adapters/bb/ideas-project.ts: key
+src/adapters/bb/pipeline-quality-port.ts: marker + input.hostId
+src/adapters/bb/pipeline-tidy-attempt.ts: key
+src/adapters/bb/pipeline-usage.ts: key
+src/core/application/assurance/setup.ts: key
+src/core/application/chat-idea.ts: now | `idea:${id}`
+src/core/application/ops/change-decision.ts: replacedPreparationKey(id)
+src/core/application/ops/pipeline-choice.ts: key
+src/core/application/requirement-verdict.ts: requirementVerdictKey(verdict.verifyTaskId)
+src/core/application/rust-task-graph.ts: key | revisionKey(change.campaignId)
+src/core/federation/identity.ts: "key_state"
+src/core/orchestration/dispatch/message-correlation.ts: missKey | retriedKey
+src/core/orchestration/dispatch/meta-marks.ts: key
+src/core/orchestration/dispatch/read-failures.ts: counterKey(dispatchId)
+src/core/orchestration/dispatch/reconcile.ts: missKey | retriedKey
+src/core/orchestration/dispatch/registry.ts: key
+src/core/orchestration/dispatch/seat-reads.ts: key
+src/core/orchestration/dispatch/thread-presence.ts: heldMark(row.attempt_id)
+src/core/orchestration/pipeline/change-analysis.ts: changeTaskKey(changeId)
+src/core/orchestration/pipeline/change-revision-file.ts: revisionFileKey(change.id)
+src/core/orchestration/pipeline/check-attempts.ts: BOOT | key | key
+src/core/orchestration/pipeline/driver.ts: checkCommandKey(check) | copyMark | mergeKey(action.task_id) | key | reviewKey(id) | reviewKey(id)
+src/core/orchestration/pipeline/main-thread.ts: quietKey(campaignId) | closedKey(campaignId) | closedKey(campaignId)
+src/core/orchestration/pipeline/performance-control.ts: performancePlanKey(runId)
+src/core/orchestration/pipeline/refusals.ts: key
+src/core/orchestration/pipeline/run-port.ts: mainResetKey(run.campaign_id) | key
+src/core/orchestration/pipeline/stall.ts: by.now | keyOf(campaign)
+src/core/orchestration/pipeline/thread-environment.ts: key(threadId)
+src/core/orchestration/pipeline/tidy-refs.ts: LAST_BATCH | job.mark | job.mark
+src/core/orchestration/pipeline/tidy.ts: TIDY_PREFIX + threadId | CHECKED + threadId | LAST_BATCH
+src/core/orchestration/pipeline/watch.ts: limitAnswerKey(running.attempt) | idleKey(attempt) | key | failKey(work.attempt) | idleKey(work.attempt) | blindKey(attempt) | queuedKey(attempt) | idleKey(attempt) | manualAttentionKey(attempt) | manualDeliveryKey(delivery.id)
+src/core/orchestration/pipeline/whole-check.ts: asIsKey(runId) | wholeCheckKey(proof.runId) | key | replacedOfferKey(run.campaign_id)
+src/core/orchestration/pipeline/whole-quality.ts: key
+src/core/orchestration/pipeline/work-time.ts: key(attempt) | now | now
+src/core/orchestration/stop/freeze.ts: freezeKey(scope)
+src/core/orchestration/stop/revoke.ts: `revoked:${subject}`
+src/core/storage/applied-change-record.ts: digestPrefix(runId) + id
+src/core/storage/backup/run.ts: key | key
+src/core/storage/change-alternatives.ts: questionKey(id) | `${questionKey(id)}:dedupe`
+src/core/storage/delete-request-scope.ts: REQUEST_ERASURE_KEY | JOURNAL_HIDDEN_PREFIX + sha256Hex(scope.campaign)
+src/core/storage/export/imported.ts: keyOf(row)
+src/core/storage/instance-identity.ts: key | "restored_from"
+src/core/storage/journal.ts: key
+src/core/storage/main-thread-wait.ts: key | wait | key
+src/core/storage/meta.ts: key | next | key | key | now
+src/core/storage/pipeline-card-scope.ts: stateKey(taskId) | grantsKey(runId)
+src/core/storage/pipeline-change-cursor.ts: keyOf(runId) | rootKey(runId, threadId, requestId)
+src/core/storage/pipeline-changes.ts: changeIndex(runId)
+src/core/storage/pipeline-introduction.ts: key! | wishesKey(runId)
+src/core/storage/pipeline-merge.ts: pending(campaign) | observed(campaign)
+src/core/storage/pipeline-requirement-snapshot.ts: key | claimKey(runId) | key
+src/core/storage/pipeline-requirements.ts: key
+src/core/storage/pipeline-seq.ts: DELETION_SEQ_KEY
+src/core/storage/pipeline-specialist.ts: rootKey(rootOf(tx, input.taskId)) | canonicalJson({ ...mark, attemptId })
+src/core/storage/pipeline-tidy.ts: `${prefix(campaignId)}${threadId}`
+src/core/storage/pipeline-usage.ts: mainKey(campaignId, threadId)
+src/core/storage/pipeline-wait-clock.ts: outsideSeatKey(runId)
+src/core/storage/pipeline-wait-events.ts: id
+src/core/storage/prior-branches.ts: copyKey(card.task_id) | key(card.task_id)
+src/core/storage/profile-trials.ts: record(trial.id) | ACTIVE | last(trial.hash) | roleKey(trial.roleId) | cleanup(trial.id) | late(id) | cleanup(trial.id)
+src/core/storage/project-map-brief.ts: key
+src/core/storage/project-map-refresh.ts: key
+src/core/storage/provider-limits.ts: keyOf(campaign, provider) | keyOf(found.campaign, found.provider)
+src/core/storage/requirement-choice.ts: requirementChoiceKey(runId)
+src/core/storage/review-ideas.ts: printKey(project, print) | key
+src/core/storage/role-observation.ts: prefix + id | catalogKey(id) | reportKey(id)
+src/core/storage/role-versions.ts: key | key
+src/core/storage/skipped-paths.ts: key(taskId) | strippedKey(taskId)
+src/core/storage/tidy-intent.ts: ARCHIVES

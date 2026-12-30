@@ -1,0 +1,948 @@
+[
+  {
+    "ok": true,
+    "value": 1
+  },
+  {
+    "ok": false,
+    "error": {
+      "code": "migration_lock_violation",
+      "message": "Номер миграции «x» должен состоять из четырёх цифр.",
+      "reason": "bad_number"
+    }
+  },
+  {
+    "ok": false,
+    "error": {
+      "code": "migration_lock_violation",
+      "message": "Номер миграции 1000 вне диапазонов владельцев (plans/README §2.4).",
+      "reason": "out_of_range"
+    }
+  },
+  {
+    "ok": false,
+    "error": {
+      "code": "migration_lock_violation",
+      "message": "Оператор миграции 0001 содержит несколько SQL-инструкций: один элемент — одна инструкция.",
+      "reason": "multi_statement"
+    }
+  },
+  {
+    "ok": false,
+    "error": {
+      "code": "migration_lock_violation",
+      "message": "Последний оператор миграции 0001 должен записывать версию схемы 1 (ADR-0002 §3).",
+      "reason": "version_statement_missing"
+    }
+  },
+  {
+    "ok": false,
+    "error": {
+      "code": "migration_lock_violation",
+      "message": "Выпущенная миграция удалена из состава: список операторов хоста может только расти.",
+      "reason": "removed"
+    }
+  },
+  {
+    "ok": false,
+    "error": {
+      "code": "migration_lock_violation",
+      "message": "На позиции 0 ожидалась миграция 0001, найдена 0010: вставка в середину и переупорядочение запрещены.",
+      "reason": "reordered"
+    }
+  },
+  {
+    "ok": false,
+    "error": {
+      "code": "migration_lock_violation",
+      "message": "Выпущенная миграция 0001 изменена: хост отвергнет такой оператор.",
+      "reason": "modified"
+    }
+  },
+  {
+    "ok": false,
+    "error": {
+      "code": "migration_lock_violation",
+      "message": "Номер миграции 0001 уже использован.",
+      "reason": "number_reused"
+    }
+  },
+  {
+    "ok": false,
+    "error": {
+      "code": "migration_lock_violation",
+      "message": "Номер миграции 0001 уже использован.",
+      "reason": "number_reused"
+    }
+  },
+  {
+    "ok": false,
+    "error": {
+      "code": "migration_lock_violation",
+      "message": "Новые миграции должны идти по возрастанию номера: 0100 после 0101.",
+      "reason": "new_not_ascending"
+    }
+  },
+  {
+    "ok": false,
+    "error": {
+      "code": "migration_lock_violation",
+      "message": "Версия схемы миграции 0100 меньше предыдущей: версия не убывает.",
+      "reason": "version_decreasing"
+    }
+  },
+  {
+    "ok": false,
+    "error": {
+      "code": "migration_lock_violation",
+      "message": "Версия миграции 0100 равна 4, ожидалась 2: версии идут подряд, строго +1.",
+      "reason": "version_not_sequential"
+    }
+  },
+  {
+    "ok": false,
+    "error": {
+      "code": "migration_lock_violation",
+      "message": "Номер миграции «bad» должен состоять из четырёх цифр.",
+      "reason": "bad_number"
+    }
+  },
+  {
+    "ok": false,
+    "error": {
+      "code": "migration_lock_violation",
+      "message": "Оператор миграции 0001 содержит несколько SQL-инструкций: один элемент — одна инструкция.",
+      "reason": "multi_statement"
+    }
+  },
+  {
+    "ok": false,
+    "error": {
+      "code": "migration_lock_violation",
+      "message": "На позиции 0 ожидалась миграция 0001, найдена 0010: вставка в середину и переупорядочение запрещены.",
+      "reason": "reordered"
+    }
+  },
+  [
+    "empty",
+    null,
+    {
+      "ok": true,
+      "value": {
+        "status": "ready",
+        "schemaVersion": 2
+      }
+    },
+    2,
+    [
+      [
+        "get",
+        "SELECT 1 AS present FROM sqlite_master WHERE type='table' AND name='meta'"
+      ],
+      [
+        "count"
+      ],
+      [
+        "get",
+        "SELECT 1 AS present FROM sqlite_master WHERE type='table' AND name='meta'"
+      ],
+      [
+        "get",
+        "SELECT 1 AS present FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite\\_%' ESCAPE '\\' AND name <> ? COLLATE NOCASE"
+      ],
+      [
+        "get",
+        "SELECT 1 AS present FROM sqlite_master WHERE type='table' AND name='meta'"
+      ],
+      [
+        "count"
+      ],
+      [
+        "get",
+        "SELECT 1 AS present FROM sqlite_master WHERE type='table' AND name='meta'"
+      ],
+      [
+        "get",
+        "SELECT 1 AS present FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite\\_%' ESCAPE '\\' AND name <> ? COLLATE NOCASE"
+      ],
+      [
+        "apply",
+        [
+          "INSERT INTO meta (key, value, created_at, updated_at, created_by) VALUES ('schema_version', '1', CAST(strftime('%s','now') AS INTEGER) * 1000, CAST(strftime('%s','now') AS INTEGER) * 1000, 'system') ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at",
+          "INSERT INTO meta (key, value, created_at, updated_at, created_by) VALUES ('schema_version', '2', CAST(strftime('%s','now') AS INTEGER) * 1000, CAST(strftime('%s','now') AS INTEGER) * 1000, 'system') ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at WHERE CAST(meta.value AS INTEGER) < CAST(excluded.value AS INTEGER)"
+        ]
+      ],
+      [
+        "get",
+        "SELECT 1 AS present FROM sqlite_master WHERE type='table' AND name='meta'"
+      ],
+      [
+        "all",
+        "SELECT name FROM pragma_table_info('meta')"
+      ],
+      [
+        "get",
+        "SELECT value FROM meta WHERE key='schema_version'"
+      ],
+      [
+        "get",
+        "SELECT value FROM meta WHERE key='backup_verified_for_version'"
+      ]
+    ]
+  ],
+  [
+    "existing",
+    null,
+    {
+      "ok": true,
+      "value": {
+        "status": "ready",
+        "schemaVersion": 2
+      }
+    },
+    2,
+    [
+      [
+        "get",
+        "SELECT 1 AS present FROM sqlite_master WHERE type='table' AND name='meta'"
+      ],
+      [
+        "all",
+        "SELECT name FROM pragma_table_info('meta')"
+      ],
+      [
+        "get",
+        "SELECT value FROM meta WHERE key='schema_version'"
+      ],
+      [
+        "count"
+      ],
+      [
+        "get",
+        "SELECT 1 AS present FROM sqlite_master WHERE type='table' AND name='meta'"
+      ],
+      [
+        "all",
+        "SELECT key, value FROM meta WHERE key IN ('backup_verified_for_version','backup_last_sha256','backup_last_file','backup_last_verified_at')"
+      ],
+      [
+        "now"
+      ],
+      [
+        "get",
+        "SELECT 1 AS present FROM sqlite_master WHERE type='table' AND name='meta'"
+      ],
+      [
+        "all",
+        "SELECT name FROM pragma_table_info('meta')"
+      ],
+      [
+        "get",
+        "SELECT value FROM meta WHERE key='schema_version'"
+      ],
+      [
+        "count"
+      ],
+      [
+        "get",
+        "SELECT 1 AS present FROM sqlite_master WHERE type='table' AND name='meta'"
+      ],
+      [
+        "all",
+        "SELECT key, value FROM meta WHERE key IN ('backup_verified_for_version','backup_last_sha256','backup_last_file','backup_last_verified_at')"
+      ],
+      [
+        "now"
+      ],
+      [
+        "apply",
+        [
+          "INSERT INTO meta (key, value, created_at, updated_at, created_by) VALUES ('schema_version', '1', CAST(strftime('%s','now') AS INTEGER) * 1000, CAST(strftime('%s','now') AS INTEGER) * 1000, 'system') ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at",
+          "INSERT INTO meta (key, value, created_at, updated_at, created_by) VALUES ('schema_version', '2', CAST(strftime('%s','now') AS INTEGER) * 1000, CAST(strftime('%s','now') AS INTEGER) * 1000, 'system') ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at WHERE CAST(meta.value AS INTEGER) < CAST(excluded.value AS INTEGER)"
+        ]
+      ],
+      [
+        "get",
+        "SELECT 1 AS present FROM sqlite_master WHERE type='table' AND name='meta'"
+      ],
+      [
+        "all",
+        "SELECT name FROM pragma_table_info('meta')"
+      ],
+      [
+        "get",
+        "SELECT value FROM meta WHERE key='schema_version'"
+      ],
+      [
+        "get",
+        "SELECT value FROM meta WHERE key='backup_verified_for_version'"
+      ]
+    ]
+  ],
+  [
+    "newer",
+    null,
+    {
+      "ok": true,
+      "value": {
+        "status": "safe_mode",
+        "schemaVersion": 8,
+        "reason": "schema_too_new"
+      }
+    },
+    8,
+    [
+      [
+        "get",
+        "SELECT 1 AS present FROM sqlite_master WHERE type='table' AND name='meta'"
+      ],
+      [
+        "all",
+        "SELECT name FROM pragma_table_info('meta')"
+      ],
+      [
+        "get",
+        "SELECT value FROM meta WHERE key='schema_version'"
+      ],
+      [
+        "get",
+        "SELECT 1 AS present FROM sqlite_master WHERE type='table' AND name='meta'"
+      ],
+      [
+        "all",
+        "SELECT name FROM pragma_table_info('meta')"
+      ],
+      [
+        "get",
+        "SELECT value FROM meta WHERE key='schema_version'"
+      ]
+    ]
+  ],
+  [
+    "invalid",
+    null,
+    {
+      "ok": true,
+      "value": {
+        "status": "safe_mode",
+        "schemaVersion": 0,
+        "reason": "schema_unreadable"
+      }
+    },
+    1,
+    [
+      [
+        "get",
+        "SELECT 1 AS present FROM sqlite_master WHERE type='table' AND name='meta'"
+      ],
+      [
+        "all",
+        "SELECT name FROM pragma_table_info('meta')"
+      ],
+      [
+        "get",
+        "SELECT value FROM meta WHERE key='schema_version'"
+      ],
+      [
+        "get",
+        "SELECT 1 AS present FROM sqlite_master WHERE type='table' AND name='meta'"
+      ],
+      [
+        "all",
+        "SELECT name FROM pragma_table_info('meta')"
+      ],
+      [
+        "get",
+        "SELECT value FROM meta WHERE key='schema_version'"
+      ]
+    ]
+  ],
+  [
+    "expired",
+    {
+      "version": 2
+    },
+    {
+      "ok": true,
+      "value": {
+        "status": "safe_mode",
+        "schemaVersion": 1,
+        "reason": "backup_required"
+      }
+    },
+    1,
+    [
+      [
+        "get",
+        "SELECT 1 AS present FROM sqlite_master WHERE type='table' AND name='meta'"
+      ],
+      [
+        "all",
+        "SELECT name FROM pragma_table_info('meta')"
+      ],
+      [
+        "get",
+        "SELECT value FROM meta WHERE key='schema_version'"
+      ],
+      [
+        "count"
+      ],
+      [
+        "get",
+        "SELECT 1 AS present FROM sqlite_master WHERE type='table' AND name='meta'"
+      ],
+      [
+        "all",
+        "SELECT key, value FROM meta WHERE key IN ('backup_verified_for_version','backup_last_sha256','backup_last_file','backup_last_verified_at')"
+      ],
+      [
+        "now"
+      ],
+      [
+        "get",
+        "SELECT 1 AS present FROM sqlite_master WHERE type='table' AND name='meta'"
+      ],
+      [
+        "all",
+        "SELECT name FROM pragma_table_info('meta')"
+      ],
+      [
+        "get",
+        "SELECT value FROM meta WHERE key='schema_version'"
+      ],
+      [
+        "count"
+      ],
+      [
+        "get",
+        "SELECT 1 AS present FROM sqlite_master WHERE type='table' AND name='meta'"
+      ],
+      [
+        "all",
+        "SELECT key, value FROM meta WHERE key IN ('backup_verified_for_version','backup_last_sha256','backup_last_file','backup_last_verified_at')"
+      ],
+      [
+        "now"
+      ],
+      [
+        "apply",
+        [
+          "INSERT INTO meta (key, value, created_at, updated_at, created_by) VALUES ('schema_version', '1', CAST(strftime('%s','now') AS INTEGER) * 1000, CAST(strftime('%s','now') AS INTEGER) * 1000, 'system') ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at"
+        ]
+      ],
+      [
+        "get",
+        "SELECT 1 AS present FROM sqlite_master WHERE type='table' AND name='meta'"
+      ],
+      [
+        "all",
+        "SELECT name FROM pragma_table_info('meta')"
+      ],
+      [
+        "get",
+        "SELECT value FROM meta WHERE key='schema_version'"
+      ],
+      [
+        "get",
+        "SELECT value FROM meta WHERE key='backup_verified_for_version'"
+      ]
+    ]
+  ],
+  [
+    "permit",
+    null,
+    {
+      "ok": true,
+      "value": {
+        "status": "ready",
+        "schemaVersion": 2
+      }
+    },
+    2,
+    [
+      [
+        "get",
+        "SELECT 1 AS present FROM sqlite_master WHERE type='table' AND name='meta'"
+      ],
+      [
+        "all",
+        "SELECT name FROM pragma_table_info('meta')"
+      ],
+      [
+        "get",
+        "SELECT value FROM meta WHERE key='schema_version'"
+      ],
+      [
+        "count"
+      ],
+      [
+        "get",
+        "SELECT 1 AS present FROM sqlite_master WHERE type='table' AND name='meta'"
+      ],
+      [
+        "all",
+        "SELECT key, value FROM meta WHERE key IN ('backup_verified_for_version','backup_last_sha256','backup_last_file','backup_last_verified_at')"
+      ],
+      [
+        "now"
+      ],
+      [
+        "get",
+        "SELECT 1 AS present FROM sqlite_master WHERE type='table' AND name='meta'"
+      ],
+      [
+        "all",
+        "SELECT name FROM pragma_table_info('meta')"
+      ],
+      [
+        "get",
+        "SELECT value FROM meta WHERE key='schema_version'"
+      ],
+      [
+        "count"
+      ],
+      [
+        "get",
+        "SELECT 1 AS present FROM sqlite_master WHERE type='table' AND name='meta'"
+      ],
+      [
+        "all",
+        "SELECT key, value FROM meta WHERE key IN ('backup_verified_for_version','backup_last_sha256','backup_last_file','backup_last_verified_at')"
+      ],
+      [
+        "now"
+      ],
+      [
+        "apply",
+        [
+          "INSERT INTO meta (key, value, created_at, updated_at, created_by) VALUES ('schema_version', '1', CAST(strftime('%s','now') AS INTEGER) * 1000, CAST(strftime('%s','now') AS INTEGER) * 1000, 'system') ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at",
+          "INSERT INTO meta (key, value, created_at, updated_at, created_by) VALUES ('schema_version', '2', CAST(strftime('%s','now') AS INTEGER) * 1000, CAST(strftime('%s','now') AS INTEGER) * 1000, 'system') ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at WHERE CAST(meta.value AS INTEGER) < CAST(excluded.value AS INTEGER)"
+        ]
+      ],
+      [
+        "get",
+        "SELECT 1 AS present FROM sqlite_master WHERE type='table' AND name='meta'"
+      ],
+      [
+        "all",
+        "SELECT name FROM pragma_table_info('meta')"
+      ],
+      [
+        "get",
+        "SELECT value FROM meta WHERE key='schema_version'"
+      ],
+      [
+        "get",
+        "SELECT value FROM meta WHERE key='backup_verified_for_version'"
+      ]
+    ]
+  ],
+  [
+    "quarantine",
+    {
+      "version": 2
+    },
+    {
+      "ok": true,
+      "value": {
+        "status": "safe_mode",
+        "schemaVersion": 1,
+        "reason": "backup_required"
+      }
+    },
+    1,
+    [
+      [
+        "get",
+        "SELECT 1 AS present FROM sqlite_master WHERE type='table' AND name='meta'"
+      ],
+      [
+        "all",
+        "SELECT name FROM pragma_table_info('meta')"
+      ],
+      [
+        "get",
+        "SELECT value FROM meta WHERE key='schema_version'"
+      ],
+      [
+        "count"
+      ],
+      [
+        "get",
+        "SELECT 1 AS present FROM sqlite_master WHERE type='table' AND name='meta'"
+      ],
+      [
+        "all",
+        "SELECT key, value FROM meta WHERE key IN ('backup_verified_for_version','backup_last_sha256','backup_last_file','backup_last_verified_at')"
+      ],
+      [
+        "now"
+      ],
+      [
+        "get",
+        "SELECT 1 AS present FROM sqlite_master WHERE type='table' AND name='meta'"
+      ],
+      [
+        "all",
+        "SELECT name FROM pragma_table_info('meta')"
+      ],
+      [
+        "get",
+        "SELECT value FROM meta WHERE key='schema_version'"
+      ],
+      [
+        "count"
+      ],
+      [
+        "get",
+        "SELECT 1 AS present FROM sqlite_master WHERE type='table' AND name='meta'"
+      ],
+      [
+        "all",
+        "SELECT key, value FROM meta WHERE key IN ('backup_verified_for_version','backup_last_sha256','backup_last_file','backup_last_verified_at')"
+      ],
+      [
+        "now"
+      ],
+      [
+        "apply",
+        [
+          "INSERT INTO meta (key, value, created_at, updated_at, created_by) VALUES ('schema_version', '1', CAST(strftime('%s','now') AS INTEGER) * 1000, CAST(strftime('%s','now') AS INTEGER) * 1000, 'system') ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at"
+        ]
+      ],
+      [
+        "get",
+        "SELECT 1 AS present FROM sqlite_master WHERE type='table' AND name='meta'"
+      ],
+      [
+        "all",
+        "SELECT name FROM pragma_table_info('meta')"
+      ],
+      [
+        "get",
+        "SELECT value FROM meta WHERE key='schema_version'"
+      ],
+      [
+        "get",
+        "SELECT value FROM meta WHERE key='backup_verified_for_version'"
+      ]
+    ]
+  ],
+  [
+    "modified",
+    null,
+    {
+      "ok": false,
+      "error": {
+        "code": "migration_modified",
+        "message": "Применённая миграция изменена: refused. Выпущенные операторы править нельзя."
+      }
+    },
+    1,
+    [
+      [
+        "get",
+        "SELECT 1 AS present FROM sqlite_master WHERE type='table' AND name='meta'"
+      ],
+      [
+        "all",
+        "SELECT name FROM pragma_table_info('meta')"
+      ],
+      [
+        "get",
+        "SELECT value FROM meta WHERE key='schema_version'"
+      ],
+      [
+        "count"
+      ],
+      [
+        "get",
+        "SELECT 1 AS present FROM sqlite_master WHERE type='table' AND name='meta'"
+      ],
+      [
+        "all",
+        "SELECT key, value FROM meta WHERE key IN ('backup_verified_for_version','backup_last_sha256','backup_last_file','backup_last_verified_at')"
+      ],
+      [
+        "now"
+      ],
+      [
+        "get",
+        "SELECT 1 AS present FROM sqlite_master WHERE type='table' AND name='meta'"
+      ],
+      [
+        "all",
+        "SELECT name FROM pragma_table_info('meta')"
+      ],
+      [
+        "get",
+        "SELECT value FROM meta WHERE key='schema_version'"
+      ],
+      [
+        "count"
+      ],
+      [
+        "get",
+        "SELECT 1 AS present FROM sqlite_master WHERE type='table' AND name='meta'"
+      ],
+      [
+        "all",
+        "SELECT key, value FROM meta WHERE key IN ('backup_verified_for_version','backup_last_sha256','backup_last_file','backup_last_verified_at')"
+      ],
+      [
+        "now"
+      ],
+      [
+        "apply",
+        [
+          "INSERT INTO meta (key, value, created_at, updated_at, created_by) VALUES ('schema_version', '1', CAST(strftime('%s','now') AS INTEGER) * 1000, CAST(strftime('%s','now') AS INTEGER) * 1000, 'system') ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at",
+          "INSERT INTO meta (key, value, created_at, updated_at, created_by) VALUES ('schema_version', '2', CAST(strftime('%s','now') AS INTEGER) * 1000, CAST(strftime('%s','now') AS INTEGER) * 1000, 'system') ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at WHERE CAST(meta.value AS INTEGER) < CAST(excluded.value AS INTEGER)"
+        ]
+      ]
+    ]
+  ],
+  [
+    "failed",
+    null,
+    {
+      "ok": false,
+      "error": {
+        "code": "migration_failed",
+        "message": "Миграция не применена: refused."
+      }
+    },
+    1,
+    [
+      [
+        "get",
+        "SELECT 1 AS present FROM sqlite_master WHERE type='table' AND name='meta'"
+      ],
+      [
+        "all",
+        "SELECT name FROM pragma_table_info('meta')"
+      ],
+      [
+        "get",
+        "SELECT value FROM meta WHERE key='schema_version'"
+      ],
+      [
+        "count"
+      ],
+      [
+        "get",
+        "SELECT 1 AS present FROM sqlite_master WHERE type='table' AND name='meta'"
+      ],
+      [
+        "all",
+        "SELECT key, value FROM meta WHERE key IN ('backup_verified_for_version','backup_last_sha256','backup_last_file','backup_last_verified_at')"
+      ],
+      [
+        "now"
+      ],
+      [
+        "get",
+        "SELECT 1 AS present FROM sqlite_master WHERE type='table' AND name='meta'"
+      ],
+      [
+        "all",
+        "SELECT name FROM pragma_table_info('meta')"
+      ],
+      [
+        "get",
+        "SELECT value FROM meta WHERE key='schema_version'"
+      ],
+      [
+        "count"
+      ],
+      [
+        "get",
+        "SELECT 1 AS present FROM sqlite_master WHERE type='table' AND name='meta'"
+      ],
+      [
+        "all",
+        "SELECT key, value FROM meta WHERE key IN ('backup_verified_for_version','backup_last_sha256','backup_last_file','backup_last_verified_at')"
+      ],
+      [
+        "now"
+      ],
+      [
+        "apply",
+        [
+          "INSERT INTO meta (key, value, created_at, updated_at, created_by) VALUES ('schema_version', '1', CAST(strftime('%s','now') AS INTEGER) * 1000, CAST(strftime('%s','now') AS INTEGER) * 1000, 'system') ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at",
+          "INSERT INTO meta (key, value, created_at, updated_at, created_by) VALUES ('schema_version', '2', CAST(strftime('%s','now') AS INTEGER) * 1000, CAST(strftime('%s','now') AS INTEGER) * 1000, 'system') ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at WHERE CAST(meta.value AS INTEGER) < CAST(excluded.value AS INTEGER)"
+        ]
+      ]
+    ]
+  ],
+  [
+    "duplicate",
+    null,
+    {
+      "ok": false,
+      "error": {
+        "code": "migration_lock_violation",
+        "message": "Номер миграции 0001 повторяется в списке определений.",
+        "reason": "duplicate_logical"
+      }
+    },
+    1,
+    []
+  ],
+  [
+    "multi",
+    null,
+    {
+      "ok": false,
+      "error": {
+        "code": "migration_lock_violation",
+        "message": "Оператор миграции 0010 содержит несколько SQL-инструкций: один элемент — одна инструкция.",
+        "reason": "multi_statement"
+      }
+    },
+    1,
+    []
+  ],
+  [
+    "duplicate+invalid",
+    null,
+    {
+      "ok": false,
+      "error": {
+        "code": "migration_lock_violation",
+        "message": "Номер миграции 0001 повторяется в списке определений.",
+        "reason": "duplicate_logical"
+      }
+    },
+    1,
+    []
+  ],
+  [
+    "multi+invalid",
+    null,
+    {
+      "ok": false,
+      "error": {
+        "code": "migration_lock_violation",
+        "message": "Оператор миграции 0010 содержит несколько SQL-инструкций: один элемент — одна инструкция.",
+        "reason": "multi_statement"
+      }
+    },
+    1,
+    []
+  ],
+  [
+    "duplicate+multi",
+    null,
+    {
+      "ok": false,
+      "error": {
+        "code": "migration_lock_violation",
+        "message": "Оператор миграции 0001 содержит несколько SQL-инструкций: один элемент — одна инструкция.",
+        "reason": "multi_statement"
+      }
+    },
+    1,
+    []
+  ],
+  [
+    "duplicate+multi+invalid+expired",
+    null,
+    {
+      "ok": false,
+      "error": {
+        "code": "migration_lock_violation",
+        "message": "Оператор миграции 0001 содержит несколько SQL-инструкций: один элемент — одна инструкция.",
+        "reason": "multi_statement"
+      }
+    },
+    1,
+    []
+  ],
+  [
+    "invalid+expired",
+    null,
+    {
+      "ok": true,
+      "value": {
+        "status": "safe_mode",
+        "schemaVersion": 0,
+        "reason": "schema_unreadable"
+      }
+    },
+    1,
+    [
+      [
+        "get",
+        "SELECT 1 AS present FROM sqlite_master WHERE type='table' AND name='meta'"
+      ],
+      [
+        "all",
+        "SELECT name FROM pragma_table_info('meta')"
+      ],
+      [
+        "get",
+        "SELECT value FROM meta WHERE key='schema_version'"
+      ],
+      [
+        "get",
+        "SELECT 1 AS present FROM sqlite_master WHERE type='table' AND name='meta'"
+      ],
+      [
+        "all",
+        "SELECT name FROM pragma_table_info('meta')"
+      ],
+      [
+        "get",
+        "SELECT value FROM meta WHERE key='schema_version'"
+      ]
+    ]
+  ],
+  [
+    "duplicate+expired",
+    null,
+    {
+      "ok": false,
+      "error": {
+        "code": "migration_lock_violation",
+        "message": "Номер миграции 0001 повторяется в списке определений.",
+        "reason": "duplicate_logical"
+      }
+    },
+    1,
+    []
+  ],
+  [
+    "multi+expired",
+    null,
+    {
+      "ok": false,
+      "error": {
+        "code": "migration_lock_violation",
+        "message": "Оператор миграции 0010 содержит несколько SQL-инструкций: один элемент — одна инструкция.",
+        "reason": "multi_statement"
+      }
+    },
+    1,
+    []
+  ],
+  [
+    "SELECT ';';",
+    true
+  ],
+  [
+    "SELECT 1; SELECT 2",
+    false
+  ],
+  [
+    "-- hi\nSELECT 1; /* ok */",
+    true
+  ],
+  [
+    "CREATE TRIGGER t AFTER INSERT ON a BEGIN SELECT CASE WHEN 1 THEN 2 END; END;",
+    true
+  ],
+  [
+    "CREATE TRIGGER t AFTER INSERT ON a BEGIN SELECT 1;",
+    false
+  ]
+]

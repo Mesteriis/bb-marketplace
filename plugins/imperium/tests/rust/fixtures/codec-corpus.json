@@ -1,0 +1,8013 @@
+{
+ "format": "imperium-codec-corpus/2",
+ "source": "QA T532 / T679 · ADR-0013 §3а T577-1…19 · codec-reference/refparse.py T642",
+ "encoding": {
+  "input": "{text: строка UTF-8} | {hex: байты} | {gen: [части]}; часть = {text}|{hex}|{repeat:{text|hex,count}}; вход — конкатенация байт",
+  "expect.result": "accept (output) | reject (category, offset)",
+  "expect.offset": "байт с нуля по правилу 9"
+ },
+ "limits": {
+  "max_input_bytes": 16777216,
+  "max_depth": 64,
+  "max_int": 9007199254740991,
+  "max_tokens": 1000000
+ },
+ "summary": {
+  "accept": 171,
+  "reject": 306
+ },
+ "cases": [
+  {
+   "id": "lit-01",
+   "group": "lit",
+   "description": "true как значение",
+   "input": {
+    "text": "{\"a\":true}"
+   },
+   "expect": {
+    "result": "accept",
+    "output": {
+     "text": "{\"a\":true}"
+    },
+    "output_sha256": "5daa0644c4a1c43ea018f7f1ef2944b90e0165ef1f2d5669ca89e5d4f69ac597",
+    "output_hex": "7b2261223a747275657d"
+   },
+   "input_len": 10
+  },
+  {
+   "id": "lit-02",
+   "group": "lit",
+   "description": "false как значение",
+   "input": {
+    "text": "{\"a\":false}"
+   },
+   "expect": {
+    "result": "accept",
+    "output": {
+     "text": "{\"a\":false}"
+    },
+    "output_sha256": "5cd40cde8aebb4b90dfb1cf75cb2f0580d58a86bda6f6f19bf872ab9e041fa32",
+    "output_hex": "7b2261223a66616c73657d"
+   },
+   "input_len": 11
+  },
+  {
+   "id": "lit-03",
+   "group": "lit",
+   "description": "null как значение",
+   "input": {
+    "text": "{\"a\":null}"
+   },
+   "expect": {
+    "result": "accept",
+    "output": {
+     "text": "{\"a\":null}"
+    },
+    "output_sha256": "d091f9c83c091f79652fe8786375b3fe4ce0861a56f5bfbafedbe431877ff0e8",
+    "output_hex": "7b2261223a6e756c6c7d"
+   },
+   "input_len": 10
+  },
+  {
+   "id": "lit-04",
+   "group": "lit",
+   "description": "все три литерала в массиве",
+   "input": {
+    "text": "{\"a\":[true,false,null]}"
+   },
+   "expect": {
+    "result": "accept",
+    "output": {
+     "text": "{\"a\":[true,false,null]}"
+    },
+    "output_sha256": "65562750968a608d441205477d42904d28dc1c74274d08932e8c2615d7fbefb0",
+    "output_hex": "7b2261223a5b747275652c66616c73652c6e756c6c5d7d"
+   },
+   "input_len": 23
+  },
+  {
+   "id": "lit-05",
+   "group": "lit",
+   "description": "True с заглавной",
+   "input": {
+    "text": "{\"a\":True}"
+   },
+   "expect": {
+    "result": "reject",
+    "category": "literal",
+    "offset": 5
+   },
+   "input_len": 10
+  },
+  {
+   "id": "lit-06",
+   "group": "lit",
+   "description": "TRUE",
+   "input": {
+    "text": "{\"a\":TRUE}"
+   },
+   "expect": {
+    "result": "reject",
+    "category": "literal",
+    "offset": 5
+   },
+   "input_len": 10
+  },
+  {
+   "id": "lit-07",
+   "group": "lit",
+   "description": "False",
+   "input": {
+    "text": "{\"a\":False}"
+   },
+   "expect": {
+    "result": "reject",
+    "category": "literal",
+    "offset": 5
+   },
+   "input_len": 11
+  },
+  {
+   "id": "lit-08",
+   "group": "lit",
+   "description": "FALSE",
+   "input": {
+    "text": "{\"a\":FALSE}"
+   },
+   "expect": {
+    "result": "reject",
+    "category": "literal",
+    "offset": 5
+   },
+   "input_len": 11
+  },
+  {
+   "id": "lit-09",
+   "group": "lit",
+   "description": "Null",
+   "input": {
+    "text": "{\"a\":Null}"
+   },
+   "expect": {
+    "result": "reject",
+    "category": "literal",
+    "offset": 5
+   },
+   "input_len": 10
+  },
+  {
+   "id": "lit-10",
+   "group": "lit",
+   "description": "NULL",
+   "input": {
+    "text": "{\"a\":NULL}"
+   },
+   "expect": {
+    "result": "reject",
+    "category": "literal",
+    "offset": 5
+   },
+   "input_len": 10
+  },
+  {
+   "id": "lit-11",
+   "group": "lit",
+   "description": "nul (обрезан)",
+   "input": {
+    "text": "{\"a\":nul}"
+   },
+   "expect": {
+    "result": "reject",
+    "category": "literal",
+    "offset": 5
+   },
+   "input_len": 9
+  },
+  {
+   "id": "lit-12",
+   "group": "lit",
+   "description": "tru",
+   "input": {
+    "text": "{\"a\":tru}"
+   },
+   "expect": {
+    "result": "reject",
+    "category": "literal",
+    "offset": 5
+   },
+   "input_len": 9
+  },
+  {
+   "id": "lit-13",
+   "group": "lit",
+   "description": "fals",
+   "input": {
+    "text": "{\"a\":fals}"
+   },
+   "expect": {
+    "result": "reject",
+    "category": "literal",
+    "offset": 5
+   },
+   "input_len": 10
+  },
+  {
+   "id": "lit-14",
+   "group": "lit",
+   "description": "nulll (лишняя буква)",
+   "input": {
+    "text": "{\"a\":nulll}"
+   },
+   "expect": {
+    "result": "reject",
+    "category": "literal",
+    "offset": 5
+   },
+   "input_len": 11
+  },
+  {
+   "id": "lit-15",
+   "group": "lit",
+   "description": "truee",
+   "input": {
+    "text": "{\"a\":truee}"
+   },
+   "expect": {
+    "result": "reject",
+    "category": "literal",
+    "offset": 5
+   },
+   "input_len": 11
+  },
+  {
+   "id": "lit-16",
+   "group": "lit",
+   "description": "falsee",
+   "input": {
+    "text": "{\"a\":falsee}"
+   },
+   "expect": {
+    "result": "reject",
+    "category": "literal",
+    "offset": 5
+   },
+   "input_len": 12
+  },
+  {
+   "id": "lit-17",
+   "group": "lit",
+   "description": "nulL — смешанный регистр",
+   "input": {
+    "text": "{\"a\":nulL}"
+   },
+   "expect": {
+    "result": "reject",
+    "category": "literal",
+    "offset": 5
+   },
+   "input_len": 10
+  },
+  {
+   "id": "lit-18",
+   "group": "lit",
+   "description": "undefined",
+   "input": {
+    "text": "{\"a\":undefined}"
+   },
+   "expect": {
+    "result": "reject",
+    "category": "literal",
+    "offset": 5
+   },
+   "input_len": 15
+  },
+  {
+   "id": "lit-19",
+   "group": "lit",
+   "description": "NaN",
+   "input": {
+    "text": "{\"a\":NaN}"
+   },
+   "expect": {
+    "result": "reject",
+    "category": "literal",
+    "offset": 5
+   },
+   "input_len": 9
+  },
+  {
+   "id": "lit-20",
+   "group": "lit",
+   "description": "Infinity",
+   "input": {
+    "text": "{\"a\":Infinity}"
+   },
+   "expect": {
+    "result": "reject",
+    "category": "literal",
+    "offset": 5
+   },
+   "input_len": 14
+  },
+  {
+   "id": "lit-21",
+   "group": "lit",
+   "description": "-Infinity",
+   "input": {
+    "text": "{\"a\":-Infinity}"
+   },
+   "expect": {
+    "result": "reject",
+    "category": "literal",
+    "offset": 5
+   },
+   "input_len": 15
+  },
+  {
+   "id": "lit-22",
+   "group": "lit",
+   "description": "литерал в одинарных кавычках",
+   "input": {
+    "text": "{\"a\":'true'}"
+   },
+   "expect": {
+    "result": "reject",
+    "category": "syntax",
+    "offset": 5
+   },
+   "input_len": 12
+  },
+  {
+   "id": "lit-23",
+   "group": "lit",
+   "description": "tru e с пробелом внутри",
+   "input": {
+    "text": "{\"a\":tru e}"
+   },
+   "expect": {
+    "result": "reject",
+    "category": "literal",
+    "offset": 5
+   },
+   "input_len": 11
+  },
+  {
+   "id": "lit-24",
+   "group": "lit",
+   "description": "n ull с пробелом внутри",
+   "input": {
+    "text": "{\"a\":n ull}"
+   },
+   "expect": {
+    "result": "reject",
+    "category": "literal",
+    "offset": 5
+   },
+   "input_len": 11
+  },
+  {
+   "id": "lit-25",
+   "group": "lit",
+   "description": "True в массиве",
+   "input": {
+    "text": "[True]"
+   },
+   "expect": {
+    "result": "reject",
+    "category": "literal",
+    "offset": 1
+   },
+   "input_len": 6
+  },
+  {
+   "id": "lit-26",
+   "group": "lit",
+   "description": "nul в массиве",
+   "input": {
+    "text": "{\"a\":[nul]}"
+   },
+   "expect": {
+    "result": "reject",
+    "category": "literal",
+    "offset": 6
+   },
+   "input_len": 11
+  },
+  {
+   "id": "dup-01",
+   "group": "dup",
+   "description": "дубль на верхнем уровне (литерал ADR)",
+   "input": {
+    "text": "{\"a\":1,\"a\":2}"
+   },
+   "expect": {
+    "result": "reject",
+    "category": "duplicate_key",
+    "offset": 7
+   },
+   "input_len": 13
+  },
+  {
+   "id": "dup-02",
+   "group": "dup",
+   "description": "дубль с одинаковыми значениями",
+   "input": {
+    "text": "{\"a\":1,\"a\":1}"
+   },
+   "expect": {
+    "result": "reject",
+    "category": "duplicate_key",
+    "offset": 7
+   },
+   "input_len": 13
+  },
+  {
+   "id": "dup-03",
+   "group": "dup",
+   "description": "дубль, не соседний",
+   "input": {
+    "text": "{\"a\":1,\"b\":2,\"a\":3}"
+   },
+   "expect": {
+    "result": "reject",
+    "category": "duplicate_key",
+    "offset": 13
+   },
+   "input_len": 19
+  },
+  {
+   "id": "dup-04",
+   "group": "dup",
+   "description": "дубль во вложенном объекте",
+   "input": {
+    "text": "{\"x\":{\"a\":1,\"a\":2}}"
+   },
+   "expect": {
+    "result": "reject",
+    "category": "duplicate_key",
+    "offset": 12
+   },
+   "input_len": 19
+  },
+  {
+   "id": "dup-05",
+   "group": "dup",
+   "description": "дубль в объекте внутри массива",
+   "input": {
+    "text": "{\"x\":[{\"a\":1,\"a\":2}]}"
+   },
+   "expect": {
+    "result": "reject",
+    "category": "duplicate_key",
+    "offset": 13
+   },
+   "input_len": 21
+  },
+  {
+   "id": "dup-06",
+   "group": "dup",
+   "description": "дубль на глубине 5",
+   "input": {
+    "text": "{\"a\":{\"b\":{\"c\":{\"d\":{\"k\":1,\"k\":2}}}}}"
+   },
+   "expect": {
+    "result": "reject",
+    "category": "duplicate_key",
+    "offset": 27
+   },
+   "input_len": 37
+  },
+  {
+   "id": "dup-07",
+   "group": "dup",
+   "description": "дубль пустых ключей",
+   "input": {
+    "text": "{\"\":1,\"\":2}"
+   },
+   "expect": {
+    "result": "reject",
+    "category": "duplicate_key",
+    "offset": 6
+   },
+   "input_len": 11
+  },
+  {
+   "id": "dup-08",
+   "group": "dup",
+   "description": "дубль после снятия экранирования \\u006b и k",
+   "input": {
+    "text": "{\"k\":1,\"\\u006b\":2}"
+   },
+   "expect": {
+    "result": "reject",
+    "category": "duplicate_key",
+    "offset": 7
+   },
+   "input_len": 18
+  },
+  {
+   "id": "dup-09",
+   "group": "dup",
+   "description": "оба ключа экранированы одинаково",
+   "input": {
+    "text": "{\"\\u006b\":1,\"\\u006b\":2}"
+   },
+   "expect": {
+    "result": "reject",
+    "category": "duplicate_key",
+    "offset": 12
+   },
+   "input_len": 23
+  },
+  {
+   "id": "dup-10",
+   "group": "dup",
+   "description": "дубль через \\/ и /",
+   "input": {
+    "text": "{\"a/b\":1,\"a\\/b\":2}"
+   },
+   "expect": {
+    "result": "reject",
+    "category": "duplicate_key",
+    "offset": 9
+   },
+   "input_len": 18
+  },
+  {
+   "id": "dup-11",
+   "group": "dup",
+   "description": "дубль: астральный символ и пара суррогатов",
+   "input": {
+    "text": "{\"😀\":1,\"\\ud83d\\ude00\":2}"
+   },
+   "expect": {
+    "result": "reject",
+    "category": "duplicate_key",
+    "offset": 10
+   },
+   "input_len": 27
+  },
+  {
+   "id": "dup-12",
+   "group": "dup",
+   "description": "дубль: пара суррогатов в разном регистре hex",
+   "input": {
+    "text": "{\"\\ud83d\\ude00\":1,\"\\uD83D\\uDE00\":2}"
+   },
+   "expect": {
+    "result": "reject",
+    "category": "duplicate_key",
+    "offset": 18
+   },
+   "input_len": 35
+  },
+  {
+   "id": "dup-13",
+   "group": "dup",
+   "description": "дубль значений-объектов с вложенным дублем после валидного",
+   "input": {
+    "text": "{\"a\":{\"x\":1},\"b\":{\"y\":1,\"y\":2}}"
+   },
+   "expect": {
+    "result": "reject",
+    "category": "duplicate_key",
+    "offset": 24
+   },
+   "input_len": 31
+  },
+  {
+   "id": "dup-14",
+   "group": "dup",
+   "description": "тройной дубль",
+   "input": {
+    "text": "{\"a\":1,\"a\":2,\"a\":3}"
+   },
+   "expect": {
+    "result": "reject",
+    "category": "duplicate_key",
+    "offset": 7
+   },
+   "input_len": 19
+  },
+  {
+   "id": "dup-15",
+   "group": "dup",
+   "description": "дубль с объектом и массивом в значениях",
+   "input": {
+    "text": "{\"a\":{},\"a\":[]}"
+   },
+   "expect": {
+    "result": "reject",
+    "category": "duplicate_key",
+    "offset": 8
+   },
+   "input_len": 15
+  },
+  {
+   "id": "dup-16",
+   "group": "dup",
+   "description": "дубль в самом глубоком объекте массива массивов",
+   "input": {
+    "text": "{\"z\":[[{\"a\":1,\"a\":2}]]}"
+   },
+   "expect": {
+    "result": "reject",
+    "category": "duplicate_key",
+    "offset": 14
+   },
+   "input_len": 23
+  },
+  {
+   "id": "dup-17",
+   "group": "dup",
+   "description": "тот же ключ в разных объектах — не дубль",
+   "input": {
+    "text": "{\"a\":{\"a\":1},\"b\":{\"a\":2}}"
+   },
+   "expect": {
+    "result": "accept",
+    "output": {
+     "text": "{\"a\":{\"a\":1},\"b\":{\"a\":2}}"
+    },
+    "output_sha256": "8270eac46faac6230442cdcf6feba8cdd5d9bfcdf084840b1ad12200ec36bfc0",
+    "output_hex": "7b2261223a7b2261223a317d2c2262223a7b2261223a327d7d"
+   },
+   "input_len": 25
+  },
+  {
+   "id": "dup-18",
+   "group": "dup",
+   "description": "тот же ключ в элементах массива — не дубль",
+   "input": {
+    "text": "{\"x\":[{\"a\":1},{\"a\":2}]}"
+   },
+   "expect": {
+    "result": "accept",
+    "output": {
+     "text": "{\"x\":[{\"a\":1},{\"a\":2}]}"
+    },
+    "output_sha256": "d370208067bf68026a08fd195ab2cd319c97de0d7d1a5e716c82c57a5be5488d",
+    "output_hex": "7b2278223a5b7b2261223a317d2c7b2261223a327d5d7d"
+   },
+   "input_len": 23
+  },
+  {
+   "id": "dup-19",
+   "group": "dup",
+   "description": "ключи различаются регистром",
+   "input": {
+    "text": "{\"a\":1,\"A\":2}"
+   },
+   "expect": {
+    "result": "accept",
+    "output": {
+     "text": "{\"A\":2,\"a\":1}"
+    },
+    "output_sha256": "a166305513c7b0cbb7a16b969b021e6e05d91d5f56fa3d8b7d7e2d1232811c68",
+    "output_hex": "7b2241223a322c2261223a317d"
+   },
+   "input_len": 13
+  },
+  {
+   "id": "dup-20",
+   "group": "dup",
+   "description": "NFC и NFD — разные ключи (нормализации нет)",
+   "input": {
+    "text": "{\"é\":1,\"é\":2}"
+   },
+   "expect": {
+    "result": "accept",
+    "output": {
+     "text": "{\"é\":2,\"é\":1}"
+    },
+    "output_sha256": "a7962fb10dc1255be368ece9c22b2256605921dc6d0a8c9409d3ee406bcb86e5",
+    "output_hex": "7b2265cc81223a322c22c3a9223a317d"
+   },
+   "input_len": 16
+  },
+  {
+   "id": "dup-21",
+   "group": "dup",
+   "description": "ключ и тот же текст в значении",
+   "input": {
+    "text": "{\"a\":\"a\"}"
+   },
+   "expect": {
+    "result": "accept",
+    "output": {
+     "text": "{\"a\":\"a\"}"
+    },
+    "output_sha256": "681523631e0f5d3904d881dd163683081e0e45afdad34376ff5bf5fbadada6c7",
+    "output_hex": "7b2261223a2261227d"
+   },
+   "input_len": 9
+  },
+  {
+   "id": "dup-22",
+   "group": "dup",
+   "description": "пустой ключ и ключ-пробел различны",
+   "input": {
+    "text": "{\" \":1,\"\":2}"
+   },
+   "expect": {
+    "result": "accept",
+    "output": {
+     "text": "{\"\":2,\" \":1}"
+    },
+    "output_sha256": "5ab637d8ae7f61a51bca1573134b19c94d17608a76c1f771d9f7a570b50d57a2",
+    "output_hex": "7b22223a322c2220223a317d"
+   },
+   "input_len": 12
+  },
+  {
+   "id": "comma-01",
+   "group": "comma",
+   "description": "запятая в конце массива (литерал ADR)",
+   "input": {
+    "text": "{\"a\":[1,]}"
+   },
+   "expect": {
+    "result": "reject",
+    "category": "trailing_comma",
+    "offset": 7
+   },
+   "input_len": 10
+  },
+  {
+   "id": "comma-02",
+   "group": "comma",
+   "description": "запятая в конце объекта",
+   "input": {
+    "text": "{\"a\":1,}"
+   },
+   "expect": {
+    "result": "reject",
+    "category": "trailing_comma",
+    "offset": 6
+   },
+   "input_len": 8
+  },
+  {
+   "id": "comma-03",
+   "group": "comma",
+   "description": "запятая в конце вложенного массива",
+   "input": {
+    "text": "{\"a\":[1,2,]}"
+   },
+   "expect": {
+    "result": "reject",
+    "category": "trailing_comma",
+    "offset": 9
+   },
+   "input_len": 12
+  },
+  {
+   "id": "comma-04",
+   "group": "comma",
+   "description": "запятая в конце пустого после элемента-объекта",
+   "input": {
+    "text": "{\"a\":[{},]}"
+   },
+   "expect": {
+    "result": "reject",
+    "category": "trailing_comma",
+    "offset": 8
+   },
+   "input_len": 11
+  },
+  {
+   "id": "comma-05",
+   "group": "comma",
+   "description": "запятая, затем пробелы и закрытие",
+   "input": {
+    "text": "{\"a\":1 , }"
+   },
+   "expect": {
+    "result": "reject",
+    "category": "trailing_comma",
+    "offset": 7
+   },
+   "input_len": 10
+  },
+  {
+   "id": "comma-06",
+   "group": "comma",
+   "description": "двойная запятая в объекте",
+   "input": {
+    "text": "{\"a\":1,,\"b\":2}"
+   },
+   "expect": {
+    "result": "reject",
+    "category": "trailing_comma",
+    "offset": 7
+   },
+   "input_len": 14
+  },
+  {
+   "id": "comma-07",
+   "group": "comma",
+   "description": "двойная запятая в массиве",
+   "input": {
+    "text": "{\"a\":[1,,2]}"
+   },
+   "expect": {
+    "result": "reject",
+    "category": "trailing_comma",
+    "offset": 8
+   },
+   "input_len": 12
+  },
+  {
+   "id": "comma-08",
+   "group": "comma",
+   "description": "запятая в начале массива",
+   "input": {
+    "text": "{\"a\":[,1]}"
+   },
+   "expect": {
+    "result": "reject",
+    "category": "trailing_comma",
+    "offset": 6
+   },
+   "input_len": 10
+  },
+  {
+   "id": "comma-09",
+   "group": "comma",
+   "description": "только запятая в массиве",
+   "input": {
+    "text": "{\"a\":[,]}"
+   },
+   "expect": {
+    "result": "reject",
+    "category": "trailing_comma",
+    "offset": 6
+   },
+   "input_len": 9
+  },
+  {
+   "id": "comma-10",
+   "group": "comma",
+   "description": "только запятая в объекте",
+   "input": {
+    "text": "{,}"
+   },
+   "expect": {
+    "result": "reject",
+    "category": "trailing_comma",
+    "offset": 1
+   },
+   "input_len": 3
+  },
+  {
+   "id": "comma-11",
+   "group": "comma",
+   "description": "запятая в начале объекта",
+   "input": {
+    "text": "{,\"a\":1}"
+   },
+   "expect": {
+    "result": "reject",
+    "category": "trailing_comma",
+    "offset": 1
+   },
+   "input_len": 8
+  },
+  {
+   "id": "comma-12",
+   "group": "comma",
+   "description": "запятая в конце глубоко вложенного",
+   "input": {
+    "text": "{\"a\":{\"b\":[{\"c\":1,}]}}"
+   },
+   "expect": {
+    "result": "reject",
+    "category": "trailing_comma",
+    "offset": 17
+   },
+   "input_len": 22
+  },
+  {
+   "id": "num-01",
+   "group": "num",
+   "description": "нули и малые целые",
+   "input": {
+    "text": "{\"a\":[0,1,-1,10,100]}"
+   },
+   "expect": {
+    "result": "accept",
+    "output": {
+     "text": "{\"a\":[0,1,-1,10,100]}"
+    },
+    "output_sha256": "96748e0e103d127eb7ad3cc3583dd3389ba80b2d23ebb8f0d5094a9ec8a7b820",
+    "output_hex": "7b2261223a5b302c312c2d312c31302c3130305d7d"
+   },
+   "input_len": 21
+  },
+  {
+   "id": "num-02",
+   "group": "num",
+   "description": "+(2^53-1) принимается",
+   "input": {
+    "text": "{\"a\":9007199254740991}"
+   },
+   "expect": {
+    "result": "accept",
+    "output": {
+     "text": "{\"a\":9007199254740991}"
+    },
+    "output_sha256": "a9af4cfcb37cc6c571d3b396a59af5f6e42c8ea43d06cafc89705e3fb495649d",
+    "output_hex": "7b2261223a393030373139393235343734303939317d"
+   },
+   "input_len": 22
+  },
+  {
+   "id": "num-03",
+   "group": "num",
+   "description": "-(2^53-1) принимается",
+   "input": {
+    "text": "{\"a\":-9007199254740991}"
+   },
+   "expect": {
+    "result": "accept",
+    "output": {
+     "text": "{\"a\":-9007199254740991}"
+    },
+    "output_sha256": "2bbb858ae01f3f721370e806b33be7dd3ab381006bb3409ae01d29f8e326a8c2",
+    "output_hex": "7b2261223a2d393030373139393235343734303939317d"
+   },
+   "input_len": 23
+  },
+  {
+   "id": "num-04",
+   "group": "num",
+   "description": "обе границы в одном массиве",
+   "input": {
+    "text": "{\"a\":[9007199254740991,-9007199254740991]}"
+   },
+   "expect": {
+    "result": "accept",
+    "output": {
+     "text": "{\"a\":[9007199254740991,-9007199254740991]}"
+    },
+    "output_sha256": "1ee3b7083cc3b0810e568fa4dcf420c8ea8ee476a0e37962c807cc47a3e2a43f",
+    "output_hex": "7b2261223a5b393030373139393235343734303939312c2d393030373139393235343734303939315d7d"
+   },
+   "input_len": 42
+  },
+  {
+   "id": "num-05",
+   "group": "num",
+   "description": "9007199254740990 (на единицу ниже границы)",
+   "input": {
+    "text": "{\"a\":9007199254740990}"
+   },
+   "expect": {
+    "result": "accept",
+    "output": {
+     "text": "{\"a\":9007199254740990}"
+    },
+    "output_sha256": "d27b5df738b02b6686732f011b737272ae205fe271c7e0c27e475193e3708394",
+    "output_hex": "7b2261223a393030373139393235343734303939307d"
+   },
+   "input_len": 22
+  },
+  {
+   "id": "num-06",
+   "group": "num",
+   "description": "-9007199254740990",
+   "input": {
+    "text": "{\"a\":-9007199254740990}"
+   },
+   "expect": {
+    "result": "accept",
+    "output": {
+     "text": "{\"a\":-9007199254740990}"
+    },
+    "output_sha256": "61b2791a684f2ca9bfc3017c8909a8e9ddea58caa07940de1fc78759799d19e9",
+    "output_hex": "7b2261223a2d393030373139393235343734303939307d"
+   },
+   "input_len": 23
+  },
+  {
+   "id": "num-07",
+   "group": "num",
+   "description": "число как значение под пустым ключом",
+   "input": {
+    "text": "{\"\":0}"
+   },
+   "expect": {
+    "result": "accept",
+    "output": {
+     "text": "{\"\":0}"
+    },
+    "output_sha256": "6d741b146801696dd35e34575e778730f06b2ec4bb5ccee13166f36c0761a55a",
+    "output_hex": "7b22223a307d"
+   },
+   "input_len": 6
+  },
+  {
+   "id": "num-08",
+   "group": "num",
+   "description": "1234567890",
+   "input": {
+    "text": "{\"a\":1234567890}"
+   },
+   "expect": {
+    "result": "accept",
+    "output": {
+     "text": "{\"a\":1234567890}"
+    },
+    "output_sha256": "8b4759f8d992bd023b40d957a0adaa2fb24ae2f8cd1c207913711944b3e49938",
+    "output_hex": "7b2261223a313233343536373839307d"
+   },
+   "input_len": 16
+  },
+  {
+   "id": "num-09",
+   "group": "num",
+   "description": "ведущий ноль 01 (литерал ADR)",
+   "input": {
+    "text": "{\"a\":01}"
+   },
+   "expect": {
+    "result": "reject",
+    "category": "number_format",
+    "offset": 5
+   },
+   "input_len": 8
+  },
+  {
+   "id": "num-10",
+   "group": "num",
+   "description": "00",
+   "input": {
+    "text": "{\"a\":00}"
+   },
+   "expect": {
+    "result": "reject",
+    "category": "number_format",
+    "offset": 5
+   },
+   "input_len": 8
+  },
+  {
+   "id": "num-11",
+   "group": "num",
+   "description": "-01",
+   "input": {
+    "text": "{\"a\":-01}"
+   },
+   "expect": {
+    "result": "reject",
+    "category": "number_format",
+    "offset": 5
+   },
+   "input_len": 9
+  },
+  {
+   "id": "num-12",
+   "group": "num",
+   "description": "007",
+   "input": {
+    "text": "{\"a\":[007]}"
+   },
+   "expect": {
+    "result": "reject",
+    "category": "number_format",
+    "offset": 6
+   },
+   "input_len": 11
+  },
+  {
+   "id": "num-13",
+   "group": "num",
+   "description": "«+1»",
+   "input": {
+    "text": "{\"a\":+1}"
+   },
+   "expect": {
+    "result": "reject",
+    "category": "number_format",
+    "offset": 5
+   },
+   "input_len": 8
+  },
+  {
+   "id": "num-14",
+   "group": "num",
+   "description": "«+0»",
+   "input": {
+    "text": "{\"a\":+0}"
+   },
+   "expect": {
+    "result": "reject",
+    "category": "number_format",
+    "offset": 5
+   },
+   "input_len": 8
+  },
+  {
+   "id": "num-15",
+   "group": "num",
+   "description": "-0 (литерал ADR)",
+   "input": {
+    "text": "{\"a\":-0}"
+   },
+   "expect": {
+    "result": "reject",
+    "category": "number_format",
+    "offset": 5
+   },
+   "input_len": 8
+  },
+  {
+   "id": "num-16",
+   "group": "num",
+   "description": "-00",
+   "input": {
+    "text": "{\"a\":-00}"
+   },
+   "expect": {
+    "result": "reject",
+    "category": "number_format",
+    "offset": 5
+   },
+   "input_len": 9
+  },
+  {
+   "id": "num-17",
+   "group": "num",
+   "description": "-0 в массиве",
+   "input": {
+    "text": "{\"a\":[-0]}"
+   },
+   "expect": {
+    "result": "reject",
+    "category": "number_format",
+    "offset": 6
+   },
+   "input_len": 10
+  },
+  {
+   "id": "num-18",
+   "group": "num",
+   "description": "1.0 (литерал ADR)",
+   "input": {
+    "text": "{\"a\":1.0}"
+   },
+   "expect": {
+    "result": "reject",
+    "category": "number_format",
+    "offset": 5
+   },
+   "input_len": 9
+  },
+  {
+   "id": "num-19",
+   "group": "num",
+   "description": "0.5",
+   "input": {
+    "text": "{\"a\":0.5}"
+   },
+   "expect": {
+    "result": "reject",
+    "category": "number_format",
+    "offset": 5
+   },
+   "input_len": 9
+  },
+  {
+   "id": "num-20",
+   "group": "num",
+   "description": "-0.0",
+   "input": {
+    "text": "{\"a\":-0.0}"
+   },
+   "expect": {
+    "result": "reject",
+    "category": "number_format",
+    "offset": 5
+   },
+   "input_len": 10
+  },
+  {
+   "id": "num-21",
+   "group": "num",
+   "description": ".5 без целой части",
+   "input": {
+    "text": "{\"a\":.5}"
+   },
+   "expect": {
+    "result": "reject",
+    "category": "number_format",
+    "offset": 5
+   },
+   "input_len": 8
+  },
+  {
+   "id": "num-22",
+   "group": "num",
+   "description": "1. без дробной части",
+   "input": {
+    "text": "{\"a\":[1.]}"
+   },
+   "expect": {
+    "result": "reject",
+    "category": "number_format",
+    "offset": 6
+   },
+   "input_len": 10
+  },
+  {
+   "id": "num-23",
+   "group": "num",
+   "description": "-.5",
+   "input": {
+    "text": "{\"a\":-.5}"
+   },
+   "expect": {
+    "result": "reject",
+    "category": "number_format",
+    "offset": 5
+   },
+   "input_len": 9
+  },
+  {
+   "id": "num-24",
+   "group": "num",
+   "description": "1e3 (литерал ADR)",
+   "input": {
+    "text": "{\"a\":1e3}"
+   },
+   "expect": {
+    "result": "reject",
+    "category": "number_format",
+    "offset": 5
+   },
+   "input_len": 9
+  },
+  {
+   "id": "num-25",
+   "group": "num",
+   "description": "1E3",
+   "input": {
+    "text": "{\"a\":1E3}"
+   },
+   "expect": {
+    "result": "reject",
+    "category": "number_format",
+    "offset": 5
+   },
+   "input_len": 9
+  },
+  {
+   "id": "num-26",
+   "group": "num",
+   "description": "1e+3",
+   "input": {
+    "text": "{\"a\":1e+3}"
+   },
+   "expect": {
+    "result": "reject",
+    "category": "number_format",
+    "offset": 5
+   },
+   "input_len": 10
+  },
+  {
+   "id": "num-27",
+   "group": "num",
+   "description": "1e-3",
+   "input": {
+    "text": "{\"a\":1e-3}"
+   },
+   "expect": {
+    "result": "reject",
+    "category": "number_format",
+    "offset": 5
+   },
+   "input_len": 10
+  },
+  {
+   "id": "num-28",
+   "group": "num",
+   "description": "0e0",
+   "input": {
+    "text": "{\"a\":0e0}"
+   },
+   "expect": {
+    "result": "reject",
+    "category": "number_format",
+    "offset": 5
+   },
+   "input_len": 9
+  },
+  {
+   "id": "num-29",
+   "group": "num",
+   "description": "1.5e2",
+   "input": {
+    "text": "{\"a\":1.5e2}"
+   },
+   "expect": {
+    "result": "reject",
+    "category": "number_format",
+    "offset": 5
+   },
+   "input_len": 11
+  },
+  {
+   "id": "num-30",
+   "group": "num",
+   "description": "1e999",
+   "input": {
+    "text": "{\"a\":1e999}"
+   },
+   "expect": {
+    "result": "reject",
+    "category": "number_format",
+    "offset": 5
+   },
+   "input_len": 11
+  },
+  {
+   "id": "num-31",
+   "group": "num",
+   "description": "-1e999",
+   "input": {
+    "text": "{\"a\":-1e999}"
+   },
+   "expect": {
+    "result": "reject",
+    "category": "number_format",
+    "offset": 5
+   },
+   "input_len": 12
+  },
+  {
+   "id": "num-32",
+   "group": "num",
+   "description": "1e",
+   "input": {
+    "text": "{\"a\":[1e]}"
+   },
+   "expect": {
+    "result": "reject",
+    "category": "number_format",
+    "offset": 6
+   },
+   "input_len": 10
+  },
+  {
+   "id": "num-33",
+   "group": "num",
+   "description": "0x10",
+   "input": {
+    "text": "{\"a\":0x10}"
+   },
+   "expect": {
+    "result": "reject",
+    "category": "syntax",
+    "offset": 6
+   },
+   "input_len": 10
+  },
+  {
+   "id": "num-34",
+   "group": "num",
+   "description": "1_000",
+   "input": {
+    "text": "{\"a\":1_000}"
+   },
+   "expect": {
+    "result": "reject",
+    "category": "syntax",
+    "offset": 6
+   },
+   "input_len": 11
+  },
+  {
+   "id": "num-35",
+   "group": "num",
+   "description": "голый минус",
+   "input": {
+    "text": "{\"a\":[-]}"
+   },
+   "expect": {
+    "result": "reject",
+    "category": "number_format",
+    "offset": 6
+   },
+   "input_len": 9
+  },
+  {
+   "id": "num-36",
+   "group": "num",
+   "description": "--1",
+   "input": {
+    "text": "{\"a\":--1}"
+   },
+   "expect": {
+    "result": "reject",
+    "category": "number_format",
+    "offset": 5
+   },
+   "input_len": 9
+  },
+  {
+   "id": "num-37",
+   "group": "num",
+   "description": "+-1",
+   "input": {
+    "text": "{\"a\":+-1}"
+   },
+   "expect": {
+    "result": "reject",
+    "category": "number_format",
+    "offset": 5
+   },
+   "input_len": 9
+  },
+  {
+   "id": "num-38",
+   "group": "num",
+   "description": "«- 1» с пробелом после минуса",
+   "input": {
+    "text": "{\"a\":[- 1]}"
+   },
+   "expect": {
+    "result": "reject",
+    "category": "number_format",
+    "offset": 6
+   },
+   "input_len": 11
+  },
+  {
+   "id": "num-39",
+   "group": "num",
+   "description": "1 2 без запятой",
+   "input": {
+    "text": "{\"a\":[1 2]}"
+   },
+   "expect": {
+    "result": "reject",
+    "category": "syntax",
+    "offset": 8
+   },
+   "input_len": 11
+  },
+  {
+   "id": "num-40",
+   "group": "num",
+   "description": "полноширинная цифра U+FF11",
+   "input": {
+    "text": "{\"a\":１}"
+   },
+   "expect": {
+    "result": "reject",
+    "category": "syntax",
+    "offset": 5
+   },
+   "input_len": 9
+  },
+  {
+   "id": "num-41",
+   "group": "num",
+   "description": "арабско-индийская цифра U+0663",
+   "input": {
+    "text": "{\"a\":٣}"
+   },
+   "expect": {
+    "result": "reject",
+    "category": "syntax",
+    "offset": 5
+   },
+   "input_len": 8
+  },
+  {
+   "id": "num-42",
+   "group": "num",
+   "description": "число в позиции ключа",
+   "input": {
+    "text": "{1:2}"
+   },
+   "expect": {
+    "result": "reject",
+    "category": "syntax",
+    "offset": 1
+   },
+   "input_len": 5
+  },
+  {
+   "id": "num-43",
+   "group": "num",
+   "description": "0.0",
+   "input": {
+    "text": "{\"a\":0.0}"
+   },
+   "expect": {
+    "result": "reject",
+    "category": "number_format",
+    "offset": 5
+   },
+   "input_len": 9
+  },
+  {
+   "id": "num-44",
+   "group": "num",
+   "description": "дробь у границы 9007199254740991.0",
+   "input": {
+    "text": "{\"a\":9007199254740991.0}"
+   },
+   "expect": {
+    "result": "reject",
+    "category": "number_format",
+    "offset": 5
+   },
+   "input_len": 24
+  },
+  {
+   "id": "num-45",
+   "group": "num",
+   "description": "2^53 = 9007199254740992",
+   "input": {
+    "text": "{\"a\":9007199254740992}"
+   },
+   "expect": {
+    "result": "reject",
+    "category": "number_range",
+    "offset": 5
+   },
+   "input_len": 22
+  },
+  {
+   "id": "num-46",
+   "group": "num",
+   "description": "-2^53",
+   "input": {
+    "text": "{\"a\":-9007199254740992}"
+   },
+   "expect": {
+    "result": "reject",
+    "category": "number_range",
+    "offset": 5
+   },
+   "input_len": 23
+  },
+  {
+   "id": "num-47",
+   "group": "num",
+   "description": "2^53+1 = 9007199254740993 числом",
+   "input": {
+    "text": "{\"a\":9007199254740993}"
+   },
+   "expect": {
+    "result": "reject",
+    "category": "number_range",
+    "offset": 5
+   },
+   "input_len": 22
+  },
+  {
+   "id": "num-48",
+   "group": "num",
+   "description": "-(2^53+1)",
+   "input": {
+    "text": "{\"a\":-9007199254740993}"
+   },
+   "expect": {
+    "result": "reject",
+    "category": "number_range",
+    "offset": 5
+   },
+   "input_len": 23
+  },
+  {
+   "id": "num-49",
+   "group": "num",
+   "description": "10000000000000000 (10^16)",
+   "input": {
+    "text": "{\"a\":10000000000000000}"
+   },
+   "expect": {
+    "result": "reject",
+    "category": "number_range",
+    "offset": 5
+   },
+   "input_len": 23
+  },
+  {
+   "id": "num-50",
+   "group": "num",
+   "description": "2^63-1",
+   "input": {
+    "text": "{\"a\":9223372036854775807}"
+   },
+   "expect": {
+    "result": "reject",
+    "category": "number_range",
+    "offset": 5
+   },
+   "input_len": 25
+  },
+  {
+   "id": "num-51",
+   "group": "num",
+   "description": "2^64",
+   "input": {
+    "text": "{\"a\":18446744073709551616}"
+   },
+   "expect": {
+    "result": "reject",
+    "category": "number_range",
+    "offset": 5
+   },
+   "input_len": 26
+  },
+  {
+   "id": "num-52",
+   "group": "num",
+   "description": "20 девяток",
+   "input": {
+    "text": "{\"a\":99999999999999999999}"
+   },
+   "expect": {
+    "result": "reject",
+    "category": "number_range",
+    "offset": 5
+   },
+   "input_len": 26
+  },
+  {
+   "id": "num-53",
+   "group": "num",
+   "description": "-20 девяток",
+   "input": {
+    "text": "{\"a\":-99999999999999999999}"
+   },
+   "expect": {
+    "result": "reject",
+    "category": "number_range",
+    "offset": 5
+   },
+   "input_len": 27
+  },
+  {
+   "id": "num-54",
+   "group": "num",
+   "description": "число в 400 цифр",
+   "input": {
+    "text": "{\"a\":9999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999}"
+   },
+   "expect": {
+    "result": "reject",
+    "category": "number_range",
+    "offset": 5
+   },
+   "input_len": 406
+  },
+  {
+   "id": "num-55",
+   "group": "num",
+   "description": "граница в массиве, вторым элементом",
+   "input": {
+    "text": "{\"a\":[1,9007199254740992]}"
+   },
+   "expect": {
+    "result": "reject",
+    "category": "number_range",
+    "offset": 8
+   },
+   "input_len": 26
+  },
+  {
+   "id": "num-56",
+   "group": "num",
+   "description": "вложенный объект с границей",
+   "input": {
+    "text": "{\"a\":{\"b\":9007199254740992}}"
+   },
+   "expect": {
+    "result": "reject",
+    "category": "number_range",
+    "offset": 10
+   },
+   "input_len": 28
+  },
+  {
+   "id": "num-57",
+   "group": "num",
+   "description": "ID 2^53+1 строкой (T400)",
+   "input": {
+    "text": "{\"id\":\"9007199254740993\",\"ts\":\"-5\"}"
+   },
+   "expect": {
+    "result": "accept",
+    "output": {
+     "text": "{\"id\":\"9007199254740993\",\"ts\":\"-5\"}"
+    },
+    "output_sha256": "3f040a7022d68d5299fe0af4dce40d4301684abb367724b541f34faa39fd707c",
+    "output_hex": "7b226964223a2239303037313939323534373430393933222c227473223a222d35227d"
+   },
+   "input_len": 35
+  },
+  {
+   "id": "num-58",
+   "group": "num",
+   "description": "строка-число сверх диапазона",
+   "input": {
+    "text": "{\"a\":\"99999999999999999999\"}"
+   },
+   "expect": {
+    "result": "accept",
+    "output": {
+     "text": "{\"a\":\"99999999999999999999\"}"
+    },
+    "output_sha256": "916ecf385da0b7bf0e68b80b8cdacfcf2c571d9b341813f3858e42cc1b58217d",
+    "output_hex": "7b2261223a223939393939393939393939393939393939393939227d"
+   },
+   "input_len": 28
+  },
+  {
+   "id": "num-59",
+   "group": "num",
+   "description": "строка '-0'",
+   "input": {
+    "text": "{\"a\":\"-0\"}"
+   },
+   "expect": {
+    "result": "accept",
+    "output": {
+     "text": "{\"a\":\"-0\"}"
+    },
+    "output_sha256": "44a09198880f69d4a56cd5d0a03ba5577e0c0de126e56d9d8bfdc025c043228c",
+    "output_hex": "7b2261223a222d30227d"
+   },
+   "input_len": 10
+  },
+  {
+   "id": "num-60",
+   "group": "num",
+   "description": "строка '1.0'",
+   "input": {
+    "text": "{\"a\":\"1.0\"}"
+   },
+   "expect": {
+    "result": "accept",
+    "output": {
+     "text": "{\"a\":\"1.0\"}"
+    },
+    "output_sha256": "445eb4299271dc95fda8188af3b9f130a689e2927df2351c4337f901b659e022",
+    "output_hex": "7b2261223a22312e30227d"
+   },
+   "input_len": 11
+  },
+  {
+   "id": "num-61",
+   "group": "num",
+   "description": "строка '1e999'",
+   "input": {
+    "text": "{\"a\":\"1e999\"}"
+   },
+   "expect": {
+    "result": "accept",
+    "output": {
+     "text": "{\"a\":\"1e999\"}"
+    },
+    "output_sha256": "ec6b3c91274cbb4952f842d5f17d28ea60aaad07db4175ee7626c72fd634d9d0",
+    "output_hex": "7b2261223a223165393939227d"
+   },
+   "input_len": 13
+  },
+  {
+   "id": "num-62",
+   "group": "num",
+   "description": "строка '01'",
+   "input": {
+    "text": "{\"a\":\"01\"}"
+   },
+   "expect": {
+    "result": "accept",
+    "output": {
+     "text": "{\"a\":\"01\"}"
+    },
+    "output_sha256": "9aa1ab5762485821f470a0434c7ef13d3efddfcbf595e7c0edbeafb9a4a403b4",
+    "output_hex": "7b2261223a223031227d"
+   },
+   "input_len": 10
+  },
+  {
+   "id": "num-63",
+   "group": "num",
+   "description": "строка 'NaN'",
+   "input": {
+    "text": "{\"a\":\"NaN\"}"
+   },
+   "expect": {
+    "result": "accept",
+    "output": {
+     "text": "{\"a\":\"NaN\"}"
+    },
+    "output_sha256": "17476a64313abe4a47307403e884d6395e2b4c6fddd931ea2f0b81320d117c26",
+    "output_hex": "7b2261223a224e614e227d"
+   },
+   "input_len": 11
+  },
+  {
+   "id": "num-64",
+   "group": "num",
+   "description": "строка с числом из 400 цифр",
+   "input": {
+    "text": "{\"a\":\"9999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999\"}"
+   },
+   "expect": {
+    "result": "accept",
+    "output": {
+     "text": "{\"a\":\"9999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999\"}"
+    },
+    "output_sha256": "b9018f892d2df49d5ff94d9a29d29efb9aa55e4413bedb2fd518e41ea5a74d4f",
+    "output_hex": "7b2261223a2239393939393939393939393939393939393939393939393939393939393939393939393939393939393939393939393939393939393939393939393939393939393939393939393939393939393939393939393939393939393939393939393939393939393939393939393939393939393939393939393939393939393939393939393939393939393939393939393939393939393939393939393939393939393939393939393939393939393939393939393939393939393939393939393939393939393939393939393939393939393939393939393939393939393939393939393939393939393939393939393939393939393939393939393939393939393939393939393939393939393939393939393939393939393939393939393939393939393939393939393939393939393939393939393939393939393939393939393939393939393939393939393939393939393939393939393939393939393939393939393939393939393939393939393939393939393939393939393939393939393939393939393939393939227d"
+   },
+   "input_len": 408
+  },
+  {
+   "id": "num-65",
+   "group": "num",
+   "description": "строка '9007199254740992'",
+   "input": {
+    "text": "{\"a\":\"9007199254740992\"}"
+   },
+   "expect": {
+    "result": "accept",
+    "output": {
+     "text": "{\"a\":\"9007199254740992\"}"
+    },
+    "output_sha256": "657e3551e92cccf5d5846cbf7425f246b1f52d752ce2efa20c1b77caa961b5c8",
+    "output_hex": "7b2261223a2239303037313939323534373430393932227d"
+   },
+   "input_len": 24
+  },
+  {
+   "id": "str-01",
+   "group": "str",
+   "description": "одиночный \\ud800 (литерал ADR)",
+   "input": {
+    "text": "{\"a\":\"\\ud800\"}"
+   },
+   "expect": {
+    "result": "reject",
+    "category": "lone_surrogate",
+    "offset": 6
+   },
+   "input_len": 14
+  },
+  {
+   "id": "str-02",
+   "group": "str",
+   "description": "одиночный \\udbff (последний высокий)",
+   "input": {
+    "text": "{\"a\":\"\\udbff\"}"
+   },
+   "expect": {
+    "result": "reject",
+    "category": "lone_surrogate",
+    "offset": 6
+   },
+   "input_len": 14
+  },
+  {
+   "id": "str-03",
+   "group": "str",
+   "description": "одиночный \\udc00 (низкий без высокого)",
+   "input": {
+    "text": "{\"a\":\"\\udc00\"}"
+   },
+   "expect": {
+    "result": "reject",
+    "category": "lone_surrogate",
+    "offset": 6
+   },
+   "input_len": 14
+  },
+  {
+   "id": "str-04",
+   "group": "str",
+   "description": "одиночный \\udfff",
+   "input": {
+    "text": "{\"a\":\"\\udfff\"}"
+   },
+   "expect": {
+    "result": "reject",
+    "category": "lone_surrogate",
+    "offset": 6
+   },
+   "input_len": 14
+  },
+  {
+   "id": "str-05",
+   "group": "str",
+   "description": "два высоких подряд",
+   "input": {
+    "text": "{\"a\":\"\\ud800\\ud800\"}"
+   },
+   "expect": {
+    "result": "reject",
+    "category": "lone_surrogate",
+    "offset": 6
+   },
+   "input_len": 20
+  },
+  {
+   "id": "str-06",
+   "group": "str",
+   "description": "низкий, затем высокий (обратный порядок)",
+   "input": {
+    "text": "{\"a\":\"\\udc00\\ud800\"}"
+   },
+   "expect": {
+    "result": "reject",
+    "category": "lone_surrogate",
+    "offset": 6
+   },
+   "input_len": 20
+  },
+  {
+   "id": "str-07",
+   "group": "str",
+   "description": "два низких",
+   "input": {
+    "text": "{\"a\":\"\\udc00\\udc00\"}"
+   },
+   "expect": {
+    "result": "reject",
+    "category": "lone_surrogate",
+    "offset": 6
+   },
+   "input_len": 20
+  },
+  {
+   "id": "str-08",
+   "group": "str",
+   "description": "высокий и обычный символ",
+   "input": {
+    "text": "{\"a\":\"\\ud800x\"}"
+   },
+   "expect": {
+    "result": "reject",
+    "category": "lone_surrogate",
+    "offset": 6
+   },
+   "input_len": 15
+  },
+  {
+   "id": "str-09",
+   "group": "str",
+   "description": "высокий и \\u0041",
+   "input": {
+    "text": "{\"a\":\"\\ud800\\u0041\"}"
+   },
+   "expect": {
+    "result": "reject",
+    "category": "lone_surrogate",
+    "offset": 6
+   },
+   "input_len": 20
+  },
+  {
+   "id": "str-10",
+   "group": "str",
+   "description": "высокий и неэкранированный астральный символ",
+   "input": {
+    "text": "{\"a\":\"\\ud83d😀\"}"
+   },
+   "expect": {
+    "result": "reject",
+    "category": "lone_surrogate",
+    "offset": 6
+   },
+   "input_len": 18
+  },
+  {
+   "id": "str-11",
+   "group": "str",
+   "description": "высокий, затем \\\\ude00 (экранированный обратный слеш)",
+   "input": {
+    "text": "{\"a\":\"\\ud83d\\\\ude00\"}"
+   },
+   "expect": {
+    "result": "reject",
+    "category": "lone_surrogate",
+    "offset": 6
+   },
+   "input_len": 21
+  },
+  {
+   "id": "str-12",
+   "group": "str",
+   "description": "высокий в ключе",
+   "input": {
+    "text": "{\"\\ud800\":1}"
+   },
+   "expect": {
+    "result": "reject",
+    "category": "lone_surrogate",
+    "offset": 2
+   },
+   "input_len": 12
+  },
+  {
+   "id": "str-13",
+   "group": "str",
+   "description": "низкий в ключе",
+   "input": {
+    "text": "{\"\\udc00\":1}"
+   },
+   "expect": {
+    "result": "reject",
+    "category": "lone_surrogate",
+    "offset": 2
+   },
+   "input_len": 12
+  },
+  {
+   "id": "str-14",
+   "group": "str",
+   "description": "высокий в конце строки перед кавычкой",
+   "input": {
+    "text": "{\"a\":\"x\\ud83d\"}"
+   },
+   "expect": {
+    "result": "reject",
+    "category": "lone_surrogate",
+    "offset": 7
+   },
+   "input_len": 15
+  },
+  {
+   "id": "str-15",
+   "group": "str",
+   "description": "высокий в массиве",
+   "input": {
+    "text": "{\"a\":[\"\\ud800\"]}"
+   },
+   "expect": {
+    "result": "reject",
+    "category": "lone_surrogate",
+    "offset": 7
+   },
+   "input_len": 16
+  },
+  {
+   "id": "str-16",
+   "group": "str",
+   "description": "высокий в глубоко вложенном значении",
+   "input": {
+    "text": "{\"a\":{\"b\":{\"c\":\"\\ud800\"}}}"
+   },
+   "expect": {
+    "result": "reject",
+    "category": "lone_surrogate",
+    "offset": 16
+   },
+   "input_len": 26
+  },
+  {
+   "id": "str-17",
+   "group": "str",
+   "description": "пара суррогатов, разорванная символом",
+   "input": {
+    "text": "{\"a\":\"\\ud83d-\\ude00\"}"
+   },
+   "expect": {
+    "result": "reject",
+    "category": "lone_surrogate",
+    "offset": 6
+   },
+   "input_len": 21
+  },
+  {
+   "id": "str-18",
+   "group": "str",
+   "description": "\\ud800 в верхнем регистре hex",
+   "input": {
+    "text": "{\"a\":\"\\uD800\"}"
+   },
+   "expect": {
+    "result": "reject",
+    "category": "lone_surrogate",
+    "offset": 6
+   },
+   "input_len": 14
+  },
+  {
+   "id": "str-19",
+   "group": "str",
+   "description": "пара суррогатов -> один символ U+1F600",
+   "input": {
+    "text": "{\"a\":\"\\ud83d\\ude00\"}"
+   },
+   "expect": {
+    "result": "accept",
+    "output": {
+     "text": "{\"a\":\"😀\"}"
+    },
+    "output_sha256": "8da70d6db48a3dc32fa9526602b4970d2eb551ffbbb8c497d97e4cb24f637d04",
+    "output_hex": "7b2261223a22f09f9880227d"
+   },
+   "input_len": 20
+  },
+  {
+   "id": "str-20",
+   "group": "str",
+   "description": "пара суррогатов в верхнем регистре hex",
+   "input": {
+    "text": "{\"a\":\"\\uD83D\\uDE00\"}"
+   },
+   "expect": {
+    "result": "accept",
+    "output": {
+     "text": "{\"a\":\"😀\"}"
+    },
+    "output_sha256": "8da70d6db48a3dc32fa9526602b4970d2eb551ffbbb8c497d97e4cb24f637d04",
+    "output_hex": "7b2261223a22f09f9880227d"
+   },
+   "input_len": 20
+  },
+  {
+   "id": "str-21",
+   "group": "str",
+   "description": "пара суррогатов U+10000",
+   "input": {
+    "text": "{\"a\":\"\\ud800\\udc00\"}"
+   },
+   "expect": {
+    "result": "accept",
+    "output": {
+     "text": "{\"a\":\"𐀀\"}"
+    },
+    "output_sha256": "2c31be0b348c3794c46409d17cb7d08ad83417809971fa2e1b0ca412784efee8",
+    "output_hex": "7b2261223a22f0908080227d"
+   },
+   "input_len": 20
+  },
+  {
+   "id": "str-22",
+   "group": "str",
+   "description": "пара суррогатов U+10FFFF",
+   "input": {
+    "text": "{\"a\":\"\\udbff\\udfff\"}"
+   },
+   "expect": {
+    "result": "accept",
+    "output": {
+     "text": "{\"a\":\"􏿿\"}"
+    },
+    "output_sha256": "21570def50cb4246006545baa496d367237efdc84e097838067a23e315bc5a88",
+    "output_hex": "7b2261223a22f48fbfbf227d"
+   },
+   "input_len": 20
+  },
+  {
+   "id": "str-23",
+   "group": "str",
+   "description": "пара суррогатов в ключе",
+   "input": {
+    "text": "{\"\\ud83d\\ude00\":1}"
+   },
+   "expect": {
+    "result": "accept",
+    "output": {
+     "text": "{\"😀\":1}"
+    },
+    "output_sha256": "763606c9e0046348cc185a6e829e12ae6c0f3565b940f8184901a4d83dda6c33",
+    "output_hex": "7b22f09f9880223a317d"
+   },
+   "input_len": 18
+  },
+  {
+   "id": "str-24",
+   "group": "str",
+   "description": "две пары подряд",
+   "input": {
+    "text": "{\"a\":\"\\ud83d\\ude00\\ud83d\\ude01\"}"
+   },
+   "expect": {
+    "result": "accept",
+    "output": {
+     "text": "{\"a\":\"😀😁\"}"
+    },
+    "output_sha256": "2009207a04290858591657e871886b58f38477806d4ad591dc5cb941e9567f9b",
+    "output_hex": "7b2261223a22f09f9880f09f9881227d"
+   },
+   "input_len": 32
+  },
+  {
+   "id": "str-25",
+   "group": "str",
+   "description": "пара, окружённая текстом",
+   "input": {
+    "text": "{\"a\":\"x\\ud83d\\ude00y\"}"
+   },
+   "expect": {
+    "result": "accept",
+    "output": {
+     "text": "{\"a\":\"x😀y\"}"
+    },
+    "output_sha256": "58dfff71b394b68282fac2d548748c33ad1ff151d940c7f23c4136187c491679",
+    "output_hex": "7b2261223a2278f09f988079227d"
+   },
+   "input_len": 22
+  },
+  {
+   "id": "str-26",
+   "group": "str",
+   "description": "смесь: пара и неэкранированный астральный",
+   "input": {
+    "text": "{\"a\":\"\\ud83d\\ude00😀\"}"
+   },
+   "expect": {
+    "result": "accept",
+    "output": {
+     "text": "{\"a\":\"😀😀\"}"
+    },
+    "output_sha256": "54d80b5493692bef8860a9b6c1b6698b0a0dba8ced92b76f828ed2b802bdf931",
+    "output_hex": "7b2261223a22f09f9880f09f9880227d"
+   },
+   "input_len": 24
+  },
+  {
+   "id": "str-27",
+   "group": "str",
+   "description": "\\\\ud800 — экранированный слеш, не суррогат",
+   "input": {
+    "text": "{\"a\":\"\\\\ud800\"}"
+   },
+   "expect": {
+    "result": "accept",
+    "output": {
+     "text": "{\"a\":\"\\\\ud800\"}"
+    },
+    "output_sha256": "3c7baf3edc5c9a8cee2798afe2f7dcf88b8602a2e67ed86faff543893ebc5c27",
+    "output_hex": "7b2261223a225c5c7564383030227d"
+   },
+   "input_len": 15
+  },
+  {
+   "id": "str-28",
+   "group": "str",
+   "description": "U+D7FF (перед суррогатной зоной) escape-ом",
+   "input": {
+    "text": "{\"a\":\"\\ud7ff\"}"
+   },
+   "expect": {
+    "result": "accept",
+    "output": {
+     "text": "{\"a\":\"퟿\"}"
+    },
+    "output_sha256": "2f18b58fea4955af80921c362c7b7e244b4bfd41a09f2c84f06019d337de8913",
+    "output_hex": "7b2261223a22ed9fbf227d"
+   },
+   "input_len": 14
+  },
+  {
+   "id": "str-29",
+   "group": "str",
+   "description": "U+E000 (после суррогатной зоны) escape-ом",
+   "input": {
+    "text": "{\"a\":\"\\ue000\"}"
+   },
+   "expect": {
+    "result": "accept",
+    "output": {
+     "text": "{\"a\":\"\"}"
+    },
+    "output_sha256": "91bdff0187470016e694144d5a19ff514ebf3ef8808aa39caf15db9701c1d490",
+    "output_hex": "7b2261223a22ee8080227d"
+   },
+   "input_len": 14
+  },
+  {
+   "id": "str-30",
+   "group": "str",
+   "description": "\\u00 — обрезанный escape (литерал ADR)",
+   "input": {
+    "text": "{\"a\":\"\\u00\"}"
+   },
+   "expect": {
+    "result": "reject",
+    "category": "bad_escape",
+    "offset": 6
+   },
+   "input_len": 12
+  },
+  {
+   "id": "str-31",
+   "group": "str",
+   "description": "\\u без цифр",
+   "input": {
+    "text": "{\"a\":\"\\u\"}"
+   },
+   "expect": {
+    "result": "reject",
+    "category": "bad_escape",
+    "offset": 6
+   },
+   "input_len": 10
+  },
+  {
+   "id": "str-32",
+   "group": "str",
+   "description": "\\u12G4 — не hex",
+   "input": {
+    "text": "{\"a\":\"\\u12G4\"}"
+   },
+   "expect": {
+    "result": "reject",
+    "category": "bad_escape",
+    "offset": 6
+   },
+   "input_len": 14
+  },
+  {
+   "id": "str-33",
+   "group": "str",
+   "description": "\\u 041 — пробел в escape",
+   "input": {
+    "text": "{\"a\":\"\\u 041\"}"
+   },
+   "expect": {
+    "result": "reject",
+    "category": "bad_escape",
+    "offset": 6
+   },
+   "input_len": 14
+  },
+  {
+   "id": "str-34",
+   "group": "str",
+   "description": "\\x41",
+   "input": {
+    "text": "{\"a\":\"\\x41\"}"
+   },
+   "expect": {
+    "result": "reject",
+    "category": "bad_escape",
+    "offset": 6
+   },
+   "input_len": 12
+  },
+  {
+   "id": "str-35",
+   "group": "str",
+   "description": "\\a",
+   "input": {
+    "text": "{\"a\":\"\\a\"}"
+   },
+   "expect": {
+    "result": "reject",
+    "category": "bad_escape",
+    "offset": 6
+   },
+   "input_len": 10
+  },
+  {
+   "id": "str-36",
+   "group": "str",
+   "description": "\\'",
+   "input": {
+    "text": "{\"a\":\"\\'\"}"
+   },
+   "expect": {
+    "result": "reject",
+    "category": "bad_escape",
+    "offset": 6
+   },
+   "input_len": 10
+  },
+  {
+   "id": "str-37",
+   "group": "str",
+   "description": "\\0",
+   "input": {
+    "text": "{\"a\":\"\\0\"}"
+   },
+   "expect": {
+    "result": "reject",
+    "category": "bad_escape",
+    "offset": 6
+   },
+   "input_len": 10
+  },
+  {
+   "id": "str-38",
+   "group": "str",
+   "description": "\\U0041 с заглавной U",
+   "input": {
+    "text": "{\"a\":\"\\U0041\"}"
+   },
+   "expect": {
+    "result": "reject",
+    "category": "bad_escape",
+    "offset": 6
+   },
+   "input_len": 14
+  },
+  {
+   "id": "str-39",
+   "group": "str",
+   "description": "\\v",
+   "input": {
+    "text": "{\"a\":\"\\v\"}"
+   },
+   "expect": {
+    "result": "reject",
+    "category": "bad_escape",
+    "offset": 6
+   },
+   "input_len": 10
+  },
+  {
+   "id": "str-40",
+   "group": "str",
+   "description": "\\e",
+   "input": {
+    "text": "{\"a\":\"\\e\"}"
+   },
+   "expect": {
+    "result": "reject",
+    "category": "bad_escape",
+    "offset": 6
+   },
+   "input_len": 10
+  },
+  {
+   "id": "str-41",
+   "group": "str",
+   "description": "\\ + пробел",
+   "input": {
+    "text": "{\"a\":\"\\ \"}"
+   },
+   "expect": {
+    "result": "reject",
+    "category": "bad_escape",
+    "offset": 6
+   },
+   "input_len": 10
+  },
+  {
+   "id": "str-42",
+   "group": "str",
+   "description": "\\u+041",
+   "input": {
+    "text": "{\"a\":\"\\u+041\"}"
+   },
+   "expect": {
+    "result": "reject",
+    "category": "bad_escape",
+    "offset": 6
+   },
+   "input_len": 14
+  },
+  {
+   "id": "str-43",
+   "group": "str",
+   "description": "\\u-041",
+   "input": {
+    "text": "{\"a\":\"\\u-041\"}"
+   },
+   "expect": {
+    "result": "reject",
+    "category": "bad_escape",
+    "offset": 6
+   },
+   "input_len": 14
+  },
+  {
+   "id": "str-44",
+   "group": "str",
+   "description": "\\u004 перед кавычкой",
+   "input": {
+    "text": "{\"a\":\"\\u004\"}"
+   },
+   "expect": {
+    "result": "reject",
+    "category": "bad_escape",
+    "offset": 6
+   },
+   "input_len": 13
+  },
+  {
+   "id": "str-45",
+   "group": "str",
+   "description": "\\u{41} (стиль ES6)",
+   "input": {
+    "text": "{\"a\":\"\\u{41}\"}"
+   },
+   "expect": {
+    "result": "reject",
+    "category": "bad_escape",
+    "offset": 6
+   },
+   "input_len": 14
+  },
+  {
+   "id": "str-46",
+   "group": "str",
+   "description": "плохой escape в ключе",
+   "input": {
+    "text": "{\"\\q\":1}"
+   },
+   "expect": {
+    "result": "reject",
+    "category": "bad_escape",
+    "offset": 2
+   },
+   "input_len": 8
+  },
+  {
+   "id": "str-47",
+   "group": "str",
+   "description": "\\ в конце входа",
+   "input": {
+    "text": "{\"a\":\"\\"
+   },
+   "expect": {
+    "result": "reject",
+    "category": "bad_escape",
+    "offset": 6
+   },
+   "input_len": 7
+  },
+  {
+   "id": "str-48",
+   "group": "str",
+   "description": "не закрыта строка",
+   "input": {
+    "text": "{\"a\":\"abc"
+   },
+   "expect": {
+    "result": "reject",
+    "category": "syntax",
+    "offset": 9
+   },
+   "input_len": 9
+  },
+  {
+   "id": "str-49",
+   "group": "str",
+   "description": "закрывающая кавычка экранирована",
+   "input": {
+    "text": "{\"a\":\"abc\\\"}"
+   },
+   "expect": {
+    "result": "reject",
+    "category": "syntax",
+    "offset": 12
+   },
+   "input_len": 12
+  },
+  {
+   "id": "str-50",
+   "group": "str",
+   "description": "строка в одинарных кавычках",
+   "input": {
+    "text": "{\"a\":'b'}"
+   },
+   "expect": {
+    "result": "reject",
+    "category": "syntax",
+    "offset": 5
+   },
+   "input_len": 9
+  },
+  {
+   "id": "str-51",
+   "group": "str",
+   "description": "ключ в одинарных кавычках",
+   "input": {
+    "text": "{'a':1}"
+   },
+   "expect": {
+    "result": "reject",
+    "category": "syntax",
+    "offset": 1
+   },
+   "input_len": 7
+  },
+  {
+   "id": "str-52",
+   "group": "str",
+   "description": "ключ без кавычек",
+   "input": {
+    "text": "{a:1}"
+   },
+   "expect": {
+    "result": "reject",
+    "category": "syntax",
+    "offset": 1
+   },
+   "input_len": 5
+  },
+  {
+   "id": "str-53",
+   "group": "str",
+   "description": "не закрыт ключ",
+   "input": {
+    "text": "{\"a:1}"
+   },
+   "expect": {
+    "result": "reject",
+    "category": "syntax",
+    "offset": 6
+   },
+   "input_len": 6
+  },
+  {
+   "id": "str-54",
+   "group": "str",
+   "description": "\\u0041 -> A",
+   "input": {
+    "text": "{\"a\":\"\\u0041\"}"
+   },
+   "expect": {
+    "result": "accept",
+    "output": {
+     "text": "{\"a\":\"A\"}"
+    },
+    "output_sha256": "de425648c641cb17dfdaa7d8755a6b8533489ba7d9a6af63f6d226656dc6ed43",
+    "output_hex": "7b2261223a2241227d"
+   },
+   "input_len": 14
+  },
+  {
+   "id": "str-55",
+   "group": "str",
+   "description": "\\u00e9 -> é (2 байта UTF-8)",
+   "input": {
+    "text": "{\"a\":\"\\u00e9\"}"
+   },
+   "expect": {
+    "result": "accept",
+    "output": {
+     "text": "{\"a\":\"é\"}"
+    },
+    "output_sha256": "b3a092a6af48807fa9482b2ee140105575daa26d5b24b3c0e60a7e2dee6683b1",
+    "output_hex": "7b2261223a22c3a9227d"
+   },
+   "input_len": 14
+  },
+  {
+   "id": "str-56",
+   "group": "str",
+   "description": "\\u00E9 заглавный hex",
+   "input": {
+    "text": "{\"a\":\"\\u00E9\"}"
+   },
+   "expect": {
+    "result": "accept",
+    "output": {
+     "text": "{\"a\":\"é\"}"
+    },
+    "output_sha256": "b3a092a6af48807fa9482b2ee140105575daa26d5b24b3c0e60a7e2dee6683b1",
+    "output_hex": "7b2261223a22c3a9227d"
+   },
+   "input_len": 14
+  },
+  {
+   "id": "str-57",
+   "group": "str",
+   "description": "\\u20ac -> € (3 байта)",
+   "input": {
+    "text": "{\"a\":\"\\u20ac\"}"
+   },
+   "expect": {
+    "result": "accept",
+    "output": {
+     "text": "{\"a\":\"€\"}"
+    },
+    "output_sha256": "db8566e7dc218a6795f689fe26667214b263a2443d9966d00742cbd38019c33e",
+    "output_hex": "7b2261223a22e282ac227d"
+   },
+   "input_len": 14
+  },
+  {
+   "id": "str-58",
+   "group": "str",
+   "description": "\\u0000 -> экранированный NUL остаётся escape-ом",
+   "input": {
+    "text": "{\"a\":\"\\u0000\"}"
+   },
+   "expect": {
+    "result": "accept",
+    "output": {
+     "text": "{\"a\":\"\\u0000\"}"
+    },
+    "output_sha256": "f7b95dfbd9df8540bd3e4afbae53b2423868505e94d7822a22d9a2031c7d6642",
+    "output_hex": "7b2261223a225c7530303030227d"
+   },
+   "input_len": 14
+  },
+  {
+   "id": "str-59",
+   "group": "str",
+   "description": "\\u001f -> \\u001f строчными",
+   "input": {
+    "text": "{\"a\":\"\\u001F\"}"
+   },
+   "expect": {
+    "result": "accept",
+    "output": {
+     "text": "{\"a\":\"\\u001f\"}"
+    },
+    "output_sha256": "0f09808c8c6967619d957b414b426d05aa7b453196d175241477bf8b68789884",
+    "output_hex": "7b2261223a225c7530303166227d"
+   },
+   "input_len": 14
+  },
+  {
+   "id": "str-60",
+   "group": "str",
+   "description": "\\u0001 остаётся \\u0001",
+   "input": {
+    "text": "{\"a\":\"\\u0001\"}"
+   },
+   "expect": {
+    "result": "accept",
+    "output": {
+     "text": "{\"a\":\"\\u0001\"}"
+    },
+    "output_sha256": "cdb4909e9996a7f541b72c340918f49c974b149a80b95000960ae324a8b8c628",
+    "output_hex": "7b2261223a225c7530303031227d"
+   },
+   "input_len": 14
+  },
+  {
+   "id": "str-61",
+   "group": "str",
+   "description": "\\u000b -> \\u000b (нет короткой формы)",
+   "input": {
+    "text": "{\"a\":\"\\u000B\"}"
+   },
+   "expect": {
+    "result": "accept",
+    "output": {
+     "text": "{\"a\":\"\\u000b\"}"
+    },
+    "output_sha256": "9f5ca804d15761ea10c002924c46e9de1b88615d1abec1729fd051a6f2d71b3a",
+    "output_hex": "7b2261223a225c7530303062227d"
+   },
+   "input_len": 14
+  },
+  {
+   "id": "str-62",
+   "group": "str",
+   "description": "\\u0008 -> \\b",
+   "input": {
+    "text": "{\"a\":\"\\u0008\"}"
+   },
+   "expect": {
+    "result": "accept",
+    "output": {
+     "text": "{\"a\":\"\\b\"}"
+    },
+    "output_sha256": "11808062f1f042dc1a50b86ef3670d29059220455d161ddaea6e3103a6b8730a",
+    "output_hex": "7b2261223a225c62227d"
+   },
+   "input_len": 14
+  },
+  {
+   "id": "str-63",
+   "group": "str",
+   "description": "\\u0009 -> \\t",
+   "input": {
+    "text": "{\"a\":\"\\u0009\"}"
+   },
+   "expect": {
+    "result": "accept",
+    "output": {
+     "text": "{\"a\":\"\\t\"}"
+    },
+    "output_sha256": "29b8914d4c3d67a7343d165034412d2ffb79bf5fff48c37ff4e774a01ce7b1b6",
+    "output_hex": "7b2261223a225c74227d"
+   },
+   "input_len": 14
+  },
+  {
+   "id": "str-64",
+   "group": "str",
+   "description": "\\u000a -> \\n",
+   "input": {
+    "text": "{\"a\":\"\\u000a\"}"
+   },
+   "expect": {
+    "result": "accept",
+    "output": {
+     "text": "{\"a\":\"\\n\"}"
+    },
+    "output_sha256": "f28c0a5ca5caf60d5f77f8121a98439cc2515fd43222a9cae2bf0c5ce1974f6c",
+    "output_hex": "7b2261223a225c6e227d"
+   },
+   "input_len": 14
+  },
+  {
+   "id": "str-65",
+   "group": "str",
+   "description": "\\u000c -> \\f",
+   "input": {
+    "text": "{\"a\":\"\\u000c\"}"
+   },
+   "expect": {
+    "result": "accept",
+    "output": {
+     "text": "{\"a\":\"\\f\"}"
+    },
+    "output_sha256": "802cdef82549f7408d8f3a72efdf8695b36851873e119fc42766170bf0aa96cf",
+    "output_hex": "7b2261223a225c66227d"
+   },
+   "input_len": 14
+  },
+  {
+   "id": "str-66",
+   "group": "str",
+   "description": "\\u000d -> \\r",
+   "input": {
+    "text": "{\"a\":\"\\u000d\"}"
+   },
+   "expect": {
+    "result": "accept",
+    "output": {
+     "text": "{\"a\":\"\\r\"}"
+    },
+    "output_sha256": "9b30c79212ce57ba57d0197101512af6bb37bb29671ded50d5a7680308c3ce0c",
+    "output_hex": "7b2261223a225c72227d"
+   },
+   "input_len": 14
+  },
+  {
+   "id": "str-67",
+   "group": "str",
+   "description": "\\u0022 -> \\\"",
+   "input": {
+    "text": "{\"a\":\"\\u0022\"}"
+   },
+   "expect": {
+    "result": "accept",
+    "output": {
+     "text": "{\"a\":\"\\\"\"}"
+    },
+    "output_sha256": "e9ffd850d1365b30e4c699e4802db2b595be76c8ec7ea4a1253313f1068e9b99",
+    "output_hex": "7b2261223a225c22227d"
+   },
+   "input_len": 14
+  },
+  {
+   "id": "str-68",
+   "group": "str",
+   "description": "\\u005c -> \\\\",
+   "input": {
+    "text": "{\"a\":\"\\u005c\"}"
+   },
+   "expect": {
+    "result": "accept",
+    "output": {
+     "text": "{\"a\":\"\\\\\"}"
+    },
+    "output_sha256": "b44e4a398badc2fc1c7514c3342be3d446de2aa4780732371c6b7869d7ca8f72",
+    "output_hex": "7b2261223a225c5c227d"
+   },
+   "input_len": 14
+  },
+  {
+   "id": "str-69",
+   "group": "str",
+   "description": "\\u002f -> /",
+   "input": {
+    "text": "{\"a\":\"\\u002f\"}"
+   },
+   "expect": {
+    "result": "accept",
+    "output": {
+     "text": "{\"a\":\"/\"}"
+    },
+    "output_sha256": "b9293316ef631c94fa2e4c37f6a2d58d13b29f1b43876c71a71233a91aee5525",
+    "output_hex": "7b2261223a222f227d"
+   },
+   "input_len": 14
+  },
+  {
+   "id": "str-70",
+   "group": "str",
+   "description": "\\/ -> /",
+   "input": {
+    "text": "{\"a\":\"\\/\"}"
+   },
+   "expect": {
+    "result": "accept",
+    "output": {
+     "text": "{\"a\":\"/\"}"
+    },
+    "output_sha256": "b9293316ef631c94fa2e4c37f6a2d58d13b29f1b43876c71a71233a91aee5525",
+    "output_hex": "7b2261223a222f227d"
+   },
+   "input_len": 10
+  },
+  {
+   "id": "str-71",
+   "group": "str",
+   "description": "все короткие escape",
+   "input": {
+    "text": "{\"a\":\"\\\"\\\\\\/\\b\\f\\n\\r\\t\"}"
+   },
+   "expect": {
+    "result": "accept",
+    "output": {
+     "text": "{\"a\":\"\\\"\\\\/\\b\\f\\n\\r\\t\"}"
+    },
+    "output_sha256": "d859acb21d067f0667cd0c6413fb526dad68ac86abd0d759f5c66bd1056c92a9",
+    "output_hex": "7b2261223a225c225c5c2f5c625c665c6e5c725c74227d"
+   },
+   "input_len": 24
+  },
+  {
+   "id": "str-72",
+   "group": "str",
+   "description": "\\u007f (DEL) -> сырой байт 7f",
+   "input": {
+    "text": "{\"a\":\"\\u007f\"}"
+   },
+   "expect": {
+    "result": "accept",
+    "output": {
+     "text": "{\"a\":\"\"}"
+    },
+    "output_sha256": "599df87d312c1247f328cf89d9fbd469522aa6424298636df84ef7a4985dd6bb",
+    "output_hex": "7b2261223a227f227d"
+   },
+   "input_len": 14
+  },
+  {
+   "id": "str-73",
+   "group": "str",
+   "description": "\\u2028 -> сырой U+2028 (JCS не экранирует)",
+   "input": {
+    "text": "{\"a\":\"\\u2028\"}"
+   },
+   "expect": {
+    "result": "accept",
+    "output": {
+     "text": "{\"a\":\" \"}"
+    },
+    "output_sha256": "c0f545e4a8a9c4d8ab310c65a4e2c3ec788c89d5bf91845869f66fb4aa396e8a",
+    "output_hex": "7b2261223a22e280a8227d"
+   },
+   "input_len": 14
+  },
+  {
+   "id": "str-74",
+   "group": "str",
+   "description": "\\u2029",
+   "input": {
+    "text": "{\"a\":\"\\u2029\"}"
+   },
+   "expect": {
+    "result": "accept",
+    "output": {
+     "text": "{\"a\":\" \"}"
+    },
+    "output_sha256": "26c749c09004e58d648047a31de3ab6c55ec335cf0a0f03202ceaff37325a5e8",
+    "output_hex": "7b2261223a22e280a9227d"
+   },
+   "input_len": 14
+  },
+  {
+   "id": "str-75",
+   "group": "str",
+   "description": "\\ufeff внутри строки — обычный символ",
+   "input": {
+    "text": "{\"a\":\"\\ufeff\"}"
+   },
+   "expect": {
+    "result": "accept",
+    "output": {
+     "text": "{\"a\":\"﻿\"}"
+    },
+    "output_sha256": "f0f11601d26ca5d0aad124dce59cae8f14a54d86110b8b1d9af08207a14c3710",
+    "output_hex": "7b2261223a22efbbbf227d"
+   },
+   "input_len": 14
+  },
+  {
+   "id": "str-76",
+   "group": "str",
+   "description": "\\uffff — недокумент, но валидный скаляр",
+   "input": {
+    "text": "{\"a\":\"\\uffff\"}"
+   },
+   "expect": {
+    "result": "accept",
+    "output": {
+     "text": "{\"a\":\"￿\"}"
+    },
+    "output_sha256": "1c04c178f3b36fe2785c4351fc6b9c82f49d4977a21c178a66cd3bd1d4bd8cea",
+    "output_hex": "7b2261223a22efbfbf227d"
+   },
+   "input_len": 14
+  },
+  {
+   "id": "str-77",
+   "group": "str",
+   "description": "\\ufffe",
+   "input": {
+    "text": "{\"a\":\"\\ufffe\"}"
+   },
+   "expect": {
+    "result": "accept",
+    "output": {
+     "text": "{\"a\":\"￾\"}"
+    },
+    "output_sha256": "5588cb50acf8e2384893d4af0ecd567b1929083419270c2b4ae6b8dc3b313589",
+    "output_hex": "7b2261223a22efbfbe227d"
+   },
+   "input_len": 14
+  },
+  {
+   "id": "str-78",
+   "group": "str",
+   "description": "\\u003c \\u003e \\u0026 не экранируются при выводе (нет HTML-безопасности)",
+   "input": {
+    "text": "{\"a\":\"\\u003c\\u003e\\u0026\"}"
+   },
+   "expect": {
+    "result": "accept",
+    "output": {
+     "text": "{\"a\":\"<>&\"}"
+    },
+    "output_sha256": "604b1254c82e153f62d72e94cdd35c6c5e488d4b0eca9a6b1ecb029f89a0139b",
+    "output_hex": "7b2261223a223c3e26227d"
+   },
+   "input_len": 26
+  },
+  {
+   "id": "str-79",
+   "group": "str",
+   "description": "\\u0027 -> '",
+   "input": {
+    "text": "{\"a\":\"\\u0027\"}"
+   },
+   "expect": {
+    "result": "accept",
+    "output": {
+     "text": "{\"a\":\"'\"}"
+    },
+    "output_sha256": "96c2c93ad5009fc0b48fc85acc160b44eda1bb323a5009bf70c9fb83c8fd4e2c",
+    "output_hex": "7b2261223a2227227d"
+   },
+   "input_len": 14
+  },
+  {
+   "id": "str-80",
+   "group": "str",
+   "description": "пустая строка",
+   "input": {
+    "text": "{\"a\":\"\"}"
+   },
+   "expect": {
+    "result": "accept",
+    "output": {
+     "text": "{\"a\":\"\"}"
+    },
+    "output_sha256": "258555fe010df3da34b3920945d0fbc59cebbcff1878bfc2e9206f0f495d81b9",
+    "output_hex": "7b2261223a22227d"
+   },
+   "input_len": 8
+  },
+  {
+   "id": "str-81",
+   "group": "str",
+   "description": "строка из пробелов сохраняется",
+   "input": {
+    "text": "{\"a\":\"  \"}"
+   },
+   "expect": {
+    "result": "accept",
+    "output": {
+     "text": "{\"a\":\"  \"}"
+    },
+    "output_sha256": "8be1758b5d6955e821bd85d7e7a38826fa1fa640705ea5b51f0f57d871382dbc",
+    "output_hex": "7b2261223a222020227d"
+   },
+   "input_len": 10
+  },
+  {
+   "id": "str-82",
+   "group": "str",
+   "description": "скобки в строке не считаются глубиной",
+   "input": {
+    "text": "{\"a\":\"[[[[{{{{\"}"
+   },
+   "expect": {
+    "result": "accept",
+    "output": {
+     "text": "{\"a\":\"[[[[{{{{\"}"
+    },
+    "output_sha256": "e4fcb5eab580d17af4d4b9bbbcceac450be1d4d4ba649067e8fc9178303ae63f",
+    "output_hex": "7b2261223a225b5b5b5b7b7b7b7b227d"
+   },
+   "input_len": 16
+  },
+  {
+   "id": "str-83",
+   "group": "str",
+   "description": "двоеточие и запятая внутри строки",
+   "input": {
+    "text": "{\"a\":\",:}]\"}"
+   },
+   "expect": {
+    "result": "accept",
+    "output": {
+     "text": "{\"a\":\",:}]\"}"
+    },
+    "output_sha256": "00c51bb56b1fed1f7eae115a8b5d9c50237b764d7dbf4b0ff992429cc46e0d46",
+    "output_hex": "7b2261223a222c3a7d5d227d"
+   },
+   "input_len": 12
+  },
+  {
+   "id": "str-84",
+   "group": "str",
+   "description": "экранированная кавычка в ключе",
+   "input": {
+    "text": "{\"a\\\"b\":1}"
+   },
+   "expect": {
+    "result": "accept",
+    "output": {
+     "text": "{\"a\\\"b\":1}"
+    },
+    "output_sha256": "bf7eee3c228f8b7fdfc1e47adab6d55a4f5d190e983dce87207152e5bf5e9667",
+    "output_hex": "7b22615c2262223a317d"
+   },
+   "input_len": 10
+  },
+  {
+   "id": "str-85",
+   "group": "str",
+   "description": "обратный слеш в ключе",
+   "input": {
+    "text": "{\"\\\\\":1}"
+   },
+   "expect": {
+    "result": "accept",
+    "output": {
+     "text": "{\"\\\\\":1}"
+    },
+    "output_sha256": "b5e2cc8478362711fedb5e12ebb95ab3d7bbce8eca1a282d22c03b5b71610291",
+    "output_hex": "7b225c5c223a317d"
+   },
+   "input_len": 8
+  },
+  {
+   "id": "str-86",
+   "group": "str",
+   "description": "сырой é, сырой €, сырой 😀 сохраняются как есть",
+   "input": {
+    "text": "{\"a\":\"é€😀\"}"
+   },
+   "expect": {
+    "result": "accept",
+    "output": {
+     "text": "{\"a\":\"é€😀\"}"
+    },
+    "output_sha256": "d8a11cc1fe4ba1b48aed562f738a8841d7570ec8f25f64772bdc3ce0c540a383",
+    "output_hex": "7b2261223a22c3a9e282acf09f9880227d"
+   },
+   "input_len": 17
+  },
+  {
+   "id": "str-87",
+   "group": "str",
+   "description": "сырой DEL (0x7f) допустим",
+   "input": {
+    "hex": "7b2261223a227f227d"
+   },
+   "expect": {
+    "result": "accept",
+    "output": {
+     "text": "{\"a\":\"\"}"
+    },
+    "output_sha256": "599df87d312c1247f328cf89d9fbd469522aa6424298636df84ef7a4985dd6bb",
+    "output_hex": "7b2261223a227f227d"
+   },
+   "input_len": 9
+  },
+  {
+   "id": "str-88",
+   "group": "str",
+   "description": "экранирование: 0x01..0x1f все escape-ом, вывод по JCS",
+   "input": {
+    "text": "{\"a\":\"\\u0000\\u0001\\u0002\\u0003\\u0004\\u0005\\u0006\\u0007\\u0008\\u0009\\u000a\\u000b\\u000c\\u000d\\u000e\\u000f\"}"
+   },
+   "expect": {
+    "result": "accept",
+    "output": {
+     "text": "{\"a\":\"\\u0000\\u0001\\u0002\\u0003\\u0004\\u0005\\u0006\\u0007\\b\\t\\n\\u000b\\f\\r\\u000e\\u000f\"}"
+    },
+    "output_sha256": "1918813dbffa1fba96dbf460e1fddbcebea36c266cc45fe652fb46884ac31e5f",
+    "output_hex": "7b2261223a225c75303030305c75303030315c75303030325c75303030335c75303030345c75303030355c75303030365c75303030375c625c745c6e5c75303030625c665c725c75303030655c7530303066227d"
+   },
+   "input_len": 104
+  },
+  {
+   "id": "str-89",
+   "group": "str",
+   "description": "0x10..0x1f все escape-ом, строчный hex",
+   "input": {
+    "text": "{\"a\":\"\\u0010\\u0011\\u0012\\u0013\\u0014\\u0015\\u0016\\u0017\\u0018\\u0019\\u001A\\u001B\\u001C\\u001D\\u001E\\u001F\"}"
+   },
+   "expect": {
+    "result": "accept",
+    "output": {
+     "text": "{\"a\":\"\\u0010\\u0011\\u0012\\u0013\\u0014\\u0015\\u0016\\u0017\\u0018\\u0019\\u001a\\u001b\\u001c\\u001d\\u001e\\u001f\"}"
+    },
+    "output_sha256": "43fc1bc1f16cee084a09fbcb4f982334cea89d920a0c7f305d56fe197ec1f3cd",
+    "output_hex": "7b2261223a225c75303031305c75303031315c75303031325c75303031335c75303031345c75303031355c75303031365c75303031375c75303031385c75303031395c75303031615c75303031625c75303031635c75303031645c75303031655c7530303166227d"
+   },
+   "input_len": 104
+  },
+  {
+   "id": "ctl-01",
+   "group": "ctl",
+   "description": "сырой байт 0x00 внутри строки",
+   "input": {
+    "hex": "7b2261223a22780079227d"
+   },
+   "expect": {
+    "result": "reject",
+    "category": "control_char",
+    "offset": 7
+   },
+   "input_len": 11
+  },
+  {
+   "id": "ctl-02",
+   "group": "ctl",
+   "description": "сырой байт 0x01 внутри строки",
+   "input": {
+    "hex": "7b2261223a22780179227d"
+   },
+   "expect": {
+    "result": "reject",
+    "category": "control_char",
+    "offset": 7
+   },
+   "input_len": 11
+  },
+  {
+   "id": "ctl-03",
+   "group": "ctl",
+   "description": "сырой байт 0x08 внутри строки",
+   "input": {
+    "hex": "7b2261223a22780879227d"
+   },
+   "expect": {
+    "result": "reject",
+    "category": "control_char",
+    "offset": 7
+   },
+   "input_len": 11
+  },
+  {
+   "id": "ctl-04",
+   "group": "ctl",
+   "description": "сырой байт 0x09 внутри строки",
+   "input": {
+    "hex": "7b2261223a22780979227d"
+   },
+   "expect": {
+    "result": "reject",
+    "category": "control_char",
+    "offset": 7
+   },
+   "input_len": 11
+  },
+  {
+   "id": "ctl-05",
+   "group": "ctl",
+   "description": "сырой байт 0x0a внутри строки",
+   "input": {
+    "hex": "7b2261223a22780a79227d"
+   },
+   "expect": {
+    "result": "reject",
+    "category": "control_char",
+    "offset": 7
+   },
+   "input_len": 11
+  },
+  {
+   "id": "ctl-06",
+   "group": "ctl",
+   "description": "сырой байт 0x0b внутри строки",
+   "input": {
+    "hex": "7b2261223a22780b79227d"
+   },
+   "expect": {
+    "result": "reject",
+    "category": "control_char",
+    "offset": 7
+   },
+   "input_len": 11
+  },
+  {
+   "id": "ctl-07",
+   "group": "ctl",
+   "description": "сырой байт 0x0c внутри строки",
+   "input": {
+    "hex": "7b2261223a22780c79227d"
+   },
+   "expect": {
+    "result": "reject",
+    "category": "control_char",
+    "offset": 7
+   },
+   "input_len": 11
+  },
+  {
+   "id": "ctl-08",
+   "group": "ctl",
+   "description": "сырой байт 0x0d внутри строки",
+   "input": {
+    "hex": "7b2261223a22780d79227d"
+   },
+   "expect": {
+    "result": "reject",
+    "category": "control_char",
+    "offset": 7
+   },
+   "input_len": 11
+  },
+  {
+   "id": "ctl-09",
+   "group": "ctl",
+   "description": "сырой байт 0x1a внутри строки",
+   "input": {
+    "hex": "7b2261223a22781a79227d"
+   },
+   "expect": {
+    "result": "reject",
+    "category": "control_char",
+    "offset": 7
+   },
+   "input_len": 11
+  },
+  {
+   "id": "ctl-10",
+   "group": "ctl",
+   "description": "сырой байт 0x1f внутри строки",
+   "input": {
+    "hex": "7b2261223a22781f79227d"
+   },
+   "expect": {
+    "result": "reject",
+    "category": "control_char",
+    "offset": 7
+   },
+   "input_len": 11
+  },
+  {
+   "id": "ctl-11",
+   "group": "ctl",
+   "description": "сырой перевод строки в ключе",
+   "input": {
+    "hex": "7b22610a62223a317d"
+   },
+   "expect": {
+    "result": "reject",
+    "category": "control_char",
+    "offset": 3
+   },
+   "input_len": 9
+  },
+  {
+   "id": "ctl-12",
+   "group": "ctl",
+   "description": "сырой NUL в ключе",
+   "input": {
+    "hex": "7b22610062223a317d"
+   },
+   "expect": {
+    "result": "reject",
+    "category": "control_char",
+    "offset": 3
+   },
+   "input_len": 9
+  },
+  {
+   "id": "ctl-13",
+   "group": "ctl",
+   "description": "сырой tab в значении-строке (не пробел!)",
+   "input": {
+    "hex": "7b2261223a2209227d"
+   },
+   "expect": {
+    "result": "reject",
+    "category": "control_char",
+    "offset": 6
+   },
+   "input_len": 9
+  },
+  {
+   "id": "ctl-14",
+   "group": "ctl",
+   "description": "сырой CR LF внутри строки",
+   "input": {
+    "hex": "7b2261223a22780d0a79227d"
+   },
+   "expect": {
+    "result": "reject",
+    "category": "control_char",
+    "offset": 7
+   },
+   "input_len": 12
+  },
+  {
+   "id": "ctl-15",
+   "group": "ctl",
+   "description": "NUL между токенами",
+   "input": {
+    "hex": "7b2261223a00317d"
+   },
+   "expect": {
+    "result": "reject",
+    "category": "syntax",
+    "offset": 5
+   },
+   "input_len": 8
+  },
+  {
+   "id": "ctl-16",
+   "group": "ctl",
+   "description": "NUL после значения внутри массива",
+   "input": {
+    "hex": "7b2261223a5b31005d7d"
+   },
+   "expect": {
+    "result": "reject",
+    "category": "syntax",
+    "offset": 7
+   },
+   "input_len": 10
+  },
+  {
+   "id": "ctl-17",
+   "group": "ctl",
+   "description": "0x0b (VT) между токенами",
+   "input": {
+    "hex": "7b0b7d"
+   },
+   "expect": {
+    "result": "reject",
+    "category": "syntax",
+    "offset": 1
+   },
+   "input_len": 3
+  },
+  {
+   "id": "ctl-18",
+   "group": "ctl",
+   "description": "0x0c (FF) между токенами",
+   "input": {
+    "hex": "7b0c7d"
+   },
+   "expect": {
+    "result": "reject",
+    "category": "syntax",
+    "offset": 1
+   },
+   "input_len": 3
+  },
+  {
+   "id": "ctl-19",
+   "group": "ctl",
+   "description": "0x1a (SUB) между токенами",
+   "input": {
+    "hex": "7b2261223a1a317d"
+   },
+   "expect": {
+    "result": "reject",
+    "category": "syntax",
+    "offset": 5
+   },
+   "input_len": 8
+  },
+  {
+   "id": "ctl-20",
+   "group": "ctl",
+   "description": "0x1c..0x1f как пробел",
+   "input": {
+    "hex": "7b1f7d"
+   },
+   "expect": {
+    "result": "reject",
+    "category": "syntax",
+    "offset": 1
+   },
+   "input_len": 3
+  },
+  {
+   "id": "ctl-21",
+   "group": "ctl",
+   "description": "DEL между токенами",
+   "input": {
+    "hex": "7b7f7d"
+   },
+   "expect": {
+    "result": "reject",
+    "category": "syntax",
+    "offset": 1
+   },
+   "input_len": 3
+  },
+  {
+   "id": "ctl-22",
+   "group": "ctl",
+   "description": "NBSP U+00A0 между токенами",
+   "input": {
+    "text": "{ }"
+   },
+   "expect": {
+    "result": "reject",
+    "category": "syntax",
+    "offset": 1
+   },
+   "input_len": 4
+  },
+  {
+   "id": "ctl-23",
+   "group": "ctl",
+   "description": "NEL U+0085 между токенами",
+   "input": {
+    "text": "{}"
+   },
+   "expect": {
+    "result": "reject",
+    "category": "syntax",
+    "offset": 1
+   },
+   "input_len": 4
+  },
+  {
+   "id": "ctl-24",
+   "group": "ctl",
+   "description": "U+2028 между токенами",
+   "input": {
+    "text": "{ }"
+   },
+   "expect": {
+    "result": "reject",
+    "category": "syntax",
+    "offset": 1
+   },
+   "input_len": 5
+  },
+  {
+   "id": "ctl-25",
+   "group": "ctl",
+   "description": "EM SPACE U+2003 между токенами",
+   "input": {
+    "text": "{ }"
+   },
+   "expect": {
+    "result": "reject",
+    "category": "syntax",
+    "offset": 1
+   },
+   "input_len": 5
+  },
+  {
+   "id": "ctl-26",
+   "group": "ctl",
+   "description": "IDEOGRAPHIC SPACE U+3000 между токенами",
+   "input": {
+    "text": "{　}"
+   },
+   "expect": {
+    "result": "reject",
+    "category": "syntax",
+    "offset": 1
+   },
+   "input_len": 5
+  },
+  {
+   "id": "ctl-27",
+   "group": "ctl",
+   "description": "ZWSP U+200B между токенами",
+   "input": {
+    "text": "{​}"
+   },
+   "expect": {
+    "result": "reject",
+    "category": "syntax",
+    "offset": 1
+   },
+   "input_len": 5
+  },
+  {
+   "id": "ctl-28",
+   "group": "ctl",
+   "description": "U+FEFF между токенами",
+   "input": {
+    "text": "{﻿}"
+   },
+   "expect": {
+    "result": "reject",
+    "category": "syntax",
+    "offset": 1
+   },
+   "input_len": 5
+  },
+  {
+   "id": "utf8-01",
+   "group": "utf8",
+   "description": "валидный UTF-8: валидный 2-байтовый é",
+   "input": {
+    "hex": "7b2261223a22c3a9227d"
+   },
+   "expect": {
+    "result": "accept",
+    "output": {
+     "text": "{\"a\":\"é\"}"
+    },
+    "output_sha256": "b3a092a6af48807fa9482b2ee140105575daa26d5b24b3c0e60a7e2dee6683b1",
+    "output_hex": "7b2261223a22c3a9227d"
+   },
+   "input_len": 10
+  },
+  {
+   "id": "utf8-02",
+   "group": "utf8",
+   "description": "валидный UTF-8: валидный 3-байтовый €",
+   "input": {
+    "hex": "7b2261223a22e282ac227d"
+   },
+   "expect": {
+    "result": "accept",
+    "output": {
+     "text": "{\"a\":\"€\"}"
+    },
+    "output_sha256": "db8566e7dc218a6795f689fe26667214b263a2443d9966d00742cbd38019c33e",
+    "output_hex": "7b2261223a22e282ac227d"
+   },
+   "input_len": 11
+  },
+  {
+   "id": "utf8-03",
+   "group": "utf8",
+   "description": "валидный UTF-8: валидный 4-байтовый 😀",
+   "input": {
+    "hex": "7b2261223a22f09f9880227d"
+   },
+   "expect": {
+    "result": "accept",
+    "output": {
+     "text": "{\"a\":\"😀\"}"
+    },
+    "output_sha256": "8da70d6db48a3dc32fa9526602b4970d2eb551ffbbb8c497d97e4cb24f637d04",
+    "output_hex": "7b2261223a22f09f9880227d"
+   },
+   "input_len": 12
+  },
+  {
+   "id": "utf8-04",
+   "group": "utf8",
+   "description": "валидный UTF-8: U+0080",
+   "input": {
+    "hex": "7b2261223a22c280227d"
+   },
+   "expect": {
+    "result": "accept",
+    "output": {
+     "text": "{\"a\":\"\"}"
+    },
+    "output_sha256": "893a4c4c70fef1bf1b3e63773d4c25687db8afb1ee4dbb8749e19032d860834c",
+    "output_hex": "7b2261223a22c280227d"
+   },
+   "input_len": 10
+  },
+  {
+   "id": "utf8-05",
+   "group": "utf8",
+   "description": "валидный UTF-8: U+07FF",
+   "input": {
+    "hex": "7b2261223a22dfbf227d"
+   },
+   "expect": {
+    "result": "accept",
+    "output": {
+     "text": "{\"a\":\"߿\"}"
+    },
+    "output_sha256": "2168d7a00e07f5d7ca2fccffa810cf81a3b957269231111b5bea99a2bd6800cd",
+    "output_hex": "7b2261223a22dfbf227d"
+   },
+   "input_len": 10
+  },
+  {
+   "id": "utf8-06",
+   "group": "utf8",
+   "description": "валидный UTF-8: U+0800",
+   "input": {
+    "hex": "7b2261223a22e0a080227d"
+   },
+   "expect": {
+    "result": "accept",
+    "output": {
+     "text": "{\"a\":\"ࠀ\"}"
+    },
+    "output_sha256": "7c5f803714650ea1f3f87d7960c0984bf6ee236f30555e9a7146c9753f9fd32a",
+    "output_hex": "7b2261223a22e0a080227d"
+   },
+   "input_len": 11
+  },
+  {
+   "id": "utf8-07",
+   "group": "utf8",
+   "description": "валидный UTF-8: U+D7FF",
+   "input": {
+    "hex": "7b2261223a22ed9fbf227d"
+   },
+   "expect": {
+    "result": "accept",
+    "output": {
+     "text": "{\"a\":\"퟿\"}"
+    },
+    "output_sha256": "2f18b58fea4955af80921c362c7b7e244b4bfd41a09f2c84f06019d337de8913",
+    "output_hex": "7b2261223a22ed9fbf227d"
+   },
+   "input_len": 11
+  },
+  {
+   "id": "utf8-08",
+   "group": "utf8",
+   "description": "валидный UTF-8: U+E000",
+   "input": {
+    "hex": "7b2261223a22ee8080227d"
+   },
+   "expect": {
+    "result": "accept",
+    "output": {
+     "text": "{\"a\":\"\"}"
+    },
+    "output_sha256": "91bdff0187470016e694144d5a19ff514ebf3ef8808aa39caf15db9701c1d490",
+    "output_hex": "7b2261223a22ee8080227d"
+   },
+   "input_len": 11
+  },
+  {
+   "id": "utf8-09",
+   "group": "utf8",
+   "description": "валидный UTF-8: U+FFFD",
+   "input": {
+    "hex": "7b2261223a22efbfbd227d"
+   },
+   "expect": {
+    "result": "accept",
+    "output": {
+     "text": "{\"a\":\"�\"}"
+    },
+    "output_sha256": "ff283b920eb2db41781ef213a9c2a428f30928a2cdc77b67dc1426545b4ef02f",
+    "output_hex": "7b2261223a22efbfbd227d"
+   },
+   "input_len": 11
+  },
+  {
+   "id": "utf8-10",
+   "group": "utf8",
+   "description": "валидный UTF-8: U+FFFF",
+   "input": {
+    "hex": "7b2261223a22efbfbf227d"
+   },
+   "expect": {
+    "result": "accept",
+    "output": {
+     "text": "{\"a\":\"￿\"}"
+    },
+    "output_sha256": "1c04c178f3b36fe2785c4351fc6b9c82f49d4977a21c178a66cd3bd1d4bd8cea",
+    "output_hex": "7b2261223a22efbfbf227d"
+   },
+   "input_len": 11
+  },
+  {
+   "id": "utf8-11",
+   "group": "utf8",
+   "description": "валидный UTF-8: U+10000",
+   "input": {
+    "hex": "7b2261223a22f0908080227d"
+   },
+   "expect": {
+    "result": "accept",
+    "output": {
+     "text": "{\"a\":\"𐀀\"}"
+    },
+    "output_sha256": "2c31be0b348c3794c46409d17cb7d08ad83417809971fa2e1b0ca412784efee8",
+    "output_hex": "7b2261223a22f0908080227d"
+   },
+   "input_len": 12
+  },
+  {
+   "id": "utf8-12",
+   "group": "utf8",
+   "description": "валидный UTF-8: U+10FFFF",
+   "input": {
+    "hex": "7b2261223a22f48fbfbf227d"
+   },
+   "expect": {
+    "result": "accept",
+    "output": {
+     "text": "{\"a\":\"􏿿\"}"
+    },
+    "output_sha256": "21570def50cb4246006545baa496d367237efdc84e097838067a23e315bc5a88",
+    "output_hex": "7b2261223a22f48fbfbf227d"
+   },
+   "input_len": 12
+  },
+  {
+   "id": "utf8-13",
+   "group": "utf8",
+   "description": "валидный UTF-8 в ключе",
+   "input": {
+    "hex": "7b22c3a9223a317d"
+   },
+   "expect": {
+    "result": "accept",
+    "output": {
+     "text": "{\"é\":1}"
+    },
+    "output_sha256": "ddcfcf4765da163969972bb20660092ca2787782d9352d1d8a38e93f70acf3bf",
+    "output_hex": "7b22c3a9223a317d"
+   },
+   "input_len": 8
+  },
+  {
+   "id": "utf8-14",
+   "group": "utf8",
+   "description": "байт 0xff в строке",
+   "input": {
+    "hex": "7b2261223a22ff227d"
+   },
+   "expect": {
+    "result": "reject",
+    "category": "invalid_utf8",
+    "offset": 6
+   },
+   "input_len": 9
+  },
+  {
+   "id": "utf8-15",
+   "group": "utf8",
+   "description": "байт 0xfe в строке",
+   "input": {
+    "hex": "7b2261223a22fe227d"
+   },
+   "expect": {
+    "result": "reject",
+    "category": "invalid_utf8",
+    "offset": 6
+   },
+   "input_len": 9
+  },
+  {
+   "id": "utf8-16",
+   "group": "utf8",
+   "description": "одинокий продолжающий 0x80",
+   "input": {
+    "hex": "7b2261223a2280227d"
+   },
+   "expect": {
+    "result": "reject",
+    "category": "invalid_utf8",
+    "offset": 6
+   },
+   "input_len": 9
+  },
+  {
+   "id": "utf8-17",
+   "group": "utf8",
+   "description": "одинокий продолжающий 0xbf",
+   "input": {
+    "hex": "7b2261223a22bf227d"
+   },
+   "expect": {
+    "result": "reject",
+    "category": "invalid_utf8",
+    "offset": 6
+   },
+   "input_len": 9
+  },
+  {
+   "id": "utf8-18",
+   "group": "utf8",
+   "description": "overlong C0 80 (NUL)",
+   "input": {
+    "hex": "7b2261223a22c080227d"
+   },
+   "expect": {
+    "result": "reject",
+    "category": "invalid_utf8",
+    "offset": 6
+   },
+   "input_len": 10
+  },
+  {
+   "id": "utf8-19",
+   "group": "utf8",
+   "description": "overlong C0 AF ('/')",
+   "input": {
+    "hex": "7b2261223a22c0af227d"
+   },
+   "expect": {
+    "result": "reject",
+    "category": "invalid_utf8",
+    "offset": 6
+   },
+   "input_len": 10
+  },
+  {
+   "id": "utf8-20",
+   "group": "utf8",
+   "description": "overlong C1 BF",
+   "input": {
+    "hex": "7b2261223a22c1bf227d"
+   },
+   "expect": {
+    "result": "reject",
+    "category": "invalid_utf8",
+    "offset": 6
+   },
+   "input_len": 10
+  },
+  {
+   "id": "utf8-21",
+   "group": "utf8",
+   "description": "overlong E0 80 80",
+   "input": {
+    "hex": "7b2261223a22e08080227d"
+   },
+   "expect": {
+    "result": "reject",
+    "category": "invalid_utf8",
+    "offset": 6
+   },
+   "input_len": 11
+  },
+  {
+   "id": "utf8-22",
+   "group": "utf8",
+   "description": "overlong E0 9F BF (U+07FF в 3 байтах)",
+   "input": {
+    "hex": "7b2261223a22e09fbf227d"
+   },
+   "expect": {
+    "result": "reject",
+    "category": "invalid_utf8",
+    "offset": 6
+   },
+   "input_len": 11
+  },
+  {
+   "id": "utf8-23",
+   "group": "utf8",
+   "description": "overlong F0 80 80 80",
+   "input": {
+    "hex": "7b2261223a22f0808080227d"
+   },
+   "expect": {
+    "result": "reject",
+    "category": "invalid_utf8",
+    "offset": 6
+   },
+   "input_len": 12
+  },
+  {
+   "id": "utf8-24",
+   "group": "utf8",
+   "description": "overlong F0 8F BF BF",
+   "input": {
+    "hex": "7b2261223a22f08fbfbf227d"
+   },
+   "expect": {
+    "result": "reject",
+    "category": "invalid_utf8",
+    "offset": 6
+   },
+   "input_len": 12
+  },
+  {
+   "id": "utf8-25",
+   "group": "utf8",
+   "description": "overlong кавычки 'C0 A2' (\" в 2 байтах)",
+   "input": {
+    "hex": "7b2261223a22c0a27d"
+   },
+   "expect": {
+    "result": "reject",
+    "category": "invalid_utf8",
+    "offset": 6
+   },
+   "input_len": 9
+  },
+  {
+   "id": "utf8-26",
+   "group": "utf8",
+   "description": "суррогат в UTF-8: ED A0 80 (U+D800)",
+   "input": {
+    "hex": "7b2261223a22eda080227d"
+   },
+   "expect": {
+    "result": "reject",
+    "category": "invalid_utf8",
+    "offset": 6
+   },
+   "input_len": 11
+  },
+  {
+   "id": "utf8-27",
+   "group": "utf8",
+   "description": "суррогат в UTF-8: ED BF BF (U+DFFF)",
+   "input": {
+    "hex": "7b2261223a22edbfbf227d"
+   },
+   "expect": {
+    "result": "reject",
+    "category": "invalid_utf8",
+    "offset": 6
+   },
+   "input_len": 11
+  },
+  {
+   "id": "utf8-28",
+   "group": "utf8",
+   "description": "CESU-8 пара: ED A0 BD ED B8 80",
+   "input": {
+    "hex": "7b2261223a22eda0bdedb880227d"
+   },
+   "expect": {
+    "result": "reject",
+    "category": "invalid_utf8",
+    "offset": 6
+   },
+   "input_len": 14
+  },
+  {
+   "id": "utf8-29",
+   "group": "utf8",
+   "description": "U+110000: F4 90 80 80",
+   "input": {
+    "hex": "7b2261223a22f4908080227d"
+   },
+   "expect": {
+    "result": "reject",
+    "category": "invalid_utf8",
+    "offset": 6
+   },
+   "input_len": 12
+  },
+  {
+   "id": "utf8-30",
+   "group": "utf8",
+   "description": "F5 80 80 80",
+   "input": {
+    "hex": "7b2261223a22f5808080227d"
+   },
+   "expect": {
+    "result": "reject",
+    "category": "invalid_utf8",
+    "offset": 6
+   },
+   "input_len": 12
+  },
+  {
+   "id": "utf8-31",
+   "group": "utf8",
+   "description": "5-байтовая форма F8 88 80 80 80",
+   "input": {
+    "hex": "7b2261223a22f888808080227d"
+   },
+   "expect": {
+    "result": "reject",
+    "category": "invalid_utf8",
+    "offset": 6
+   },
+   "input_len": 13
+  },
+  {
+   "id": "utf8-32",
+   "group": "utf8",
+   "description": "6-байтовая форма FC 84 80 80 80 80",
+   "input": {
+    "hex": "7b2261223a22fc8480808080227d"
+   },
+   "expect": {
+    "result": "reject",
+    "category": "invalid_utf8",
+    "offset": 6
+   },
+   "input_len": 14
+  },
+  {
+   "id": "utf8-33",
+   "group": "utf8",
+   "description": "оборван 2-байтовый символ перед кавычкой",
+   "input": {
+    "hex": "7b2261223a22c3227d"
+   },
+   "expect": {
+    "result": "reject",
+    "category": "invalid_utf8",
+    "offset": 6
+   },
+   "input_len": 9
+  },
+  {
+   "id": "utf8-34",
+   "group": "utf8",
+   "description": "оборван 3-байтовый символ перед кавычкой",
+   "input": {
+    "hex": "7b2261223a22e282227d"
+   },
+   "expect": {
+    "result": "reject",
+    "category": "invalid_utf8",
+    "offset": 6
+   },
+   "input_len": 10
+  },
+  {
+   "id": "utf8-35",
+   "group": "utf8",
+   "description": "оборван 4-байтовый символ перед кавычкой",
+   "input": {
+    "hex": "7b2261223a22f09f98227d"
+   },
+   "expect": {
+    "result": "reject",
+    "category": "invalid_utf8",
+    "offset": 6
+   },
+   "input_len": 11
+  },
+  {
+   "id": "utf8-36",
+   "group": "utf8",
+   "description": "оборван символ в самом конце входа",
+   "input": {
+    "hex": "7b2261223a22e282"
+   },
+   "expect": {
+    "result": "reject",
+    "category": "invalid_utf8",
+    "offset": 6
+   },
+   "input_len": 8
+  },
+  {
+   "id": "utf8-37",
+   "group": "utf8",
+   "description": "2-байтовая голова и ASCII",
+   "input": {
+    "hex": "7b2261223a22c341227d"
+   },
+   "expect": {
+    "result": "reject",
+    "category": "invalid_utf8",
+    "offset": 6
+   },
+   "input_len": 10
+  },
+  {
+   "id": "utf8-38",
+   "group": "utf8",
+   "description": "3-байтовая голова и ASCII",
+   "input": {
+    "hex": "7b2261223a22e28241227d"
+   },
+   "expect": {
+    "result": "reject",
+    "category": "invalid_utf8",
+    "offset": 6
+   },
+   "input_len": 11
+  },
+  {
+   "id": "utf8-39",
+   "group": "utf8",
+   "description": "Latin-1 'é' = байт E9 (кодировка не UTF-8)",
+   "input": {
+    "hex": "7b2261223a22636166e9227d"
+   },
+   "expect": {
+    "result": "reject",
+    "category": "invalid_utf8",
+    "offset": 9
+   },
+   "input_len": 12
+  },
+  {
+   "id": "utf8-40",
+   "group": "utf8",
+   "description": "0xff в ключе",
+   "input": {
+    "hex": "7b22ff223a317d"
+   },
+   "expect": {
+    "result": "reject",
+    "category": "invalid_utf8",
+    "offset": 2
+   },
+   "input_len": 7
+  },
+  {
+   "id": "utf8-41",
+   "group": "utf8",
+   "description": "0xff между токенами",
+   "input": {
+    "hex": "7b2261223a312cff2262223a327d"
+   },
+   "expect": {
+    "result": "reject",
+    "category": "invalid_utf8",
+    "offset": 7
+   },
+   "input_len": 14
+  },
+  {
+   "id": "utf8-42",
+   "group": "utf8",
+   "description": "0xff после значения",
+   "input": {
+    "hex": "7b2261223a317dff"
+   },
+   "expect": {
+    "result": "reject",
+    "category": "invalid_utf8",
+    "offset": 7
+   },
+   "input_len": 8
+  },
+  {
+   "id": "utf8-43",
+   "group": "utf8",
+   "description": "UTF-16LE с BOM FF FE",
+   "input": {
+    "hex": "fffe7b007d00"
+   },
+   "expect": {
+    "result": "reject",
+    "category": "invalid_utf8",
+    "offset": 0
+   },
+   "input_len": 6
+  },
+  {
+   "id": "utf8-44",
+   "group": "utf8",
+   "description": "UTF-16BE с BOM FE FF",
+   "input": {
+    "hex": "feff007b007d"
+   },
+   "expect": {
+    "result": "reject",
+    "category": "invalid_utf8",
+    "offset": 0
+   },
+   "input_len": 6
+  },
+  {
+   "id": "utf8-45",
+   "group": "utf8",
+   "description": "0xc0 как весь вход",
+   "input": {
+    "hex": "c0"
+   },
+   "expect": {
+    "result": "reject",
+    "category": "invalid_utf8",
+    "offset": 0
+   },
+   "input_len": 1
+  },
+  {
+   "id": "utf8-46",
+   "group": "utf8",
+   "description": "0x80 как весь вход",
+   "input": {
+    "hex": "80"
+   },
+   "expect": {
+    "result": "reject",
+    "category": "invalid_utf8",
+    "offset": 0
+   },
+   "input_len": 1
+  },
+  {
+   "id": "utf8-47",
+   "group": "utf8",
+   "description": "UTF-16BE без BOM: NUL-байты между символами",
+   "input": {
+    "hex": "007b007d"
+   },
+   "expect": {
+    "result": "reject",
+    "category": "syntax",
+    "offset": 0
+   },
+   "input_len": 4
+  },
+  {
+   "id": "utf8-48",
+   "group": "utf8",
+   "description": "UTF-16LE без BOM",
+   "input": {
+    "hex": "7b007d00"
+   },
+   "expect": {
+    "result": "reject",
+    "category": "syntax",
+    "offset": 1
+   },
+   "input_len": 4
+  },
+  {
+   "id": "utf8-49",
+   "group": "utf8",
+   "description": "UTF-32LE с BOM",
+   "input": {
+    "hex": "fffe00007b0000007d000000"
+   },
+   "expect": {
+    "result": "reject",
+    "category": "invalid_utf8",
+    "offset": 0
+   },
+   "input_len": 12
+  },
+  {
+   "id": "bom-01",
+   "group": "bom",
+   "description": "BOM + {} (литерал ADR \\ufeff{})",
+   "input": {
+    "hex": "efbbbf7b7d"
+   },
+   "expect": {
+    "result": "reject",
+    "category": "bom",
+    "offset": 0
+   },
+   "input_len": 5
+  },
+  {
+   "id": "bom-02",
+   "group": "bom",
+   "description": "BOM + объект с данными",
+   "input": {
+    "hex": "efbbbf7b2261223a317d"
+   },
+   "expect": {
+    "result": "reject",
+    "category": "bom",
+    "offset": 0
+   },
+   "input_len": 10
+  },
+  {
+   "id": "bom-03",
+   "group": "bom",
+   "description": "двойной BOM",
+   "input": {
+    "hex": "efbbbfefbbbf7b7d"
+   },
+   "expect": {
+    "result": "reject",
+    "category": "bom",
+    "offset": 0
+   },
+   "input_len": 8
+  },
+  {
+   "id": "bom-04",
+   "group": "bom",
+   "description": "BOM, пробел, объект",
+   "input": {
+    "hex": "efbbbf207b7d"
+   },
+   "expect": {
+    "result": "reject",
+    "category": "bom",
+    "offset": 0
+   },
+   "input_len": 6
+  },
+  {
+   "id": "bom-05",
+   "group": "bom",
+   "description": "только BOM",
+   "input": {
+    "hex": "efbbbf"
+   },
+   "expect": {
+    "result": "reject",
+    "category": "bom",
+    "offset": 0
+   },
+   "input_len": 3
+  },
+  {
+   "id": "bom-06",
+   "group": "bom",
+   "description": "BOM внутри объекта между токенами",
+   "input": {
+    "hex": "7befbbbf7d"
+   },
+   "expect": {
+    "result": "reject",
+    "category": "syntax",
+    "offset": 1
+   },
+   "input_len": 5
+  },
+  {
+   "id": "bom-07",
+   "group": "bom",
+   "description": "BOM после значения",
+   "input": {
+    "hex": "7b7defbbbf"
+   },
+   "expect": {
+    "result": "reject",
+    "category": "trailing_data",
+    "offset": 2
+   },
+   "input_len": 5
+  },
+  {
+   "id": "bom-08",
+   "group": "bom",
+   "description": "BOM в позиции значения",
+   "input": {
+    "hex": "7b2261223aefbbbf317d"
+   },
+   "expect": {
+    "result": "reject",
+    "category": "syntax",
+    "offset": 5
+   },
+   "input_len": 10
+  },
+  {
+   "id": "bom-09",
+   "group": "bom",
+   "description": "BOM перед ключом",
+   "input": {
+    "hex": "7befbbbf2261223a317d"
+   },
+   "expect": {
+    "result": "reject",
+    "category": "syntax",
+    "offset": 1
+   },
+   "input_len": 10
+  },
+  {
+   "id": "bom-10",
+   "group": "bom",
+   "description": "BOM внутри строки — обычный символ",
+   "input": {
+    "hex": "7b2261223a22efbbbf227d"
+   },
+   "expect": {
+    "result": "accept",
+    "output": {
+     "text": "{\"a\":\"﻿\"}"
+    },
+    "output_sha256": "f0f11601d26ca5d0aad124dce59cae8f14a54d86110b8b1d9af08207a14c3710",
+    "output_hex": "7b2261223a22efbbbf227d"
+   },
+   "input_len": 11
+  },
+  {
+   "id": "bom-11",
+   "group": "bom",
+   "description": "BOM в ключе — обычный символ",
+   "input": {
+    "hex": "7b22efbbbf61223a317d"
+   },
+   "expect": {
+    "result": "accept",
+    "output": {
+     "text": "{\"﻿a\":1}"
+    },
+    "output_sha256": "a77cc122bba265803764f779154a8db90e4de02f511ba9a6df5275d440355ac0",
+    "output_hex": "7b22efbbbf61223a317d"
+   },
+   "input_len": 10
+  },
+  {
+   "id": "cmt-01",
+   "group": "cmt",
+   "description": "// после значения",
+   "input": {
+    "text": "{} // c"
+   },
+   "expect": {
+    "result": "reject",
+    "category": "comment",
+    "offset": 3
+   },
+   "input_len": 7
+  },
+  {
+   "id": "cmt-02",
+   "group": "cmt",
+   "description": "// после значения + перевод строки",
+   "input": {
+    "text": "{}// c\n"
+   },
+   "expect": {
+    "result": "reject",
+    "category": "comment",
+    "offset": 2
+   },
+   "input_len": 7
+  },
+  {
+   "id": "cmt-03",
+   "group": "cmt",
+   "description": "/* */ перед значением",
+   "input": {
+    "text": "/* c */{}"
+   },
+   "expect": {
+    "result": "reject",
+    "category": "comment",
+    "offset": 0
+   },
+   "input_len": 9
+  },
+  {
+   "id": "cmt-04",
+   "group": "cmt",
+   "description": "// перед значением",
+   "input": {
+    "text": "// c\n{}"
+   },
+   "expect": {
+    "result": "reject",
+    "category": "comment",
+    "offset": 0
+   },
+   "input_len": 7
+  },
+  {
+   "id": "cmt-05",
+   "group": "cmt",
+   "description": "/* */ внутри объекта у значения",
+   "input": {
+    "text": "{\"a\":1 /* c */}"
+   },
+   "expect": {
+    "result": "reject",
+    "category": "comment",
+    "offset": 7
+   },
+   "input_len": 15
+  },
+  {
+   "id": "cmt-06",
+   "group": "cmt",
+   "description": "/* */ в пустом объекте",
+   "input": {
+    "text": "{/**/}"
+   },
+   "expect": {
+    "result": "reject",
+    "category": "comment",
+    "offset": 1
+   },
+   "input_len": 6
+  },
+  {
+   "id": "cmt-07",
+   "group": "cmt",
+   "description": "/* */ между ключом и двоеточием",
+   "input": {
+    "text": "{\"a\"/**/:1}"
+   },
+   "expect": {
+    "result": "reject",
+    "category": "comment",
+    "offset": 4
+   },
+   "input_len": 11
+  },
+  {
+   "id": "cmt-08",
+   "group": "cmt",
+   "description": "// в массиве",
+   "input": {
+    "text": "{\"a\":[1,// x\n2]}"
+   },
+   "expect": {
+    "result": "reject",
+    "category": "comment",
+    "offset": 8
+   },
+   "input_len": 16
+  },
+  {
+   "id": "cmt-09",
+   "group": "cmt",
+   "description": "# комментарий",
+   "input": {
+    "text": "{\"a\":1}#c"
+   },
+   "expect": {
+    "result": "reject",
+    "category": "trailing_data",
+    "offset": 7
+   },
+   "input_len": 9
+  },
+  {
+   "id": "cmt-10",
+   "group": "cmt",
+   "description": "/ одиночный слеш после значения",
+   "input": {
+    "text": "{\"a\":1}/"
+   },
+   "expect": {
+    "result": "reject",
+    "category": "comment",
+    "offset": 7
+   },
+   "input_len": 8
+  },
+  {
+   "id": "cmt-11",
+   "group": "cmt",
+   "description": "/ в позиции значения",
+   "input": {
+    "text": "{\"a\":/}"
+   },
+   "expect": {
+    "result": "reject",
+    "category": "comment",
+    "offset": 5
+   },
+   "input_len": 7
+  },
+  {
+   "id": "cmt-12",
+   "group": "cmt",
+   "description": "/* не закрыт",
+   "input": {
+    "text": "{\"a\":1}/* c"
+   },
+   "expect": {
+    "result": "reject",
+    "category": "comment",
+    "offset": 7
+   },
+   "input_len": 11
+  },
+  {
+   "id": "cmt-13",
+   "group": "cmt",
+   "description": "<!-- -->",
+   "input": {
+    "text": "<!-- c -->{}"
+   },
+   "expect": {
+    "result": "reject",
+    "category": "syntax",
+    "offset": 0
+   },
+   "input_len": 12
+  },
+  {
+   "id": "cmt-14",
+   "group": "cmt",
+   "description": "// внутри строки — данные",
+   "input": {
+    "text": "{\"a\":\"// not a comment\"}"
+   },
+   "expect": {
+    "result": "accept",
+    "output": {
+     "text": "{\"a\":\"// not a comment\"}"
+    },
+    "output_sha256": "9c4aa9f0b6e4366e4667300b7331154623f1329e2c655691d999d332527e4c7c",
+    "output_hex": "7b2261223a222f2f206e6f74206120636f6d6d656e74227d"
+   },
+   "input_len": 24
+  },
+  {
+   "id": "cmt-15",
+   "group": "cmt",
+   "description": "/* */ внутри строки — данные",
+   "input": {
+    "text": "{\"a\":\"/* x */\"}"
+   },
+   "expect": {
+    "result": "accept",
+    "output": {
+     "text": "{\"a\":\"/* x */\"}"
+    },
+    "output_sha256": "541c5ef820eea712e743cc7a62ee293f9e4aec12fc4e7b6254934098b515e6c8",
+    "output_hex": "7b2261223a222f2a2078202a2f227d"
+   },
+   "input_len": 15
+  },
+  {
+   "id": "cmt-16",
+   "group": "cmt",
+   "description": "// в ключе — данные",
+   "input": {
+    "text": "{\"//\":1}"
+   },
+   "expect": {
+    "result": "accept",
+    "output": {
+     "text": "{\"//\":1}"
+    },
+    "output_sha256": "cf033fdf0e45c95da0eae697a8f9e72b659e91988f480c4c6a7f2058672810b7",
+    "output_hex": "7b222f2f223a317d"
+   },
+   "input_len": 8
+  },
+  {
+   "id": "tail-01",
+   "group": "tail",
+   "description": "буква после объекта (литерал ADR)",
+   "input": {
+    "text": "{\"a\":1}x"
+   },
+   "expect": {
+    "result": "reject",
+    "category": "trailing_data",
+    "offset": 7
+   },
+   "input_len": 8
+  },
+  {
+   "id": "tail-02",
+   "group": "tail",
+   "description": "буква после пустого объекта",
+   "input": {
+    "text": "{}x"
+   },
+   "expect": {
+    "result": "reject",
+    "category": "trailing_data",
+    "offset": 2
+   },
+   "input_len": 3
+  },
+  {
+   "id": "tail-03",
+   "group": "tail",
+   "description": "два объекта подряд",
+   "input": {
+    "text": "{}{}"
+   },
+   "expect": {
+    "result": "reject",
+    "category": "trailing_data",
+    "offset": 2
+   },
+   "input_len": 4
+  },
+  {
+   "id": "tail-04",
+   "group": "tail",
+   "description": "два объекта через пробел",
+   "input": {
+    "text": "{} {}"
+   },
+   "expect": {
+    "result": "reject",
+    "category": "trailing_data",
+    "offset": 3
+   },
+   "input_len": 5
+  },
+  {
+   "id": "tail-05",
+   "group": "tail",
+   "description": "NDJSON: два объекта через \\n",
+   "input": {
+    "text": "{}\n{}"
+   },
+   "expect": {
+    "result": "reject",
+    "category": "trailing_data",
+    "offset": 3
+   },
+   "input_len": 5
+  },
+  {
+   "id": "tail-06",
+   "group": "tail",
+   "description": "лишняя ]",
+   "input": {
+    "text": "{}]"
+   },
+   "expect": {
+    "result": "reject",
+    "category": "trailing_data",
+    "offset": 2
+   },
+   "input_len": 3
+  },
+  {
+   "id": "tail-07",
+   "group": "tail",
+   "description": "лишняя }",
+   "input": {
+    "text": "{}}"
+   },
+   "expect": {
+    "result": "reject",
+    "category": "trailing_data",
+    "offset": 2
+   },
+   "input_len": 3
+  },
+  {
+   "id": "tail-08",
+   "group": "tail",
+   "description": "число после объекта",
+   "input": {
+    "text": "{}0"
+   },
+   "expect": {
+    "result": "reject",
+    "category": "trailing_data",
+    "offset": 2
+   },
+   "input_len": 3
+  },
+  {
+   "id": "tail-09",
+   "group": "tail",
+   "description": "NUL после объекта",
+   "input": {
+    "hex": "7b7d00"
+   },
+   "expect": {
+    "result": "reject",
+    "category": "trailing_data",
+    "offset": 2
+   },
+   "input_len": 3
+  },
+  {
+   "id": "tail-10",
+   "group": "tail",
+   "description": "строка после объекта",
+   "input": {
+    "text": "{}\"a\""
+   },
+   "expect": {
+    "result": "reject",
+    "category": "trailing_data",
+    "offset": 2
+   },
+   "input_len": 5
+  },
+  {
+   "id": "tail-11",
+   "group": "tail",
+   "description": "запятая после объекта",
+   "input": {
+    "text": "{},"
+   },
+   "expect": {
+    "result": "reject",
+    "category": "trailing_data",
+    "offset": 2
+   },
+   "input_len": 3
+  },
+  {
+   "id": "tail-12",
+   "group": "tail",
+   "description": "null после объекта",
+   "input": {
+    "text": "{} null"
+   },
+   "expect": {
+    "result": "reject",
+    "category": "trailing_data",
+    "offset": 3
+   },
+   "input_len": 7
+  },
+  {
+   "id": "tail-13",
+   "group": "tail",
+   "description": "точка с запятой",
+   "input": {
+    "text": "{};"
+   },
+   "expect": {
+    "result": "reject",
+    "category": "trailing_data",
+    "offset": 2
+   },
+   "input_len": 3
+  },
+  {
+   "id": "tail-14",
+   "group": "tail",
+   "description": "вторая значащая часть через 1 МБ пробелов не нужна: '}' x2",
+   "input": {
+    "text": "{\"a\":{}}}"
+   },
+   "expect": {
+    "result": "reject",
+    "category": "trailing_data",
+    "offset": 8
+   },
+   "input_len": 9
+  },
+  {
+   "id": "tail-15",
+   "group": "tail",
+   "description": "0xff после значения",
+   "input": {
+    "hex": "7b7dff"
+   },
+   "expect": {
+    "result": "reject",
+    "category": "invalid_utf8",
+    "offset": 2
+   },
+   "input_len": 3
+  },
+  {
+   "id": "tail-16",
+   "group": "tail",
+   "description": "NUL, затем объект",
+   "input": {
+    "hex": "7b7d007b7d"
+   },
+   "expect": {
+    "result": "reject",
+    "category": "trailing_data",
+    "offset": 2
+   },
+   "input_len": 5
+  },
+  {
+   "id": "ws-01",
+   "group": "ws",
+   "description": "пробелы вокруг ':' и ',' (между токенами)",
+   "input": {
+    "text": "{ \"a\" : 1 , \"b\" : [ 1 , 2 ] }"
+   },
+   "expect": {
+    "result": "accept",
+    "output": {
+     "text": "{\"a\":1,\"b\":[1,2]}"
+    },
+    "output_sha256": "8baa73198470c7bb4c3ce142a8fd651affc0310d878bb9bd159e37a573fb4874",
+    "output_hex": "7b2261223a312c2262223a5b312c325d7d"
+   },
+   "input_len": 29
+  },
+  {
+   "id": "ws-02",
+   "group": "ws",
+   "description": "перевод строки, tab и CR между токенами",
+   "input": {
+    "text": "{\n\t\"a\":\r\n1\n}"
+   },
+   "expect": {
+    "result": "accept",
+    "output": {
+     "text": "{\"a\":1}"
+    },
+    "output_sha256": "015abd7f5cc57a2dd94b7590f04ad8084273905ee33ec5cebeae62276a97f862",
+    "output_hex": "7b2261223a317d"
+   },
+   "input_len": 12
+  },
+  {
+   "id": "ws-03",
+   "group": "ws",
+   "description": "пробел между { и } (пустой объект)",
+   "input": {
+    "text": "{ }"
+   },
+   "expect": {
+    "result": "accept",
+    "output": {
+     "text": "{}"
+    },
+    "output_sha256": "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+    "output_hex": "7b7d"
+   },
+   "note": "Q4: пробел внутри пустого объекта",
+   "input_len": 3
+  },
+  {
+   "id": "ws-04",
+   "group": "ws",
+   "description": "пробел между [ и ] (пустой массив)",
+   "input": {
+    "text": "{\"a\":[ ]}"
+   },
+   "expect": {
+    "result": "accept",
+    "output": {
+     "text": "{\"a\":[]}"
+    },
+    "output_sha256": "50e8660084976a10f0b3b9b3a6352d5881cbd219b5587a26224971a60ff2cc55",
+    "output_hex": "7b2261223a5b5d7d"
+   },
+   "note": "Q4",
+   "input_len": 9
+  },
+  {
+   "id": "ws-05",
+   "group": "ws",
+   "description": "перевод строки внутри пустых скобок",
+   "input": {
+    "text": "{\"a\":[\n],\"b\":{\n}}"
+   },
+   "expect": {
+    "result": "accept",
+    "output": {
+     "text": "{\"a\":[],\"b\":{}}"
+    },
+    "output_sha256": "9959f7ea5ff37e0cf81634a894845a335eb6e26fbad0877944e9bc009b4f0644",
+    "output_hex": "7b2261223a5b5d2c2262223a7b7d7d"
+   },
+   "note": "Q4",
+   "input_len": 17
+  },
+  {
+   "id": "ws-06",
+   "group": "ws",
+   "description": "много пробелов всех четырёх видов",
+   "input": {
+    "text": "{ \t\r\n\"a\" \t\r\n: \t\r\n1 \t\r\n}"
+   },
+   "expect": {
+    "result": "accept",
+    "output": {
+     "text": "{\"a\":1}"
+    },
+    "output_sha256": "015abd7f5cc57a2dd94b7590f04ad8084273905ee33ec5cebeae62276a97f862",
+    "output_hex": "7b2261223a317d"
+   },
+   "input_len": 23
+  },
+  {
+   "id": "ws-07",
+   "group": "ws",
+   "description": "пробелы в строках сохраняются",
+   "input": {
+    "text": "{ \"a b\" : \" c \" }"
+   },
+   "expect": {
+    "result": "accept",
+    "output": {
+     "text": "{\"a b\":\" c \"}"
+    },
+    "output_sha256": "de2ea6cc33196c847f9708d588696a1b1fa8d53acb84c00f290ac85567bd3ae7",
+    "output_hex": "7b22612062223a22206320227d"
+   },
+   "input_len": 17
+  },
+  {
+   "id": "ws-08",
+   "group": "ws",
+   "description": "пробел перед запятой",
+   "input": {
+    "text": "{\"a\":[1 ,2 ,3 ]}"
+   },
+   "expect": {
+    "result": "accept",
+    "output": {
+     "text": "{\"a\":[1,2,3]}"
+    },
+    "output_sha256": "730bc329ebcd24c6c9663ca4bb0e199a090dbf9d9d1058651d8560236abb1095",
+    "output_hex": "7b2261223a5b312c322c335d7d"
+   },
+   "input_len": 16
+  },
+  {
+   "id": "ws-09",
+   "group": "ws",
+   "description": "пробел внутри true",
+   "input": {
+    "text": "{\"a\":tr ue}"
+   },
+   "expect": {
+    "result": "reject",
+    "category": "literal",
+    "offset": 5
+   },
+   "input_len": 11
+  },
+  {
+   "id": "ws-10",
+   "group": "ws",
+   "description": "пробел внутри null",
+   "input": {
+    "text": "{\"a\":nu ll}"
+   },
+   "expect": {
+    "result": "reject",
+    "category": "literal",
+    "offset": 5
+   },
+   "input_len": 11
+  },
+  {
+   "id": "ws-11",
+   "group": "ws",
+   "description": "пробел внутри числа 1 0",
+   "input": {
+    "text": "{\"a\":[1 0]}"
+   },
+   "expect": {
+    "result": "reject",
+    "category": "syntax",
+    "offset": 8
+   },
+   "input_len": 11
+  },
+  {
+   "id": "ws-12",
+   "group": "ws",
+   "description": "пробел между - и цифрой",
+   "input": {
+    "text": "{\"a\":- 1}"
+   },
+   "expect": {
+    "result": "reject",
+    "category": "number_format",
+    "offset": 5
+   },
+   "input_len": 9
+  },
+  {
+   "id": "ws-13",
+   "group": "ws",
+   "description": "пробел между ключом и значением без ':'",
+   "input": {
+    "text": "{\"a\" \"b\"}"
+   },
+   "expect": {
+    "result": "reject",
+    "category": "syntax",
+    "offset": 5
+   },
+   "input_len": 9
+  },
+  {
+   "id": "ws-14",
+   "group": "ws",
+   "description": "нет запятой между парами",
+   "input": {
+    "text": "{\"a\":1 \"b\":2}"
+   },
+   "expect": {
+    "result": "reject",
+    "category": "syntax",
+    "offset": 7
+   },
+   "input_len": 13
+  },
+  {
+   "id": "ws-15",
+   "group": "ws",
+   "description": "нет запятой, перевод строки",
+   "input": {
+    "text": "{\"a\":[1\n2]}"
+   },
+   "expect": {
+    "result": "reject",
+    "category": "syntax",
+    "offset": 8
+   },
+   "input_len": 11
+  },
+  {
+   "id": "ws-17",
+   "group": "ws",
+   "description": "перевод строки после значения (типичный хвост)",
+   "input": {
+    "text": "{\"a\":1}\n"
+   },
+   "expect": {
+    "result": "accept",
+    "output_sha256": "015abd7f5cc57a2dd94b7590f04ad8084273905ee33ec5cebeae62276a97f862",
+    "output": {
+     "text": "{\"a\":1}"
+    },
+    "output_hex": "7b2261223a317d"
+   },
+   "input_len": 8
+  },
+  {
+   "id": "ws-18",
+   "group": "ws",
+   "description": "пробел перед значением",
+   "input": {
+    "text": " {\"a\":1}"
+   },
+   "expect": {
+    "result": "accept",
+    "output_sha256": "015abd7f5cc57a2dd94b7590f04ad8084273905ee33ec5cebeae62276a97f862",
+    "output": {
+     "text": "{\"a\":1}"
+    },
+    "output_hex": "7b2261223a317d"
+   },
+   "input_len": 8
+  },
+  {
+   "id": "ws-19",
+   "group": "ws",
+   "description": "tab перед значением",
+   "input": {
+    "text": "\t{\"a\":1}"
+   },
+   "expect": {
+    "result": "accept",
+    "output_sha256": "015abd7f5cc57a2dd94b7590f04ad8084273905ee33ec5cebeae62276a97f862",
+    "output": {
+     "text": "{\"a\":1}"
+    },
+    "output_hex": "7b2261223a317d"
+   },
+   "input_len": 8
+  },
+  {
+   "id": "ws-20",
+   "group": "ws",
+   "description": "пробелы и до, и после значения",
+   "input": {
+    "text": "  {\"a\":1}  "
+   },
+   "expect": {
+    "result": "accept",
+    "output_sha256": "015abd7f5cc57a2dd94b7590f04ad8084273905ee33ec5cebeae62276a97f862",
+    "output": {
+     "text": "{\"a\":1}"
+    },
+    "output_hex": "7b2261223a317d"
+   },
+   "input_len": 11
+  },
+  {
+   "id": "ws-21",
+   "group": "ws",
+   "description": "CR LF после значения",
+   "input": {
+    "text": "{\"a\":1}\r\n"
+   },
+   "expect": {
+    "result": "accept",
+    "output_sha256": "015abd7f5cc57a2dd94b7590f04ad8084273905ee33ec5cebeae62276a97f862",
+    "output": {
+     "text": "{\"a\":1}"
+    },
+    "output_hex": "7b2261223a317d"
+   },
+   "input_len": 9
+  },
+  {
+   "id": "syn-01",
+   "group": "syn",
+   "description": "пустой вход (0 байт)",
+   "input": {
+    "hex": ""
+   },
+   "expect": {
+    "result": "reject",
+    "category": "empty",
+    "offset": 0
+   },
+   "input_len": 0
+  },
+  {
+   "id": "syn-02",
+   "group": "syn",
+   "description": "один пробел",
+   "input": {
+    "text": " "
+   },
+   "expect": {
+    "result": "reject",
+    "category": "empty",
+    "offset": 0
+   },
+   "input_len": 1
+  },
+  {
+   "id": "syn-03",
+   "group": "syn",
+   "description": "только перевод строки",
+   "input": {
+    "text": "\n"
+   },
+   "expect": {
+    "result": "reject",
+    "category": "empty",
+    "offset": 0
+   },
+   "input_len": 1
+  },
+  {
+   "id": "syn-04",
+   "group": "syn",
+   "description": "только пробельные символы",
+   "input": {
+    "text": " \t\r\n"
+   },
+   "expect": {
+    "result": "reject",
+    "category": "empty",
+    "offset": 0
+   },
+   "input_len": 4
+  },
+  {
+   "id": "syn-05",
+   "group": "syn",
+   "description": "один NUL-байт",
+   "input": {
+    "hex": "00"
+   },
+   "expect": {
+    "result": "reject",
+    "category": "syntax",
+    "offset": 0
+   },
+   "input_len": 1
+  },
+  {
+   "id": "syn-06",
+   "group": "syn",
+   "description": "{ без закрытия",
+   "input": {
+    "text": "{"
+   },
+   "expect": {
+    "result": "reject",
+    "category": "syntax",
+    "offset": 1
+   },
+   "input_len": 1
+  },
+  {
+   "id": "syn-07",
+   "group": "syn",
+   "description": "[ без закрытия",
+   "input": {
+    "text": "["
+   },
+   "expect": {
+    "result": "reject",
+    "category": "syntax",
+    "offset": 1
+   },
+   "input_len": 1
+  },
+  {
+   "id": "syn-08",
+   "group": "syn",
+   "description": "} без открытия",
+   "input": {
+    "text": "}"
+   },
+   "expect": {
+    "result": "reject",
+    "category": "syntax",
+    "offset": 0
+   },
+   "input_len": 1
+  },
+  {
+   "id": "syn-09",
+   "group": "syn",
+   "description": "] без открытия",
+   "input": {
+    "text": "]"
+   },
+   "expect": {
+    "result": "reject",
+    "category": "syntax",
+    "offset": 0
+   },
+   "input_len": 1
+  },
+  {
+   "id": "syn-10",
+   "group": "syn",
+   "description": "ключ без значения",
+   "input": {
+    "text": "{\"a\"}"
+   },
+   "expect": {
+    "result": "reject",
+    "category": "syntax",
+    "offset": 4
+   },
+   "input_len": 5
+  },
+  {
+   "id": "syn-11",
+   "group": "syn",
+   "description": "пара без значения",
+   "input": {
+    "text": "{\"a\":}"
+   },
+   "expect": {
+    "result": "reject",
+    "category": "syntax",
+    "offset": 5
+   },
+   "input_len": 6
+  },
+  {
+   "id": "syn-12",
+   "group": "syn",
+   "description": "нет двоеточия",
+   "input": {
+    "text": "{\"a\" 1}"
+   },
+   "expect": {
+    "result": "reject",
+    "category": "syntax",
+    "offset": 5
+   },
+   "input_len": 7
+  },
+  {
+   "id": "syn-13",
+   "group": "syn",
+   "description": "не закрыт объект после значения",
+   "input": {
+    "text": "{\"a\":1"
+   },
+   "expect": {
+    "result": "reject",
+    "category": "syntax",
+    "offset": 6
+   },
+   "input_len": 6
+  },
+  {
+   "id": "syn-14",
+   "group": "syn",
+   "description": "не закрыт массив",
+   "input": {
+    "text": "{\"a\":[1"
+   },
+   "expect": {
+    "result": "reject",
+    "category": "syntax",
+    "offset": 7
+   },
+   "input_len": 7
+  },
+  {
+   "id": "syn-15",
+   "group": "syn",
+   "description": "скобки не парные: [ и }",
+   "input": {
+    "text": "{\"a\":[1}"
+   },
+   "expect": {
+    "result": "reject",
+    "category": "syntax",
+    "offset": 7
+   },
+   "input_len": 8
+  },
+  {
+   "id": "syn-16",
+   "group": "syn",
+   "description": "скобки не парные: { и ]",
+   "input": {
+    "text": "[{\"a\":1]"
+   },
+   "expect": {
+    "result": "reject",
+    "category": "syntax",
+    "offset": 7
+   },
+   "input_len": 8
+  },
+  {
+   "id": "syn-17",
+   "group": "syn",
+   "description": "два двоеточия",
+   "input": {
+    "text": "{\"a\"::1}"
+   },
+   "expect": {
+    "result": "reject",
+    "category": "syntax",
+    "offset": 5
+   },
+   "input_len": 8
+  },
+  {
+   "id": "syn-18",
+   "group": "syn",
+   "description": "двоеточие после значения",
+   "input": {
+    "text": "{\"a\":1:2}"
+   },
+   "expect": {
+    "result": "reject",
+    "category": "syntax",
+    "offset": 6
+   },
+   "input_len": 9
+  },
+  {
+   "id": "syn-19",
+   "group": "syn",
+   "description": "двоеточие в массиве",
+   "input": {
+    "text": "[:]"
+   },
+   "expect": {
+    "result": "reject",
+    "category": "syntax",
+    "offset": 1
+   },
+   "input_len": 3
+  },
+  {
+   "id": "syn-20",
+   "group": "syn",
+   "description": "null как ключ",
+   "input": {
+    "text": "{null:1}"
+   },
+   "expect": {
+    "result": "reject",
+    "category": "syntax",
+    "offset": 1
+   },
+   "input_len": 8
+  },
+  {
+   "id": "syn-21",
+   "group": "syn",
+   "description": "массив как ключ",
+   "input": {
+    "text": "{[]:1}"
+   },
+   "expect": {
+    "result": "reject",
+    "category": "syntax",
+    "offset": 1
+   },
+   "input_len": 6
+  },
+  {
+   "id": "syn-22",
+   "group": "syn",
+   "description": "объект как ключ",
+   "input": {
+    "text": "{{}:1}"
+   },
+   "expect": {
+    "result": "reject",
+    "category": "syntax",
+    "offset": 1
+   },
+   "input_len": 6
+  },
+  {
+   "id": "syn-23",
+   "group": "syn",
+   "description": "ключ без значения после запятой",
+   "input": {
+    "text": "{\"a\":1,\"b\"}"
+   },
+   "expect": {
+    "result": "reject",
+    "category": "syntax",
+    "offset": 10
+   },
+   "input_len": 11
+  },
+  {
+   "id": "syn-24",
+   "group": "syn",
+   "description": "круглые скобки",
+   "input": {
+    "text": "()"
+   },
+   "expect": {
+    "result": "reject",
+    "category": "syntax",
+    "offset": 0
+   },
+   "input_len": 2
+  },
+  {
+   "id": "syn-25",
+   "group": "syn",
+   "description": "только запятая",
+   "input": {
+    "text": ","
+   },
+   "expect": {
+    "result": "reject",
+    "category": "trailing_comma",
+    "offset": 0
+   },
+   "input_len": 1
+  },
+  {
+   "id": "syn-26",
+   "group": "syn",
+   "description": "только двоеточие",
+   "input": {
+    "text": ":"
+   },
+   "expect": {
+    "result": "reject",
+    "category": "syntax",
+    "offset": 0
+   },
+   "input_len": 1
+  },
+  {
+   "id": "syn-27",
+   "group": "syn",
+   "description": "только кавычка",
+   "input": {
+    "text": "\""
+   },
+   "expect": {
+    "result": "reject",
+    "category": "syntax",
+    "offset": 1
+   },
+   "input_len": 1
+  },
+  {
+   "id": "syn-28",
+   "group": "syn",
+   "description": "только обратный слеш",
+   "input": {
+    "text": "\\"
+   },
+   "expect": {
+    "result": "reject",
+    "category": "syntax",
+    "offset": 0
+   },
+   "input_len": 1
+  },
+  {
+   "id": "syn-29",
+   "group": "syn",
+   "description": "пустой ключ без значения",
+   "input": {
+    "text": "{\"\":}"
+   },
+   "expect": {
+    "result": "reject",
+    "category": "syntax",
+    "offset": 4
+   },
+   "input_len": 5
+  },
+  {
+   "id": "syn-30",
+   "group": "syn",
+   "description": "значение без ключа",
+   "input": {
+    "text": "{1}"
+   },
+   "expect": {
+    "result": "reject",
+    "category": "syntax",
+    "offset": 1
+   },
+   "input_len": 3
+  },
+  {
+   "id": "syn-31",
+   "group": "syn",
+   "description": "строка без ключа",
+   "input": {
+    "text": "{\"a\"}"
+   },
+   "expect": {
+    "result": "reject",
+    "category": "syntax",
+    "offset": 4
+   },
+   "input_len": 5
+  },
+  {
+   "id": "syn-32",
+   "group": "syn",
+   "description": "вложенный объект не закрыт",
+   "input": {
+    "text": "{\"a\":{\"b\":1}"
+   },
+   "expect": {
+    "result": "reject",
+    "category": "syntax",
+    "offset": 12
+   },
+   "input_len": 12
+  },
+  {
+   "id": "syn-33",
+   "group": "syn",
+   "description": "лишняя запятая-двоеточие",
+   "input": {
+    "text": "{\"a\":1,:}"
+   },
+   "expect": {
+    "result": "reject",
+    "category": "syntax",
+    "offset": 7
+   },
+   "input_len": 9
+  },
+  {
+   "id": "syn-34",
+   "group": "syn",
+   "description": "='=' вместо ':'",
+   "input": {
+    "text": "{\"a\"=1}"
+   },
+   "expect": {
+    "result": "reject",
+    "category": "syntax",
+    "offset": 4
+   },
+   "input_len": 7
+  },
+  {
+   "id": "syn-35",
+   "group": "syn",
+   "description": "ключ — число-строка без кавычек",
+   "input": {
+    "text": "{1a:1}"
+   },
+   "expect": {
+    "result": "reject",
+    "category": "syntax",
+    "offset": 1
+   },
+   "input_len": 6
+  },
+  {
+   "id": "syn-36",
+   "group": "syn",
+   "description": "массив: значение без запятых и скобок",
+   "input": {
+    "text": "[1 2 3"
+   },
+   "expect": {
+    "result": "reject",
+    "category": "syntax",
+    "offset": 3
+   },
+   "input_len": 6
+  },
+  {
+   "id": "syn-37",
+   "group": "syn",
+   "description": "точка с запятой вместо запятой",
+   "input": {
+    "text": "{\"a\":1;\"b\":2}"
+   },
+   "expect": {
+    "result": "reject",
+    "category": "syntax",
+    "offset": 6
+   },
+   "input_len": 13
+  },
+  {
+   "id": "top-01",
+   "group": "top",
+   "description": "верхний уровень — пустой массив",
+   "input": {
+    "text": "[]"
+   },
+   "expect": {
+    "result": "accept",
+    "output_sha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+    "output": {
+     "text": "[]"
+    },
+    "output_hex": "5b5d"
+   },
+   "input_len": 2
+  },
+  {
+   "id": "top-02",
+   "group": "top",
+   "description": "верхний уровень — массив с числами",
+   "input": {
+    "text": "[1,2]"
+   },
+   "expect": {
+    "result": "accept",
+    "output_sha256": "49a64717d5d4cb19952e6eac2946415cf6879adacf9908e7d872332d32c6e684",
+    "output": {
+     "text": "[1,2]"
+    },
+    "output_hex": "5b312c325d"
+   },
+   "input_len": 5
+  },
+  {
+   "id": "top-03",
+   "group": "top",
+   "description": "верхний уровень — число",
+   "input": {
+    "text": "1"
+   },
+   "expect": {
+    "result": "accept",
+    "output_sha256": "6b86b273ff34fce19d6b804eff5a3f5747ada4eaa22f1d49c01e52ddb7875b4b",
+    "output": {
+     "text": "1"
+    },
+    "output_hex": "31"
+   },
+   "input_len": 1
+  },
+  {
+   "id": "top-04",
+   "group": "top",
+   "description": "верхний уровень — ноль",
+   "input": {
+    "text": "0"
+   },
+   "expect": {
+    "result": "accept",
+    "output_sha256": "5feceb66ffc86f38d952786c6d696c79c2dbc239dd4e91b46729d73a27fb57e9",
+    "output": {
+     "text": "0"
+    },
+    "output_hex": "30"
+   },
+   "input_len": 1
+  },
+  {
+   "id": "top-05",
+   "group": "top",
+   "description": "верхний уровень — строка",
+   "input": {
+    "text": "\"a\""
+   },
+   "expect": {
+    "result": "accept",
+    "output_sha256": "ac8d8342bbb2362d13f0a559a3621bb407011368895164b628a54f7fc33fc43c",
+    "output": {
+     "text": "\"a\""
+    },
+    "output_hex": "226122"
+   },
+   "input_len": 3
+  },
+  {
+   "id": "top-06",
+   "group": "top",
+   "description": "верхний уровень — пустая строка",
+   "input": {
+    "text": "\"\""
+   },
+   "expect": {
+    "result": "accept",
+    "output_sha256": "12ae32cb1ec02d01eda3581b127c1fee3b0dc53572ed6baf239721a03d82e126",
+    "output": {
+     "text": "\"\""
+    },
+    "output_hex": "2222"
+   },
+   "input_len": 2
+  },
+  {
+   "id": "top-07",
+   "group": "top",
+   "description": "верхний уровень — true",
+   "input": {
+    "text": "true"
+   },
+   "expect": {
+    "result": "accept",
+    "output_sha256": "b5bea41b6c623f7c09f1bf24dcae58ebab3c0cdd90ad966bc43a45b44867e12b",
+    "output": {
+     "text": "true"
+    },
+    "output_hex": "74727565"
+   },
+   "input_len": 4
+  },
+  {
+   "id": "top-08",
+   "group": "top",
+   "description": "верхний уровень — false",
+   "input": {
+    "text": "false"
+   },
+   "expect": {
+    "result": "accept",
+    "output_sha256": "fcbcf165908dd18a9e49f7ff27810176db8e9f63b4352213741664245224f8aa",
+    "output": {
+     "text": "false"
+    },
+    "output_hex": "66616c7365"
+   },
+   "input_len": 5
+  },
+  {
+   "id": "top-09",
+   "group": "top",
+   "description": "верхний уровень — null",
+   "input": {
+    "text": "null"
+   },
+   "expect": {
+    "result": "accept",
+    "output_sha256": "74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b",
+    "output": {
+     "text": "null"
+    },
+    "output_hex": "6e756c6c"
+   },
+   "input_len": 4
+  },
+  {
+   "id": "top-10",
+   "group": "top",
+   "description": "верхний уровень — массив объектов",
+   "input": {
+    "text": "[{\"b\":1,\"a\":2}]"
+   },
+   "expect": {
+    "result": "accept",
+    "output_sha256": "82c9656ed6aa58d0ca5d00081451bfd33f9edd2a45f27c647781c8783759541d",
+    "output": {
+     "text": "[{\"a\":2,\"b\":1}]"
+    },
+    "output_hex": "5b7b2261223a322c2262223a317d5d"
+   },
+   "input_len": 15
+  },
+  {
+   "id": "top-11",
+   "group": "top",
+   "description": "верхний уровень — число с дробью (дефект числа важнее вопроса Q1)",
+   "input": {
+    "text": "1.5"
+   },
+   "expect": {
+    "result": "reject",
+    "category": "number_format",
+    "offset": 0
+   },
+   "input_len": 3
+  },
+  {
+   "id": "top-12",
+   "group": "top",
+   "description": "верхний уровень — -0",
+   "input": {
+    "text": "-0"
+   },
+   "expect": {
+    "result": "reject",
+    "category": "number_format",
+    "offset": 0
+   },
+   "input_len": 2
+  },
+  {
+   "id": "top-13",
+   "group": "top",
+   "description": "верхний уровень — 2^53",
+   "input": {
+    "text": "9007199254740992"
+   },
+   "expect": {
+    "result": "reject",
+    "category": "number_range",
+    "offset": 0
+   },
+   "input_len": 16
+  },
+  {
+   "id": "top-14",
+   "group": "top",
+   "description": "верхний уровень — True",
+   "input": {
+    "text": "True"
+   },
+   "expect": {
+    "result": "reject",
+    "category": "literal",
+    "offset": 0
+   },
+   "input_len": 4
+  },
+  {
+   "id": "depth-01",
+   "group": "depth",
+   "description": "глубина 1: {}",
+   "input": {
+    "text": "{}"
+   },
+   "expect": {
+    "result": "accept",
+    "output": {
+     "text": "{}"
+    },
+    "output_sha256": "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+    "output_hex": "7b7d"
+   },
+   "input_len": 2
+  },
+  {
+   "id": "depth-02",
+   "group": "depth",
+   "description": "глубина 2: массив в объекте",
+   "input": {
+    "text": "{\"a\":[]}"
+   },
+   "expect": {
+    "result": "accept",
+    "output": {
+     "text": "{\"a\":[]}"
+    },
+    "output_sha256": "50e8660084976a10f0b3b9b3a6352d5881cbd219b5587a26224971a60ff2cc55",
+    "output_hex": "7b2261223a5b5d7d"
+   },
+   "input_len": 8
+  },
+  {
+   "id": "depth-03",
+   "group": "depth",
+   "description": "глубина 63: 1 объект + 62 массива + пустой массив = 63 контейнера (генератор)",
+   "input": {
+    "gen": [
+     {
+      "text": "{\"a\":"
+     },
+     {
+      "repeat": {
+       "text": "[",
+       "count": 61
+      }
+     },
+     {
+      "text": "[]"
+     },
+     {
+      "repeat": {
+       "text": "]",
+       "count": 61
+      }
+     },
+     {
+      "text": "}"
+     }
+    ]
+   },
+   "expect": {
+    "result": "accept",
+    "output": {
+     "gen": [
+      {
+       "text": "{\"a\":"
+      },
+      {
+       "repeat": {
+        "text": "[",
+        "count": 61
+       }
+      },
+      {
+       "text": "[]"
+      },
+      {
+       "repeat": {
+        "text": "]",
+        "count": 61
+       }
+      },
+      {
+       "text": "}"
+      }
+     ]
+    },
+    "output_sha256": "4b519bab4b19d2a213dd7ab6348499a861966b0c029459283139fc0478ed5074",
+    "output_hex": "7b2261223a5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d7d"
+   },
+   "input_len": 130
+  },
+  {
+   "id": "depth-04",
+   "group": "depth",
+   "description": "глубина 64: 1 объект + 63 вложенных контейнера (генератор)",
+   "input": {
+    "gen": [
+     {
+      "text": "{\"a\":"
+     },
+     {
+      "repeat": {
+       "text": "[",
+       "count": 63
+      }
+     },
+     {
+      "repeat": {
+       "text": "]",
+       "count": 63
+      }
+     },
+     {
+      "text": "}"
+     }
+    ]
+   },
+   "expect": {
+    "result": "accept",
+    "output": {
+     "gen": [
+      {
+       "text": "{\"a\":"
+      },
+      {
+       "repeat": {
+        "text": "[",
+        "count": 63
+       }
+      },
+      {
+       "repeat": {
+        "text": "]",
+        "count": 63
+       }
+      },
+      {
+       "text": "}"
+      }
+     ]
+    },
+    "output_sha256": "e47e967cb5e4daa80a0c6aea72d8570cd9d57bb05ec776db37760d884b545ff3",
+    "output_hex": "7b2261223a5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d7d"
+   },
+   "input_len": 132
+  },
+  {
+   "id": "depth-05",
+   "group": "depth",
+   "description": "глубина 65: на один контейнер больше (литерал ADR, генератор)",
+   "input": {
+    "gen": [
+     {
+      "text": "{\"a\":"
+     },
+     {
+      "repeat": {
+       "text": "[",
+       "count": 64
+      }
+     },
+     {
+      "repeat": {
+       "text": "]",
+       "count": 64
+      }
+     },
+     {
+      "text": "}"
+     }
+    ]
+   },
+   "expect": {
+    "result": "reject",
+    "category": "depth",
+    "offset": 68
+   },
+   "input_len": 134
+  },
+  {
+   "id": "depth-06",
+   "group": "depth",
+   "description": "64 объекта: {\"a\":{\"a\":...{}}} (генератор)",
+   "input": {
+    "gen": [
+     {
+      "repeat": {
+       "text": "{\"a\":",
+       "count": 63
+      }
+     },
+     {
+      "text": "{}"
+     },
+     {
+      "repeat": {
+       "text": "}",
+       "count": 63
+      }
+     }
+    ]
+   },
+   "expect": {
+    "result": "accept",
+    "output": {
+     "gen": [
+      {
+       "repeat": {
+        "text": "{\"a\":",
+        "count": 63
+       }
+      },
+      {
+       "text": "{}"
+      },
+      {
+       "repeat": {
+        "text": "}",
+        "count": 63
+       }
+      }
+     ]
+    },
+    "output_sha256": "16f87864d55e8267730e3c2542fa3a1e3313750577e38d73c4910e5ef1295a2b",
+    "output_hex": "7b2261223a7b2261223a7b2261223a7b2261223a7b2261223a7b2261223a7b2261223a7b2261223a7b2261223a7b2261223a7b2261223a7b2261223a7b2261223a7b2261223a7b2261223a7b2261223a7b2261223a7b2261223a7b2261223a7b2261223a7b2261223a7b2261223a7b2261223a7b2261223a7b2261223a7b2261223a7b2261223a7b2261223a7b2261223a7b2261223a7b2261223a7b2261223a7b2261223a7b2261223a7b2261223a7b2261223a7b2261223a7b2261223a7b2261223a7b2261223a7b2261223a7b2261223a7b2261223a7b2261223a7b2261223a7b2261223a7b2261223a7b2261223a7b2261223a7b2261223a7b2261223a7b2261223a7b2261223a7b2261223a7b2261223a7b2261223a7b2261223a7b2261223a7b2261223a7b2261223a7b2261223a7b2261223a7b2261223a7b7d7d7d7d7d7d7d7d7d7d7d7d7d7d7d7d7d7d7d7d7d7d7d7d7d7d7d7d7d7d7d7d7d7d7d7d7d7d7d7d7d7d7d7d7d7d7d7d7d7d7d7d7d7d7d7d7d7d7d7d7d7d7d7d"
+   },
+   "input_len": 380
+  },
+  {
+   "id": "depth-07",
+   "group": "depth",
+   "description": "65 объектов (генератор)",
+   "input": {
+    "gen": [
+     {
+      "repeat": {
+       "text": "{\"a\":",
+       "count": 64
+      }
+     },
+     {
+      "text": "{}"
+     },
+     {
+      "repeat": {
+       "text": "}",
+       "count": 64
+      }
+     }
+    ]
+   },
+   "expect": {
+    "result": "reject",
+    "category": "depth",
+    "offset": 320
+   },
+   "input_len": 386
+  },
+  {
+   "id": "depth-08",
+   "group": "depth",
+   "description": "64 чередующихся контейнера [{\"a\":[{...}]}] (генератор)",
+   "input": {
+    "gen": [
+     {
+      "repeat": {
+       "text": "{\"a\":[",
+       "count": 31
+      }
+     },
+     {
+      "text": "{\"a\":[]}"
+     },
+     {
+      "repeat": {
+       "text": "]}",
+       "count": 31
+      }
+     }
+    ]
+   },
+   "expect": {
+    "result": "accept",
+    "output": {
+     "gen": [
+      {
+       "repeat": {
+        "text": "{\"a\":[",
+        "count": 31
+       }
+      },
+      {
+       "text": "{\"a\":[]}"
+      },
+      {
+       "repeat": {
+        "text": "]}",
+        "count": 31
+       }
+      }
+     ]
+    },
+    "output_sha256": "1e808f9c78fd59ed588230bba48237651e9909869079deb56c23b05e585be2d2",
+    "output_hex": "7b2261223a5b7b2261223a5b7b2261223a5b7b2261223a5b7b2261223a5b7b2261223a5b7b2261223a5b7b2261223a5b7b2261223a5b7b2261223a5b7b2261223a5b7b2261223a5b7b2261223a5b7b2261223a5b7b2261223a5b7b2261223a5b7b2261223a5b7b2261223a5b7b2261223a5b7b2261223a5b7b2261223a5b7b2261223a5b7b2261223a5b7b2261223a5b7b2261223a5b7b2261223a5b7b2261223a5b7b2261223a5b7b2261223a5b7b2261223a5b7b2261223a5b7b2261223a5b5d7d5d7d5d7d5d7d5d7d5d7d5d7d5d7d5d7d5d7d5d7d5d7d5d7d5d7d5d7d5d7d5d7d5d7d5d7d5d7d5d7d5d7d5d7d5d7d5d7d5d7d5d7d5d7d5d7d5d7d5d7d5d7d"
+   },
+   "input_len": 256
+  },
+  {
+   "id": "depth-09",
+   "group": "depth",
+   "description": "66 контейнеров чередуются (генератор)",
+   "input": {
+    "gen": [
+     {
+      "repeat": {
+       "text": "{\"a\":[",
+       "count": 32
+      }
+     },
+     {
+      "text": "{\"a\":[]}"
+     },
+     {
+      "repeat": {
+       "text": "]}",
+       "count": 32
+      }
+     }
+    ]
+   },
+   "expect": {
+    "result": "reject",
+    "category": "depth",
+    "offset": 192
+   },
+   "input_len": 264
+  },
+  {
+   "id": "depth-10",
+   "group": "depth",
+   "description": "глубина 65, у самого внутреннего есть лист-число (генератор)",
+   "input": {
+    "gen": [
+     {
+      "text": "{\"a\":"
+     },
+     {
+      "repeat": {
+       "text": "[",
+       "count": 64
+      }
+     },
+     {
+      "text": "1"
+     },
+     {
+      "repeat": {
+       "text": "]",
+       "count": 64
+      }
+     },
+     {
+      "text": "}"
+     }
+    ]
+   },
+   "expect": {
+    "result": "reject",
+    "category": "depth",
+    "offset": 68
+   },
+   "input_len": 135
+  },
+  {
+   "id": "depth-11",
+   "group": "depth",
+   "description": "глубина 100 (генератор)",
+   "input": {
+    "gen": [
+     {
+      "text": "{\"a\":"
+     },
+     {
+      "repeat": {
+       "text": "[",
+       "count": 99
+      }
+     },
+     {
+      "repeat": {
+       "text": "]",
+       "count": 99
+      }
+     },
+     {
+      "text": "}"
+     }
+    ]
+   },
+   "expect": {
+    "result": "reject",
+    "category": "depth",
+    "offset": 68
+   },
+   "input_len": 204
+  },
+  {
+   "id": "depth-12",
+   "group": "depth",
+   "description": "глубина 1000 (генератор)",
+   "input": {
+    "gen": [
+     {
+      "text": "{\"a\":"
+     },
+     {
+      "repeat": {
+       "text": "[",
+       "count": 999
+      }
+     },
+     {
+      "repeat": {
+       "text": "]",
+       "count": 999
+      }
+     },
+     {
+      "text": "}"
+     }
+    ]
+   },
+   "expect": {
+    "result": "reject",
+    "category": "depth",
+    "offset": 68
+   },
+   "input_len": 2004
+  },
+  {
+   "id": "depth-13",
+   "group": "depth",
+   "description": "глубина 100000 — без паники и переполнения стека (генератор)",
+   "input": {
+    "gen": [
+     {
+      "text": "{\"a\":"
+     },
+     {
+      "repeat": {
+       "text": "[",
+       "count": 99999
+      }
+     },
+     {
+      "repeat": {
+       "text": "]",
+       "count": 99999
+      }
+     },
+     {
+      "text": "}"
+     }
+    ]
+   },
+   "expect": {
+    "result": "reject",
+    "category": "depth",
+    "offset": 68
+   },
+   "note": "кодек обязан отказать, а не упасть",
+   "input_len": 200004
+  },
+  {
+   "id": "depth-14",
+   "group": "depth",
+   "description": "глубина 1 000 000 (генератор), 2 МБ",
+   "input": {
+    "gen": [
+     {
+      "text": "{\"a\":"
+     },
+     {
+      "repeat": {
+       "text": "[",
+       "count": 999999
+      }
+     },
+     {
+      "repeat": {
+       "text": "]",
+       "count": 999999
+      }
+     },
+     {
+      "text": "}"
+     }
+    ]
+   },
+   "expect": {
+    "result": "reject",
+    "category": "depth",
+    "offset": 68
+   },
+   "note": "рекурсивный разбор без счётчика упадёт по стеку",
+   "input_len": 2000004
+  },
+  {
+   "id": "depth-15",
+   "group": "depth",
+   "description": "глубина 65 с дублем ключей на дне (глубина важнее; оба дефекта -> depth или duplicate_key)",
+   "input": {
+    "gen": [
+     {
+      "repeat": {
+       "text": "{\"a\":",
+       "count": 64
+      }
+     },
+     {
+      "text": "{\"k\":1,\"k\":2}"
+     },
+     {
+      "repeat": {
+       "text": "}",
+       "count": 64
+      }
+     }
+    ]
+   },
+   "expect": {
+    "result": "reject",
+    "category": "depth",
+    "offset": 320
+   },
+   "input_len": 397
+  },
+  {
+   "id": "depth-16",
+   "group": "depth",
+   "description": "скобки внутри строк не наращивают глубину (200 штук)",
+   "input": {
+    "gen": [
+     {
+      "text": "{\"a\":\""
+     },
+     {
+      "repeat": {
+       "text": "[",
+       "count": 200
+      }
+     },
+     {
+      "text": "\"}"
+     }
+    ]
+   },
+   "expect": {
+    "result": "accept",
+    "output": {
+     "gen": [
+      {
+       "text": "{\"a\":\""
+      },
+      {
+       "repeat": {
+        "text": "[",
+        "count": 200
+       }
+      },
+      {
+       "text": "\"}"
+      }
+     ]
+    },
+    "output_sha256": "e2f70b8e91cce9ac2d69d03aeac2a9506ba518a0ea1c2075a4708e240f4c07d5",
+    "output_hex": "7b2261223a225b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b227d"
+   },
+   "input_len": 208
+  },
+  {
+   "id": "depth-17",
+   "group": "depth",
+   "description": "ширина не глубина: 10000 пустых массивов",
+   "input": {
+    "gen": [
+     {
+      "text": "{\"a\":["
+     },
+     {
+      "repeat": {
+       "text": "[],",
+       "count": 9999
+      }
+     },
+     {
+      "text": "[]]}"
+     }
+    ]
+   },
+   "expect": {
+    "result": "accept",
+    "output": {
+     "gen": [
+      {
+       "text": "{\"a\":["
+      },
+      {
+       "repeat": {
+        "text": "[],",
+        "count": 9999
+       }
+      },
+      {
+       "text": "[]]}"
+      }
+     ]
+    },
+    "output_sha256": "fce475eeb183ceb0b575976f741bf6d132f357ce76f03940b4f6c52bb14b409c"
+   },
+   "input_len": 30007
+  },
+  {
+   "id": "depth-18",
+   "group": "depth",
+   "description": "63 контейнера и число-лист на дне (глубина 63 или 64 при счёте листа — принимается при любом чтении)",
+   "input": {
+    "gen": [
+     {
+      "text": "{\"a\":"
+     },
+     {
+      "repeat": {
+       "text": "[",
+       "count": 62
+      }
+     },
+     {
+      "text": "1"
+     },
+     {
+      "repeat": {
+       "text": "]",
+       "count": 62
+      }
+     },
+     {
+      "text": "}"
+     }
+    ]
+   },
+   "expect": {
+    "result": "accept",
+    "output": {
+     "gen": [
+      {
+       "text": "{\"a\":"
+      },
+      {
+       "repeat": {
+        "text": "[",
+        "count": 62
+       }
+      },
+      {
+       "text": "1"
+      },
+      {
+       "repeat": {
+        "text": "]",
+        "count": 62
+       }
+      },
+      {
+       "text": "}"
+      }
+     ]
+    },
+    "output_sha256": "8e2bf5b0e0de3c00296bec1b1d108e3cae13a98055325889748edadd3a4d0c1a",
+    "output_hex": "7b2261223a5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b315d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d7d"
+   },
+   "input_len": 131
+  },
+  {
+   "id": "depth-19",
+   "group": "depth",
+   "description": "64 контейнера (корень + 63) и число-лист на дне",
+   "input": {
+    "gen": [
+     {
+      "text": "{\"a\":"
+     },
+     {
+      "repeat": {
+       "text": "[",
+       "count": 62
+      }
+     },
+     {
+      "text": "[1]"
+     },
+     {
+      "repeat": {
+       "text": "]",
+       "count": 62
+      }
+     },
+     {
+      "text": "}"
+     }
+    ]
+   },
+   "expect": {
+    "result": "accept",
+    "output_sha256": "31c9e17ae0e10464a3b78c6c398012228b79b13c4a88404ef3026062af472c40",
+    "output": {
+     "text": "{\"a\":[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[1]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]}"
+    },
+    "output_hex": "7b2261223a5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b315d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d7d"
+   },
+   "input_len": 133
+  },
+  {
+   "id": "size-01",
+   "group": "size",
+   "description": "ровно 16 МиБ: {\"k\":\"aaa…\"} из 16777216 байт (генератор)",
+   "input": {
+    "gen": [
+     {
+      "text": "{\"k\":\""
+     },
+     {
+      "repeat": {
+       "text": "a",
+       "count": 16777208
+      }
+     },
+     {
+      "text": "\"}"
+     }
+    ]
+   },
+   "expect": {
+    "result": "accept",
+    "output": {
+     "gen": [
+      {
+       "text": "{\"k\":\""
+      },
+      {
+       "repeat": {
+        "text": "a",
+        "count": 16777208
+       }
+      },
+      {
+       "text": "\"}"
+      }
+     ]
+    },
+    "output_sha256": "30a1aedc37a348356752f3a63b237f30ef4c35707a53b984ec6353c8aec7336a"
+   },
+   "input_len": 16777216
+  },
+  {
+   "id": "size-02",
+   "group": "size",
+   "description": "16 МиБ + 1 байт (генератор)",
+   "input": {
+    "gen": [
+     {
+      "text": "{\"k\":\""
+     },
+     {
+      "repeat": {
+       "text": "a",
+       "count": 16777209
+      }
+     },
+     {
+      "text": "\"}"
+     }
+    ]
+   },
+   "expect": {
+    "result": "reject",
+    "category": "size_limit",
+    "offset": 0
+   },
+   "input_len": 16777217
+  },
+  {
+   "id": "size-03",
+   "group": "size",
+   "description": "ровно 16 МиБ пробелами между токенами: {…пробелы…} (генератор)",
+   "input": {
+    "gen": [
+     {
+      "text": "{"
+     },
+     {
+      "repeat": {
+       "text": " ",
+       "count": 16777214
+      }
+     },
+     {
+      "text": "}"
+     }
+    ]
+   },
+   "expect": {
+    "result": "accept",
+    "output": {
+     "text": "{}"
+    },
+    "output_sha256": "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+    "output_hex": "7b7d"
+   },
+   "input_len": 16777216
+  },
+  {
+   "id": "size-04",
+   "group": "size",
+   "description": "16 МиБ + 1 из пробелов между токенами",
+   "input": {
+    "gen": [
+     {
+      "text": "{"
+     },
+     {
+      "repeat": {
+       "text": " ",
+       "count": 16777215
+      }
+     },
+     {
+      "text": "}"
+     }
+    ]
+   },
+   "expect": {
+    "result": "reject",
+    "category": "size_limit",
+    "offset": 0
+   },
+   "input_len": 16777217
+  },
+  {
+   "id": "size-05",
+   "group": "size",
+   "description": "16 МиБ + 1 мусорных байт: лимит проверяется до разбора",
+   "input": {
+    "gen": [
+     {
+      "repeat": {
+       "text": "x",
+       "count": 16777217
+      }
+     }
+    ]
+   },
+   "expect": {
+    "result": "reject",
+    "category": "size_limit",
+    "offset": 0
+   },
+   "note": "ADR §3: превышение — limit_exceeded, вызов не выполняется",
+   "input_len": 16777217
+  },
+  {
+   "id": "size-06",
+   "group": "size",
+   "description": "17 МиБ допустимого JSON",
+   "input": {
+    "gen": [
+     {
+      "text": "{\"k\":\""
+     },
+     {
+      "repeat": {
+       "text": "a",
+       "count": 17825792
+      }
+     },
+     {
+      "text": "\"}"
+     }
+    ]
+   },
+   "expect": {
+    "result": "reject",
+    "category": "size_limit",
+    "offset": 0
+   },
+   "input_len": 17825800
+  },
+  {
+   "id": "size-07",
+   "group": "size",
+   "description": "32 МиБ нулей",
+   "input": {
+    "gen": [
+     {
+      "repeat": {
+       "hex": "00",
+       "count": 33554432
+      }
+     }
+    ]
+   },
+   "expect": {
+    "result": "reject",
+    "category": "size_limit",
+    "offset": 0
+   },
+   "note": "лимит раньше проверки BOM/UTF-8/синтаксиса",
+   "input_len": 33554432
+  },
+  {
+   "id": "size-08",
+   "group": "size",
+   "description": "строка 65 536 символов",
+   "input": {
+    "gen": [
+     {
+      "text": "{\"a\":\""
+     },
+     {
+      "repeat": {
+       "text": "x",
+       "count": 65536
+      }
+     },
+     {
+      "text": "\"}"
+     }
+    ]
+   },
+   "expect": {
+    "result": "accept",
+    "output": {
+     "gen": [
+      {
+       "text": "{\"a\":\""
+      },
+      {
+       "repeat": {
+        "text": "x",
+        "count": 65536
+       }
+      },
+      {
+       "text": "\"}"
+      }
+     ]
+    },
+    "output_sha256": "44302e87cd58d5ceaf81a4798a5a1d98f72c8ae12e74fe4a308436d83f905eea"
+   },
+   "input_len": 65544
+  },
+  {
+   "id": "size-09",
+   "group": "size",
+   "description": "строка 1 МиБ",
+   "input": {
+    "gen": [
+     {
+      "text": "{\"a\":\""
+     },
+     {
+      "repeat": {
+       "text": "x",
+       "count": 1048576
+      }
+     },
+     {
+      "text": "\"}"
+     }
+    ]
+   },
+   "expect": {
+    "result": "accept",
+    "output": {
+     "gen": [
+      {
+       "text": "{\"a\":\""
+      },
+      {
+       "repeat": {
+        "text": "x",
+        "count": 1048576
+       }
+      },
+      {
+       "text": "\"}"
+      }
+     ]
+    },
+    "output_sha256": "c536f6fefee29a03b9547d642325b67363d4667f2f17ccfa7419e7410b4eaf9f"
+   },
+   "input_len": 1048584
+  },
+  {
+   "id": "size-10",
+   "group": "size",
+   "description": "ключ 100 000 символов",
+   "input": {
+    "gen": [
+     {
+      "text": "{\""
+     },
+     {
+      "repeat": {
+       "text": "k",
+       "count": 100000
+      }
+     },
+     {
+      "text": "\":1}"
+     }
+    ]
+   },
+   "expect": {
+    "result": "accept",
+    "output": {
+     "gen": [
+      {
+       "text": "{\""
+      },
+      {
+       "repeat": {
+        "text": "k",
+        "count": 100000
+       }
+      },
+      {
+       "text": "\":1}"
+      }
+     ]
+    },
+    "output_sha256": "f182f13733cc2aa81b9b14894a860d496c1ee7f9f89d87543b52612de36c655f"
+   },
+   "input_len": 100006
+  },
+  {
+   "id": "size-11",
+   "group": "size",
+   "description": "строка из 100 000 escape-ов \\n -> тот же \\n",
+   "input": {
+    "gen": [
+     {
+      "text": "{\"a\":\""
+     },
+     {
+      "repeat": {
+       "text": "\\n",
+       "count": 100000
+      }
+     },
+     {
+      "text": "\"}"
+     }
+    ]
+   },
+   "expect": {
+    "result": "accept",
+    "output": {
+     "gen": [
+      {
+       "text": "{\"a\":\""
+      },
+      {
+       "repeat": {
+        "text": "\\n",
+        "count": 100000
+       }
+      },
+      {
+       "text": "\"}"
+      }
+     ]
+    },
+    "output_sha256": "724155a4fadbea0d5d174048ffbb82be62d2afe376c074c4359c8bb4519c1247"
+   },
+   "input_len": 200008
+  },
+  {
+   "id": "size-12",
+   "group": "size",
+   "description": "строка из 100 000 escape-ов \\u0041 -> A",
+   "input": {
+    "gen": [
+     {
+      "text": "{\"a\":\""
+     },
+     {
+      "repeat": {
+       "text": "\\u0041",
+       "count": 100000
+      }
+     },
+     {
+      "text": "\"}"
+     }
+    ]
+   },
+   "expect": {
+    "result": "accept",
+    "output": {
+     "gen": [
+      {
+       "text": "{\"a\":\""
+      },
+      {
+       "repeat": {
+        "text": "A",
+        "count": 100000
+       }
+      },
+      {
+       "text": "\"}"
+      }
+     ]
+    },
+    "output_sha256": "8b67f06872486f64a48beb6440e5c0143af7b15fe5a3c603a6f98dabc039588c"
+   },
+   "input_len": 600008
+  },
+  {
+   "id": "size-13",
+   "group": "size",
+   "description": "строка из 50 000 пар суррогатов -> 50 000 символов U+1F600",
+   "input": {
+    "gen": [
+     {
+      "text": "{\"a\":\""
+     },
+     {
+      "repeat": {
+       "text": "\\ud83d\\ude00",
+       "count": 50000
+      }
+     },
+     {
+      "text": "\"}"
+     }
+    ]
+   },
+   "expect": {
+    "result": "accept",
+    "output": {
+     "gen": [
+      {
+       "text": "{\"a\":\""
+      },
+      {
+       "repeat": {
+        "text": "😀",
+        "count": 50000
+       }
+      },
+      {
+       "text": "\"}"
+      }
+     ]
+    },
+    "output_sha256": "401b936390b013fc5c3ad30d743ba0acff185cdbf5a17207a340451bda77f262"
+   },
+   "input_len": 600008
+  },
+  {
+   "id": "size-14",
+   "group": "size",
+   "description": "100 000 элементов массива",
+   "input": {
+    "gen": [
+     {
+      "text": "{\"a\":["
+     },
+     {
+      "repeat": {
+       "text": "0,",
+       "count": 99999
+      }
+     },
+     {
+      "text": "0]}"
+     }
+    ]
+   },
+   "expect": {
+    "result": "accept",
+    "output": {
+     "gen": [
+      {
+       "text": "{\"a\":["
+      },
+      {
+       "repeat": {
+        "text": "0,",
+        "count": 99999
+       }
+      },
+      {
+       "text": "0]}"
+      }
+     ]
+    },
+    "output_sha256": "adf8fa17e382d7b25d7a87305812d5259373e3d3aa4d3838391de70cb147b493"
+   },
+   "input_len": 200007
+  },
+  {
+   "id": "size-15",
+   "group": "size",
+   "description": "100 000 пустых объектов",
+   "input": {
+    "gen": [
+     {
+      "text": "{\"a\":["
+     },
+     {
+      "repeat": {
+       "text": "{},",
+       "count": 99999
+      }
+     },
+     {
+      "text": "{}]}"
+     }
+    ]
+   },
+   "expect": {
+    "result": "accept",
+    "output": {
+     "gen": [
+      {
+       "text": "{\"a\":["
+      },
+      {
+       "repeat": {
+        "text": "{},",
+        "count": 99999
+       }
+      },
+      {
+       "text": "{}]}"
+      }
+     ]
+    },
+    "output_sha256": "0479ad44ebd8ad9aec50f3de2e417b79ba2e5feadf6485a4f6e6480ab1524f9d"
+   },
+   "input_len": 300007
+  },
+  {
+   "id": "size-16",
+   "group": "size",
+   "description": "очень длинная строка, не закрытая",
+   "input": {
+    "gen": [
+     {
+      "text": "{\"a\":\""
+     },
+     {
+      "repeat": {
+       "text": "x",
+       "count": 1048576
+      }
+     }
+    ]
+   },
+   "expect": {
+    "result": "reject",
+    "category": "syntax",
+    "offset": 1048582
+   },
+   "input_len": 1048582
+  },
+  {
+   "id": "size-17",
+   "group": "size",
+   "description": "очень длинный дубль: два ключа по 100 000 символов",
+   "input": {
+    "gen": [
+     {
+      "text": "{\""
+     },
+     {
+      "repeat": {
+       "text": "k",
+       "count": 100000
+      }
+     },
+     {
+      "text": "\":1,\""
+     },
+     {
+      "repeat": {
+       "text": "k",
+       "count": 100000
+      }
+     },
+     {
+      "text": "\":2}"
+     }
+    ]
+   },
+   "expect": {
+    "result": "reject",
+    "category": "duplicate_key",
+    "offset": 100006
+   },
+   "input_len": 200011
+  },
+  {
+   "id": "size-18",
+   "group": "size",
+   "description": "два ключа по 100 000 символов, различаются последним символом",
+   "input": {
+    "gen": [
+     {
+      "text": "{\""
+     },
+     {
+      "repeat": {
+       "text": "k",
+       "count": 99999
+      }
+     },
+     {
+      "text": "b\":1,\""
+     },
+     {
+      "repeat": {
+       "text": "k",
+       "count": 99999
+      }
+     },
+     {
+      "text": "a\":2}"
+     }
+    ]
+   },
+   "expect": {
+    "result": "accept",
+    "output": {
+     "gen": [
+      {
+       "text": "{\""
+      },
+      {
+       "repeat": {
+        "text": "k",
+        "count": 99999
+       }
+      },
+      {
+       "text": "a\":2,\""
+      },
+      {
+       "repeat": {
+        "text": "k",
+        "count": 99999
+       }
+      },
+      {
+       "text": "b\":1}"
+      }
+     ]
+    },
+    "output_sha256": "d036a71b82364615d5c3188159f6b5ae65043874916809dbad424c61b9df29d3"
+   },
+   "input_len": 200011
+  },
+  {
+   "id": "order-01",
+   "group": "order",
+   "description": "два ключа в обратном порядке",
+   "input": {
+    "text": "{\"b\":1,\"a\":2}"
+   },
+   "expect": {
+    "result": "accept",
+    "output": {
+     "text": "{\"a\":2,\"b\":1}"
+    },
+    "output_sha256": "d3626ac30a87e6f7a6428233b3c68299976865fa5508e4267c5415c76af7a772",
+    "output_hex": "7b2261223a322c2262223a317d"
+   },
+   "input_len": 13
+  },
+  {
+   "id": "order-02",
+   "group": "order",
+   "description": "заглавная раньше строчной (B=0x42 < a=0x61)",
+   "input": {
+    "text": "{\"a\":1,\"B\":2}"
+   },
+   "expect": {
+    "result": "accept",
+    "output": {
+     "text": "{\"B\":2,\"a\":1}"
+    },
+    "output_sha256": "1b16a30c88c01fbb4fcc0385bd01a0dc71c997ffacff6ebefe8f1f529eba16d9",
+    "output_hex": "7b2242223a322c2261223a317d"
+   },
+   "input_len": 13
+  },
+  {
+   "id": "order-03",
+   "group": "order",
+   "description": "префикс раньше удлинения",
+   "input": {
+    "text": "{\"aa\":1,\"a\":2}"
+   },
+   "expect": {
+    "result": "accept",
+    "output": {
+     "text": "{\"a\":2,\"aa\":1}"
+    },
+    "output_sha256": "792cf0409ad5e0c6ebb96ec55d82e4517810bebf918659b12ef4e52396f257d3",
+    "output_hex": "7b2261223a322c226161223a317d"
+   },
+   "input_len": 14
+  },
+  {
+   "id": "order-04",
+   "group": "order",
+   "description": "пустой ключ первым",
+   "input": {
+    "text": "{\"a\":1,\"\":2}"
+   },
+   "expect": {
+    "result": "accept",
+    "output": {
+     "text": "{\"\":2,\"a\":1}"
+    },
+    "output_sha256": "521339c3bd7ac04721bdad192e9ba038cb377bca61a0a24f08fe55c26ef61673",
+    "output_hex": "7b22223a322c2261223a317d"
+   },
+   "input_len": 12
+  },
+  {
+   "id": "order-05",
+   "group": "order",
+   "description": "лексикографически, не числово: 1,10,2",
+   "input": {
+    "text": "{\"10\":1,\"2\":2,\"1\":3}"
+   },
+   "expect": {
+    "result": "accept",
+    "output": {
+     "text": "{\"1\":3,\"10\":1,\"2\":2}"
+    },
+    "output_sha256": "5e4291a72609c36fbe21976831a8fbd154d33f0dca203f915b6fa21e965acdc9",
+    "output_hex": "7b2231223a332c223130223a312c2232223a327d"
+   },
+   "input_len": 20
+  },
+  {
+   "id": "order-06",
+   "group": "order",
+   "description": "é (U+00E9) после z",
+   "input": {
+    "text": "{\"é\":1,\"z\":2}"
+   },
+   "expect": {
+    "result": "accept",
+    "output": {
+     "text": "{\"z\":2,\"é\":1}"
+    },
+    "output_sha256": "ebf5b3ac2125f90b74510656202151eacb0fa0dcdf14105494181e8969b802d5",
+    "output_hex": "7b227a223a322c22c3a9223a317d"
+   },
+   "input_len": 14
+  },
+  {
+   "id": "order-07",
+   "group": "order",
+   "description": "ключ записан через escape, порядок по символу",
+   "input": {
+    "text": "{\"\\u0062\":1,\"a\":2}"
+   },
+   "expect": {
+    "result": "accept",
+    "output": {
+     "text": "{\"a\":2,\"b\":1}"
+    },
+    "output_sha256": "d3626ac30a87e6f7a6428233b3c68299976865fa5508e4267c5415c76af7a772",
+    "output_hex": "7b2261223a322c2262223a317d"
+   },
+   "input_len": 18
+  },
+  {
+   "id": "order-08",
+   "group": "order",
+   "description": "управляющие символы как ключи: \\t < \\n",
+   "input": {
+    "text": "{\"\\n\":1,\"\\t\":2}"
+   },
+   "expect": {
+    "result": "accept",
+    "output": {
+     "text": "{\"\\t\":2,\"\\n\":1}"
+    },
+    "output_sha256": "09febb208450377864fd431aa8c96fe0cf41bd380995ac25838c3ea4b819c4df",
+    "output_hex": "7b225c74223a322c225c6e223a317d"
+   },
+   "input_len": 15
+  },
+  {
+   "id": "order-09",
+   "group": "order",
+   "description": "NUL-ключ после пустого",
+   "input": {
+    "text": "{\"\\u0000\":1,\"\":2}"
+   },
+   "expect": {
+    "result": "accept",
+    "output": {
+     "text": "{\"\":2,\"\\u0000\":1}"
+    },
+    "output_sha256": "68b96e167112cc00f0c9cbbfff730f52902a8358eedabc03bf41a8ce9a86bbac",
+    "output_hex": "7b22223a322c225c7530303030223a317d"
+   },
+   "input_len": 17
+  },
+  {
+   "id": "order-10",
+   "group": "order",
+   "description": "порядок на всех уровнях",
+   "input": {
+    "text": "{\"b\":{\"d\":1,\"c\":2},\"a\":[{\"z\":1,\"y\":2}]}"
+   },
+   "expect": {
+    "result": "accept",
+    "output": {
+     "text": "{\"a\":[{\"y\":2,\"z\":1}],\"b\":{\"c\":2,\"d\":1}}"
+    },
+    "output_sha256": "091ef392e411718e9c99f1743f9b057210ab4858266b6dce6c45d1aeb6565b00",
+    "output_hex": "7b2261223a5b7b2279223a322c227a223a317d5d2c2262223a7b2263223a322c2264223a317d7d"
+   },
+   "input_len": 39
+  },
+  {
+   "id": "order-11",
+   "group": "order",
+   "description": "массив не сортируется",
+   "input": {
+    "text": "{\"a\":[3,1,2]}"
+   },
+   "expect": {
+    "result": "accept",
+    "output": {
+     "text": "{\"a\":[3,1,2]}"
+    },
+    "output_sha256": "d934227f5a9f29b31bd6a8ceed3213dd498a07ce32bdfa9ae2488de0c0ab68f1",
+    "output_hex": "7b2261223a5b332c312c325d7d"
+   },
+   "input_len": 13
+  },
+  {
+   "id": "order-12",
+   "group": "order",
+   "description": "UTF-16 ≠ UTF-8: U+1F600 (D83D DE00) раньше U+FF5E (FF5E)",
+   "input": {
+    "text": "{\"～\":1,\"😀\":2}"
+   },
+   "expect": {
+    "result": "accept",
+    "output": {
+     "text": "{\"😀\":2,\"～\":1}"
+    },
+    "output_sha256": "c44a324298283d910e4120a2ff3c2d7746b4a5c9f2d9625c67f6abb58748cf31",
+    "output_hex": "7b22f09f9880223a322c22efbd9e223a317d"
+   },
+   "note": "в порядке кодовых точек/UTF-8 было бы наоборот",
+   "input_len": 18
+  },
+  {
+   "id": "order-13",
+   "group": "order",
+   "description": "UTF-16 ≠ UTF-8: U+10000 (D800 DC00) раньше U+E000",
+   "input": {
+    "text": "{\"\":1,\"𐀀\":2}"
+   },
+   "expect": {
+    "result": "accept",
+    "output": {
+     "text": "{\"𐀀\":2,\"\":1}"
+    },
+    "output_sha256": "9d4cdc71dda603c42f9b21d88d0c2ffc31a76cd1bd461d7359406cf169845f1e",
+    "output_hex": "7b22f0908080223a322c22ee8080223a317d"
+   },
+   "input_len": 18
+  },
+  {
+   "id": "order-14",
+   "group": "order",
+   "description": "UTF-16 ≠ UTF-8: U+10000 раньше U+FFFF",
+   "input": {
+    "text": "{\"￿\":1,\"𐀀\":2}"
+   },
+   "expect": {
+    "result": "accept",
+    "output": {
+     "text": "{\"𐀀\":2,\"￿\":1}"
+    },
+    "output_sha256": "72406deb9e8efdb3b2d8b80c26ebd8d609a5338250baa8308cab44bbe7506499",
+    "output_hex": "7b22f0908080223a322c22efbfbf223a317d"
+   },
+   "input_len": 18
+  },
+  {
+   "id": "order-15",
+   "group": "order",
+   "description": "UTF-16 ≠ UTF-8: U+10FFFF (DBFF DFFF) раньше U+FFFD",
+   "input": {
+    "text": "{\"�\":1,\"􏿿\":2}"
+   },
+   "expect": {
+    "result": "accept",
+    "output": {
+     "text": "{\"􏿿\":2,\"�\":1}"
+    },
+    "output_sha256": "b01d960915950fede7045d126b9b8c05731488c6b31111ddf7a224e05f3724a7",
+    "output_hex": "7b22f48fbfbf223a322c22efbfbd223a317d"
+   },
+   "input_len": 18
+  },
+  {
+   "id": "order-16",
+   "group": "order",
+   "description": "UTF-16 = UTF-8: U+D7FF раньше U+10000",
+   "input": {
+    "text": "{\"𐀀\":1,\"퟿\":2}"
+   },
+   "expect": {
+    "result": "accept",
+    "output": {
+     "text": "{\"퟿\":2,\"𐀀\":1}"
+    },
+    "output_sha256": "7e5448d8aa6b25011d12d8ebdb42f3ac43e19b579587166144eb0f255fe93ae8",
+    "output_hex": "7b22ed9fbf223a322c22f0908080223a317d"
+   },
+   "input_len": 18
+  },
+  {
+   "id": "order-17",
+   "group": "order",
+   "description": "UTF-16 = UTF-8: U+1F600 после U+10000",
+   "input": {
+    "text": "{\"😀\":1,\"𐀀\":2}"
+   },
+   "expect": {
+    "result": "accept",
+    "output": {
+     "text": "{\"𐀀\":2,\"😀\":1}"
+    },
+    "output_sha256": "09ce48b00fffad159e188ee9d6e0d691cb5ca679047a0283424d9df92de28dd7",
+    "output_hex": "7b22f0908080223a322c22f09f9880223a317d"
+   },
+   "input_len": 19
+  },
+  {
+   "id": "order-18",
+   "group": "order",
+   "description": "общий префикс, затем астральный и BMP-высокий",
+   "input": {
+    "text": "{\"a￿\":1,\"a😀\":2}"
+   },
+   "expect": {
+    "result": "accept",
+    "output": {
+     "text": "{\"a😀\":2,\"a￿\":1}"
+    },
+    "output_sha256": "538a93f3fa900497fb2706866f63fbeb9e6164606c7ad8b024129d4dbc3ab18f",
+    "output_hex": "7b2261f09f9880223a322c2261efbfbf223a317d"
+   },
+   "input_len": 20
+  },
+  {
+   "id": "order-19",
+   "group": "order",
+   "description": "ключи-пары суррогатов через escape и U+E000",
+   "input": {
+    "text": "{\"\\ue000\":1,\"\\ud83d\\ude00\":2}"
+   },
+   "expect": {
+    "result": "accept",
+    "output": {
+     "text": "{\"😀\":2,\"\":1}"
+    },
+    "output_sha256": "28c95d1bbb2209223307e62f489020e8f9e0cfa16adf2daf6d88127a1e8dd22a",
+    "output_hex": "7b22f09f9880223a322c22ee8080223a317d"
+   },
+   "input_len": 29
+  },
+  {
+   "id": "order-20",
+   "group": "order",
+   "description": "три ключа: ASCII, U+E000, U+10000 — результат ASCII, астральный, U+E000",
+   "input": {
+    "text": "{\"\":1,\"𐀀\":2,\"z\":3}"
+   },
+   "expect": {
+    "result": "accept",
+    "output": {
+     "text": "{\"z\":3,\"𐀀\":2,\"\":1}"
+    },
+    "output_sha256": "0ba6f465179f43fa96b0679fa7b4c8728d469272282e716a14dcfe40ce4a8828",
+    "output_hex": "7b227a223a332c22f0908080223a322c22ee8080223a317d"
+   },
+   "input_len": 24
+  },
+  {
+   "id": "order-21",
+   "group": "order",
+   "description": "пять ключей разных диапазонов",
+   "input": {
+    "text": "{\"😀\":1,\"～\":2,\"é\":3,\"a\":4,\"߿\":5}"
+   },
+   "expect": {
+    "result": "accept",
+    "output": {
+     "text": "{\"a\":4,\"é\":3,\"߿\":5,\"😀\":1,\"～\":2}"
+    },
+    "output_sha256": "9c9c4d76f9e19fc6e09ade004cf1eaf83b2bb49244d7dc512838a81fb82292c7",
+    "output_hex": "7b2261223a342c22c3a9223a332c22dfbf223a352c22f09f9880223a312c22efbd9e223a327d"
+   },
+   "input_len": 38
+  },
+  {
+   "id": "order-22",
+   "group": "order",
+   "description": "ключ с неэкранированным U+FEFF после ASCII",
+   "input": {
+    "text": "{\"﻿\":1,\"z\":2}"
+   },
+   "expect": {
+    "result": "accept",
+    "output": {
+     "text": "{\"z\":2,\"﻿\":1}"
+    },
+    "output_sha256": "d95830353252c99aac2f1797e7daec57ea1682935993d4a8d5aa9fcd27940bd1",
+    "output_hex": "7b227a223a322c22efbbbf223a317d"
+   },
+   "input_len": 15
+  },
+  {
+   "id": "order-23",
+   "group": "order",
+   "description": "1000 ключей k0000…k0999 в обратном порядке",
+   "input": {
+    "text": "{\"k0999\":999,\"k0998\":998,\"k0997\":997,\"k0996\":996,\"k0995\":995,\"k0994\":994,\"k0993\":993,\"k0992\":992,\"k0991\":991,\"k0990\":990,\"k0989\":989,\"k0988\":988,\"k0987\":987,\"k0986\":986,\"k0985\":985,\"k0984\":984,\"k0983\":983,\"k0982\":982,\"k0981\":981,\"k0980\":980,\"k0979\":979,\"k0978\":978,\"k0977\":977,\"k0976\":976,\"k0975\":975,\"k0974\":974,\"k0973\":973,\"k0972\":972,\"k0971\":971,\"k0970\":970,\"k0969\":969,\"k0968\":968,\"k0967\":967,\"k0966\":966,\"k0965\":965,\"k0964\":964,\"k0963\":963,\"k0962\":962,\"k0961\":961,\"k0960\":960,\"k0959\":959,\"k0958\":958,\"k0957\":957,\"k0956\":956,\"k0955\":955,\"k0954\":954,\"k0953\":953,\"k0952\":952,\"k0951\":951,\"k0950\":950,\"k0949\":949,\"k0948\":948,\"k0947\":947,\"k0946\":946,\"k0945\":945,\"k0944\":944,\"k0943\":943,\"k0942\":942,\"k0941\":941,\"k0940\":940,\"k0939\":939,\"k0938\":938,\"k0937\":937,\"k0936\":936,\"k0935\":935,\"k0934\":934,\"k0933\":933,\"k0932\":932,\"k0931\":931,\"k0930\":930,\"k0929\":929,\"k0928\":928,\"k0927\":927,\"k0926\":926,\"k0925\":925,\"k0924\":924,\"k0923\":923,\"k0922\":922,\"k0921\":921,\"k0920\":920,\"k0919\":919,\"k0918\":918,\"k0917\":917,\"k0916\":916,\"k0915\":915,\"k0914\":914,\"k0913\":913,\"k0912\":912,\"k0911\":911,\"k0910\":910,\"k0909\":909,\"k0908\":908,\"k0907\":907,\"k0906\":906,\"k0905\":905,\"k0904\":904,\"k0903\":903,\"k0902\":902,\"k0901\":901,\"k0900\":900,\"k0899\":899,\"k0898\":898,\"k0897\":897,\"k0896\":896,\"k0895\":895,\"k0894\":894,\"k0893\":893,\"k0892\":892,\"k0891\":891,\"k0890\":890,\"k0889\":889,\"k0888\":888,\"k0887\":887,\"k0886\":886,\"k0885\":885,\"k0884\":884,\"k0883\":883,\"k0882\":882,\"k0881\":881,\"k0880\":880,\"k0879\":879,\"k0878\":878,\"k0877\":877,\"k0876\":876,\"k0875\":875,\"k0874\":874,\"k0873\":873,\"k0872\":872,\"k0871\":871,\"k0870\":870,\"k0869\":869,\"k0868\":868,\"k0867\":867,\"k0866\":866,\"k0865\":865,\"k0864\":864,\"k0863\":863,\"k0862\":862,\"k0861\":861,\"k0860\":860,\"k0859\":859,\"k0858\":858,\"k0857\":857,\"k0856\":856,\"k0855\":855,\"k0854\":854,\"k0853\":853,\"k0852\":852,\"k0851\":851,\"k0850\":850,\"k0849\":849,\"k0848\":848,\"k0847\":847,\"k0846\":846,\"k0845\":845,\"k0844\":844,\"k0843\":843,\"k0842\":842,\"k0841\":841,\"k0840\":840,\"k0839\":839,\"k0838\":838,\"k0837\":837,\"k0836\":836,\"k0835\":835,\"k0834\":834,\"k0833\":833,\"k0832\":832,\"k0831\":831,\"k0830\":830,\"k0829\":829,\"k0828\":828,\"k0827\":827,\"k0826\":826,\"k0825\":825,\"k0824\":824,\"k0823\":823,\"k0822\":822,\"k0821\":821,\"k0820\":820,\"k0819\":819,\"k0818\":818,\"k0817\":817,\"k0816\":816,\"k0815\":815,\"k0814\":814,\"k0813\":813,\"k0812\":812,\"k0811\":811,\"k0810\":810,\"k0809\":809,\"k0808\":808,\"k0807\":807,\"k0806\":806,\"k0805\":805,\"k0804\":804,\"k0803\":803,\"k0802\":802,\"k0801\":801,\"k0800\":800,\"k0799\":799,\"k0798\":798,\"k0797\":797,\"k0796\":796,\"k0795\":795,\"k0794\":794,\"k0793\":793,\"k0792\":792,\"k0791\":791,\"k0790\":790,\"k0789\":789,\"k0788\":788,\"k0787\":787,\"k0786\":786,\"k0785\":785,\"k0784\":784,\"k0783\":783,\"k0782\":782,\"k0781\":781,\"k0780\":780,\"k0779\":779,\"k0778\":778,\"k0777\":777,\"k0776\":776,\"k0775\":775,\"k0774\":774,\"k0773\":773,\"k0772\":772,\"k0771\":771,\"k0770\":770,\"k0769\":769,\"k0768\":768,\"k0767\":767,\"k0766\":766,\"k0765\":765,\"k0764\":764,\"k0763\":763,\"k0762\":762,\"k0761\":761,\"k0760\":760,\"k0759\":759,\"k0758\":758,\"k0757\":757,\"k0756\":756,\"k0755\":755,\"k0754\":754,\"k0753\":753,\"k0752\":752,\"k0751\":751,\"k0750\":750,\"k0749\":749,\"k0748\":748,\"k0747\":747,\"k0746\":746,\"k0745\":745,\"k0744\":744,\"k0743\":743,\"k0742\":742,\"k0741\":741,\"k0740\":740,\"k0739\":739,\"k0738\":738,\"k0737\":737,\"k0736\":736,\"k0735\":735,\"k0734\":734,\"k0733\":733,\"k0732\":732,\"k0731\":731,\"k0730\":730,\"k0729\":729,\"k0728\":728,\"k0727\":727,\"k0726\":726,\"k0725\":725,\"k0724\":724,\"k0723\":723,\"k0722\":722,\"k0721\":721,\"k0720\":720,\"k0719\":719,\"k0718\":718,\"k0717\":717,\"k0716\":716,\"k0715\":715,\"k0714\":714,\"k0713\":713,\"k0712\":712,\"k0711\":711,\"k0710\":710,\"k0709\":709,\"k0708\":708,\"k0707\":707,\"k0706\":706,\"k0705\":705,\"k0704\":704,\"k0703\":703,\"k0702\":702,\"k0701\":701,\"k0700\":700,\"k0699\":699,\"k0698\":698,\"k0697\":697,\"k0696\":696,\"k0695\":695,\"k0694\":694,\"k0693\":693,\"k0692\":692,\"k0691\":691,\"k0690\":690,\"k0689\":689,\"k0688\":688,\"k0687\":687,\"k0686\":686,\"k0685\":685,\"k0684\":684,\"k0683\":683,\"k0682\":682,\"k0681\":681,\"k0680\":680,\"k0679\":679,\"k0678\":678,\"k0677\":677,\"k0676\":676,\"k0675\":675,\"k0674\":674,\"k0673\":673,\"k0672\":672,\"k0671\":671,\"k0670\":670,\"k0669\":669,\"k0668\":668,\"k0667\":667,\"k0666\":666,\"k0665\":665,\"k0664\":664,\"k0663\":663,\"k0662\":662,\"k0661\":661,\"k0660\":660,\"k0659\":659,\"k0658\":658,\"k0657\":657,\"k0656\":656,\"k0655\":655,\"k0654\":654,\"k0653\":653,\"k0652\":652,\"k0651\":651,\"k0650\":650,\"k0649\":649,\"k0648\":648,\"k0647\":647,\"k0646\":646,\"k0645\":645,\"k0644\":644,\"k0643\":643,\"k0642\":642,\"k0641\":641,\"k0640\":640,\"k0639\":639,\"k0638\":638,\"k0637\":637,\"k0636\":636,\"k0635\":635,\"k0634\":634,\"k0633\":633,\"k0632\":632,\"k0631\":631,\"k0630\":630,\"k0629\":629,\"k0628\":628,\"k0627\":627,\"k0626\":626,\"k0625\":625,\"k0624\":624,\"k0623\":623,\"k0622\":622,\"k0621\":621,\"k0620\":620,\"k0619\":619,\"k0618\":618,\"k0617\":617,\"k0616\":616,\"k0615\":615,\"k0614\":614,\"k0613\":613,\"k0612\":612,\"k0611\":611,\"k0610\":610,\"k0609\":609,\"k0608\":608,\"k0607\":607,\"k0606\":606,\"k0605\":605,\"k0604\":604,\"k0603\":603,\"k0602\":602,\"k0601\":601,\"k0600\":600,\"k0599\":599,\"k0598\":598,\"k0597\":597,\"k0596\":596,\"k0595\":595,\"k0594\":594,\"k0593\":593,\"k0592\":592,\"k0591\":591,\"k0590\":590,\"k0589\":589,\"k0588\":588,\"k0587\":587,\"k0586\":586,\"k0585\":585,\"k0584\":584,\"k0583\":583,\"k0582\":582,\"k0581\":581,\"k0580\":580,\"k0579\":579,\"k0578\":578,\"k0577\":577,\"k0576\":576,\"k0575\":575,\"k0574\":574,\"k0573\":573,\"k0572\":572,\"k0571\":571,\"k0570\":570,\"k0569\":569,\"k0568\":568,\"k0567\":567,\"k0566\":566,\"k0565\":565,\"k0564\":564,\"k0563\":563,\"k0562\":562,\"k0561\":561,\"k0560\":560,\"k0559\":559,\"k0558\":558,\"k0557\":557,\"k0556\":556,\"k0555\":555,\"k0554\":554,\"k0553\":553,\"k0552\":552,\"k0551\":551,\"k0550\":550,\"k0549\":549,\"k0548\":548,\"k0547\":547,\"k0546\":546,\"k0545\":545,\"k0544\":544,\"k0543\":543,\"k0542\":542,\"k0541\":541,\"k0540\":540,\"k0539\":539,\"k0538\":538,\"k0537\":537,\"k0536\":536,\"k0535\":535,\"k0534\":534,\"k0533\":533,\"k0532\":532,\"k0531\":531,\"k0530\":530,\"k0529\":529,\"k0528\":528,\"k0527\":527,\"k0526\":526,\"k0525\":525,\"k0524\":524,\"k0523\":523,\"k0522\":522,\"k0521\":521,\"k0520\":520,\"k0519\":519,\"k0518\":518,\"k0517\":517,\"k0516\":516,\"k0515\":515,\"k0514\":514,\"k0513\":513,\"k0512\":512,\"k0511\":511,\"k0510\":510,\"k0509\":509,\"k0508\":508,\"k0507\":507,\"k0506\":506,\"k0505\":505,\"k0504\":504,\"k0503\":503,\"k0502\":502,\"k0501\":501,\"k0500\":500,\"k0499\":499,\"k0498\":498,\"k0497\":497,\"k0496\":496,\"k0495\":495,\"k0494\":494,\"k0493\":493,\"k0492\":492,\"k0491\":491,\"k0490\":490,\"k0489\":489,\"k0488\":488,\"k0487\":487,\"k0486\":486,\"k0485\":485,\"k0484\":484,\"k0483\":483,\"k0482\":482,\"k0481\":481,\"k0480\":480,\"k0479\":479,\"k0478\":478,\"k0477\":477,\"k0476\":476,\"k0475\":475,\"k0474\":474,\"k0473\":473,\"k0472\":472,\"k0471\":471,\"k0470\":470,\"k0469\":469,\"k0468\":468,\"k0467\":467,\"k0466\":466,\"k0465\":465,\"k0464\":464,\"k0463\":463,\"k0462\":462,\"k0461\":461,\"k0460\":460,\"k0459\":459,\"k0458\":458,\"k0457\":457,\"k0456\":456,\"k0455\":455,\"k0454\":454,\"k0453\":453,\"k0452\":452,\"k0451\":451,\"k0450\":450,\"k0449\":449,\"k0448\":448,\"k0447\":447,\"k0446\":446,\"k0445\":445,\"k0444\":444,\"k0443\":443,\"k0442\":442,\"k0441\":441,\"k0440\":440,\"k0439\":439,\"k0438\":438,\"k0437\":437,\"k0436\":436,\"k0435\":435,\"k0434\":434,\"k0433\":433,\"k0432\":432,\"k0431\":431,\"k0430\":430,\"k0429\":429,\"k0428\":428,\"k0427\":427,\"k0426\":426,\"k0425\":425,\"k0424\":424,\"k0423\":423,\"k0422\":422,\"k0421\":421,\"k0420\":420,\"k0419\":419,\"k0418\":418,\"k0417\":417,\"k0416\":416,\"k0415\":415,\"k0414\":414,\"k0413\":413,\"k0412\":412,\"k0411\":411,\"k0410\":410,\"k0409\":409,\"k0408\":408,\"k0407\":407,\"k0406\":406,\"k0405\":405,\"k0404\":404,\"k0403\":403,\"k0402\":402,\"k0401\":401,\"k0400\":400,\"k0399\":399,\"k0398\":398,\"k0397\":397,\"k0396\":396,\"k0395\":395,\"k0394\":394,\"k0393\":393,\"k0392\":392,\"k0391\":391,\"k0390\":390,\"k0389\":389,\"k0388\":388,\"k0387\":387,\"k0386\":386,\"k0385\":385,\"k0384\":384,\"k0383\":383,\"k0382\":382,\"k0381\":381,\"k0380\":380,\"k0379\":379,\"k0378\":378,\"k0377\":377,\"k0376\":376,\"k0375\":375,\"k0374\":374,\"k0373\":373,\"k0372\":372,\"k0371\":371,\"k0370\":370,\"k0369\":369,\"k0368\":368,\"k0367\":367,\"k0366\":366,\"k0365\":365,\"k0364\":364,\"k0363\":363,\"k0362\":362,\"k0361\":361,\"k0360\":360,\"k0359\":359,\"k0358\":358,\"k0357\":357,\"k0356\":356,\"k0355\":355,\"k0354\":354,\"k0353\":353,\"k0352\":352,\"k0351\":351,\"k0350\":350,\"k0349\":349,\"k0348\":348,\"k0347\":347,\"k0346\":346,\"k0345\":345,\"k0344\":344,\"k0343\":343,\"k0342\":342,\"k0341\":341,\"k0340\":340,\"k0339\":339,\"k0338\":338,\"k0337\":337,\"k0336\":336,\"k0335\":335,\"k0334\":334,\"k0333\":333,\"k0332\":332,\"k0331\":331,\"k0330\":330,\"k0329\":329,\"k0328\":328,\"k0327\":327,\"k0326\":326,\"k0325\":325,\"k0324\":324,\"k0323\":323,\"k0322\":322,\"k0321\":321,\"k0320\":320,\"k0319\":319,\"k0318\":318,\"k0317\":317,\"k0316\":316,\"k0315\":315,\"k0314\":314,\"k0313\":313,\"k0312\":312,\"k0311\":311,\"k0310\":310,\"k0309\":309,\"k0308\":308,\"k0307\":307,\"k0306\":306,\"k0305\":305,\"k0304\":304,\"k0303\":303,\"k0302\":302,\"k0301\":301,\"k0300\":300,\"k0299\":299,\"k0298\":298,\"k0297\":297,\"k0296\":296,\"k0295\":295,\"k0294\":294,\"k0293\":293,\"k0292\":292,\"k0291\":291,\"k0290\":290,\"k0289\":289,\"k0288\":288,\"k0287\":287,\"k0286\":286,\"k0285\":285,\"k0284\":284,\"k0283\":283,\"k0282\":282,\"k0281\":281,\"k0280\":280,\"k0279\":279,\"k0278\":278,\"k0277\":277,\"k0276\":276,\"k0275\":275,\"k0274\":274,\"k0273\":273,\"k0272\":272,\"k0271\":271,\"k0270\":270,\"k0269\":269,\"k0268\":268,\"k0267\":267,\"k0266\":266,\"k0265\":265,\"k0264\":264,\"k0263\":263,\"k0262\":262,\"k0261\":261,\"k0260\":260,\"k0259\":259,\"k0258\":258,\"k0257\":257,\"k0256\":256,\"k0255\":255,\"k0254\":254,\"k0253\":253,\"k0252\":252,\"k0251\":251,\"k0250\":250,\"k0249\":249,\"k0248\":248,\"k0247\":247,\"k0246\":246,\"k0245\":245,\"k0244\":244,\"k0243\":243,\"k0242\":242,\"k0241\":241,\"k0240\":240,\"k0239\":239,\"k0238\":238,\"k0237\":237,\"k0236\":236,\"k0235\":235,\"k0234\":234,\"k0233\":233,\"k0232\":232,\"k0231\":231,\"k0230\":230,\"k0229\":229,\"k0228\":228,\"k0227\":227,\"k0226\":226,\"k0225\":225,\"k0224\":224,\"k0223\":223,\"k0222\":222,\"k0221\":221,\"k0220\":220,\"k0219\":219,\"k0218\":218,\"k0217\":217,\"k0216\":216,\"k0215\":215,\"k0214\":214,\"k0213\":213,\"k0212\":212,\"k0211\":211,\"k0210\":210,\"k0209\":209,\"k0208\":208,\"k0207\":207,\"k0206\":206,\"k0205\":205,\"k0204\":204,\"k0203\":203,\"k0202\":202,\"k0201\":201,\"k0200\":200,\"k0199\":199,\"k0198\":198,\"k0197\":197,\"k0196\":196,\"k0195\":195,\"k0194\":194,\"k0193\":193,\"k0192\":192,\"k0191\":191,\"k0190\":190,\"k0189\":189,\"k0188\":188,\"k0187\":187,\"k0186\":186,\"k0185\":185,\"k0184\":184,\"k0183\":183,\"k0182\":182,\"k0181\":181,\"k0180\":180,\"k0179\":179,\"k0178\":178,\"k0177\":177,\"k0176\":176,\"k0175\":175,\"k0174\":174,\"k0173\":173,\"k0172\":172,\"k0171\":171,\"k0170\":170,\"k0169\":169,\"k0168\":168,\"k0167\":167,\"k0166\":166,\"k0165\":165,\"k0164\":164,\"k0163\":163,\"k0162\":162,\"k0161\":161,\"k0160\":160,\"k0159\":159,\"k0158\":158,\"k0157\":157,\"k0156\":156,\"k0155\":155,\"k0154\":154,\"k0153\":153,\"k0152\":152,\"k0151\":151,\"k0150\":150,\"k0149\":149,\"k0148\":148,\"k0147\":147,\"k0146\":146,\"k0145\":145,\"k0144\":144,\"k0143\":143,\"k0142\":142,\"k0141\":141,\"k0140\":140,\"k0139\":139,\"k0138\":138,\"k0137\":137,\"k0136\":136,\"k0135\":135,\"k0134\":134,\"k0133\":133,\"k0132\":132,\"k0131\":131,\"k0130\":130,\"k0129\":129,\"k0128\":128,\"k0127\":127,\"k0126\":126,\"k0125\":125,\"k0124\":124,\"k0123\":123,\"k0122\":122,\"k0121\":121,\"k0120\":120,\"k0119\":119,\"k0118\":118,\"k0117\":117,\"k0116\":116,\"k0115\":115,\"k0114\":114,\"k0113\":113,\"k0112\":112,\"k0111\":111,\"k0110\":110,\"k0109\":109,\"k0108\":108,\"k0107\":107,\"k0106\":106,\"k0105\":105,\"k0104\":104,\"k0103\":103,\"k0102\":102,\"k0101\":101,\"k0100\":100,\"k0099\":99,\"k0098\":98,\"k0097\":97,\"k0096\":96,\"k0095\":95,\"k0094\":94,\"k0093\":93,\"k0092\":92,\"k0091\":91,\"k0090\":90,\"k0089\":89,\"k0088\":88,\"k0087\":87,\"k0086\":86,\"k0085\":85,\"k0084\":84,\"k0083\":83,\"k0082\":82,\"k0081\":81,\"k0080\":80,\"k0079\":79,\"k0078\":78,\"k0077\":77,\"k0076\":76,\"k0075\":75,\"k0074\":74,\"k0073\":73,\"k0072\":72,\"k0071\":71,\"k0070\":70,\"k0069\":69,\"k0068\":68,\"k0067\":67,\"k0066\":66,\"k0065\":65,\"k0064\":64,\"k0063\":63,\"k0062\":62,\"k0061\":61,\"k0060\":60,\"k0059\":59,\"k0058\":58,\"k0057\":57,\"k0056\":56,\"k0055\":55,\"k0054\":54,\"k0053\":53,\"k0052\":52,\"k0051\":51,\"k0050\":50,\"k0049\":49,\"k0048\":48,\"k0047\":47,\"k0046\":46,\"k0045\":45,\"k0044\":44,\"k0043\":43,\"k0042\":42,\"k0041\":41,\"k0040\":40,\"k0039\":39,\"k0038\":38,\"k0037\":37,\"k0036\":36,\"k0035\":35,\"k0034\":34,\"k0033\":33,\"k0032\":32,\"k0031\":31,\"k0030\":30,\"k0029\":29,\"k0028\":28,\"k0027\":27,\"k0026\":26,\"k0025\":25,\"k0024\":24,\"k0023\":23,\"k0022\":22,\"k0021\":21,\"k0020\":20,\"k0019\":19,\"k0018\":18,\"k0017\":17,\"k0016\":16,\"k0015\":15,\"k0014\":14,\"k0013\":13,\"k0012\":12,\"k0011\":11,\"k0010\":10,\"k0009\":9,\"k0008\":8,\"k0007\":7,\"k0006\":6,\"k0005\":5,\"k0004\":4,\"k0003\":3,\"k0002\":2,\"k0001\":1,\"k0000\":0}"
+   },
+   "expect": {
+    "result": "accept",
+    "output": {
+     "text": "{\"k0000\":0,\"k0001\":1,\"k0002\":2,\"k0003\":3,\"k0004\":4,\"k0005\":5,\"k0006\":6,\"k0007\":7,\"k0008\":8,\"k0009\":9,\"k0010\":10,\"k0011\":11,\"k0012\":12,\"k0013\":13,\"k0014\":14,\"k0015\":15,\"k0016\":16,\"k0017\":17,\"k0018\":18,\"k0019\":19,\"k0020\":20,\"k0021\":21,\"k0022\":22,\"k0023\":23,\"k0024\":24,\"k0025\":25,\"k0026\":26,\"k0027\":27,\"k0028\":28,\"k0029\":29,\"k0030\":30,\"k0031\":31,\"k0032\":32,\"k0033\":33,\"k0034\":34,\"k0035\":35,\"k0036\":36,\"k0037\":37,\"k0038\":38,\"k0039\":39,\"k0040\":40,\"k0041\":41,\"k0042\":42,\"k0043\":43,\"k0044\":44,\"k0045\":45,\"k0046\":46,\"k0047\":47,\"k0048\":48,\"k0049\":49,\"k0050\":50,\"k0051\":51,\"k0052\":52,\"k0053\":53,\"k0054\":54,\"k0055\":55,\"k0056\":56,\"k0057\":57,\"k0058\":58,\"k0059\":59,\"k0060\":60,\"k0061\":61,\"k0062\":62,\"k0063\":63,\"k0064\":64,\"k0065\":65,\"k0066\":66,\"k0067\":67,\"k0068\":68,\"k0069\":69,\"k0070\":70,\"k0071\":71,\"k0072\":72,\"k0073\":73,\"k0074\":74,\"k0075\":75,\"k0076\":76,\"k0077\":77,\"k0078\":78,\"k0079\":79,\"k0080\":80,\"k0081\":81,\"k0082\":82,\"k0083\":83,\"k0084\":84,\"k0085\":85,\"k0086\":86,\"k0087\":87,\"k0088\":88,\"k0089\":89,\"k0090\":90,\"k0091\":91,\"k0092\":92,\"k0093\":93,\"k0094\":94,\"k0095\":95,\"k0096\":96,\"k0097\":97,\"k0098\":98,\"k0099\":99,\"k0100\":100,\"k0101\":101,\"k0102\":102,\"k0103\":103,\"k0104\":104,\"k0105\":105,\"k0106\":106,\"k0107\":107,\"k0108\":108,\"k0109\":109,\"k0110\":110,\"k0111\":111,\"k0112\":112,\"k0113\":113,\"k0114\":114,\"k0115\":115,\"k0116\":116,\"k0117\":117,\"k0118\":118,\"k0119\":119,\"k0120\":120,\"k0121\":121,\"k0122\":122,\"k0123\":123,\"k0124\":124,\"k0125\":125,\"k0126\":126,\"k0127\":127,\"k0128\":128,\"k0129\":129,\"k0130\":130,\"k0131\":131,\"k0132\":132,\"k0133\":133,\"k0134\":134,\"k0135\":135,\"k0136\":136,\"k0137\":137,\"k0138\":138,\"k0139\":139,\"k0140\":140,\"k0141\":141,\"k0142\":142,\"k0143\":143,\"k0144\":144,\"k0145\":145,\"k0146\":146,\"k0147\":147,\"k0148\":148,\"k0149\":149,\"k0150\":150,\"k0151\":151,\"k0152\":152,\"k0153\":153,\"k0154\":154,\"k0155\":155,\"k0156\":156,\"k0157\":157,\"k0158\":158,\"k0159\":159,\"k0160\":160,\"k0161\":161,\"k0162\":162,\"k0163\":163,\"k0164\":164,\"k0165\":165,\"k0166\":166,\"k0167\":167,\"k0168\":168,\"k0169\":169,\"k0170\":170,\"k0171\":171,\"k0172\":172,\"k0173\":173,\"k0174\":174,\"k0175\":175,\"k0176\":176,\"k0177\":177,\"k0178\":178,\"k0179\":179,\"k0180\":180,\"k0181\":181,\"k0182\":182,\"k0183\":183,\"k0184\":184,\"k0185\":185,\"k0186\":186,\"k0187\":187,\"k0188\":188,\"k0189\":189,\"k0190\":190,\"k0191\":191,\"k0192\":192,\"k0193\":193,\"k0194\":194,\"k0195\":195,\"k0196\":196,\"k0197\":197,\"k0198\":198,\"k0199\":199,\"k0200\":200,\"k0201\":201,\"k0202\":202,\"k0203\":203,\"k0204\":204,\"k0205\":205,\"k0206\":206,\"k0207\":207,\"k0208\":208,\"k0209\":209,\"k0210\":210,\"k0211\":211,\"k0212\":212,\"k0213\":213,\"k0214\":214,\"k0215\":215,\"k0216\":216,\"k0217\":217,\"k0218\":218,\"k0219\":219,\"k0220\":220,\"k0221\":221,\"k0222\":222,\"k0223\":223,\"k0224\":224,\"k0225\":225,\"k0226\":226,\"k0227\":227,\"k0228\":228,\"k0229\":229,\"k0230\":230,\"k0231\":231,\"k0232\":232,\"k0233\":233,\"k0234\":234,\"k0235\":235,\"k0236\":236,\"k0237\":237,\"k0238\":238,\"k0239\":239,\"k0240\":240,\"k0241\":241,\"k0242\":242,\"k0243\":243,\"k0244\":244,\"k0245\":245,\"k0246\":246,\"k0247\":247,\"k0248\":248,\"k0249\":249,\"k0250\":250,\"k0251\":251,\"k0252\":252,\"k0253\":253,\"k0254\":254,\"k0255\":255,\"k0256\":256,\"k0257\":257,\"k0258\":258,\"k0259\":259,\"k0260\":260,\"k0261\":261,\"k0262\":262,\"k0263\":263,\"k0264\":264,\"k0265\":265,\"k0266\":266,\"k0267\":267,\"k0268\":268,\"k0269\":269,\"k0270\":270,\"k0271\":271,\"k0272\":272,\"k0273\":273,\"k0274\":274,\"k0275\":275,\"k0276\":276,\"k0277\":277,\"k0278\":278,\"k0279\":279,\"k0280\":280,\"k0281\":281,\"k0282\":282,\"k0283\":283,\"k0284\":284,\"k0285\":285,\"k0286\":286,\"k0287\":287,\"k0288\":288,\"k0289\":289,\"k0290\":290,\"k0291\":291,\"k0292\":292,\"k0293\":293,\"k0294\":294,\"k0295\":295,\"k0296\":296,\"k0297\":297,\"k0298\":298,\"k0299\":299,\"k0300\":300,\"k0301\":301,\"k0302\":302,\"k0303\":303,\"k0304\":304,\"k0305\":305,\"k0306\":306,\"k0307\":307,\"k0308\":308,\"k0309\":309,\"k0310\":310,\"k0311\":311,\"k0312\":312,\"k0313\":313,\"k0314\":314,\"k0315\":315,\"k0316\":316,\"k0317\":317,\"k0318\":318,\"k0319\":319,\"k0320\":320,\"k0321\":321,\"k0322\":322,\"k0323\":323,\"k0324\":324,\"k0325\":325,\"k0326\":326,\"k0327\":327,\"k0328\":328,\"k0329\":329,\"k0330\":330,\"k0331\":331,\"k0332\":332,\"k0333\":333,\"k0334\":334,\"k0335\":335,\"k0336\":336,\"k0337\":337,\"k0338\":338,\"k0339\":339,\"k0340\":340,\"k0341\":341,\"k0342\":342,\"k0343\":343,\"k0344\":344,\"k0345\":345,\"k0346\":346,\"k0347\":347,\"k0348\":348,\"k0349\":349,\"k0350\":350,\"k0351\":351,\"k0352\":352,\"k0353\":353,\"k0354\":354,\"k0355\":355,\"k0356\":356,\"k0357\":357,\"k0358\":358,\"k0359\":359,\"k0360\":360,\"k0361\":361,\"k0362\":362,\"k0363\":363,\"k0364\":364,\"k0365\":365,\"k0366\":366,\"k0367\":367,\"k0368\":368,\"k0369\":369,\"k0370\":370,\"k0371\":371,\"k0372\":372,\"k0373\":373,\"k0374\":374,\"k0375\":375,\"k0376\":376,\"k0377\":377,\"k0378\":378,\"k0379\":379,\"k0380\":380,\"k0381\":381,\"k0382\":382,\"k0383\":383,\"k0384\":384,\"k0385\":385,\"k0386\":386,\"k0387\":387,\"k0388\":388,\"k0389\":389,\"k0390\":390,\"k0391\":391,\"k0392\":392,\"k0393\":393,\"k0394\":394,\"k0395\":395,\"k0396\":396,\"k0397\":397,\"k0398\":398,\"k0399\":399,\"k0400\":400,\"k0401\":401,\"k0402\":402,\"k0403\":403,\"k0404\":404,\"k0405\":405,\"k0406\":406,\"k0407\":407,\"k0408\":408,\"k0409\":409,\"k0410\":410,\"k0411\":411,\"k0412\":412,\"k0413\":413,\"k0414\":414,\"k0415\":415,\"k0416\":416,\"k0417\":417,\"k0418\":418,\"k0419\":419,\"k0420\":420,\"k0421\":421,\"k0422\":422,\"k0423\":423,\"k0424\":424,\"k0425\":425,\"k0426\":426,\"k0427\":427,\"k0428\":428,\"k0429\":429,\"k0430\":430,\"k0431\":431,\"k0432\":432,\"k0433\":433,\"k0434\":434,\"k0435\":435,\"k0436\":436,\"k0437\":437,\"k0438\":438,\"k0439\":439,\"k0440\":440,\"k0441\":441,\"k0442\":442,\"k0443\":443,\"k0444\":444,\"k0445\":445,\"k0446\":446,\"k0447\":447,\"k0448\":448,\"k0449\":449,\"k0450\":450,\"k0451\":451,\"k0452\":452,\"k0453\":453,\"k0454\":454,\"k0455\":455,\"k0456\":456,\"k0457\":457,\"k0458\":458,\"k0459\":459,\"k0460\":460,\"k0461\":461,\"k0462\":462,\"k0463\":463,\"k0464\":464,\"k0465\":465,\"k0466\":466,\"k0467\":467,\"k0468\":468,\"k0469\":469,\"k0470\":470,\"k0471\":471,\"k0472\":472,\"k0473\":473,\"k0474\":474,\"k0475\":475,\"k0476\":476,\"k0477\":477,\"k0478\":478,\"k0479\":479,\"k0480\":480,\"k0481\":481,\"k0482\":482,\"k0483\":483,\"k0484\":484,\"k0485\":485,\"k0486\":486,\"k0487\":487,\"k0488\":488,\"k0489\":489,\"k0490\":490,\"k0491\":491,\"k0492\":492,\"k0493\":493,\"k0494\":494,\"k0495\":495,\"k0496\":496,\"k0497\":497,\"k0498\":498,\"k0499\":499,\"k0500\":500,\"k0501\":501,\"k0502\":502,\"k0503\":503,\"k0504\":504,\"k0505\":505,\"k0506\":506,\"k0507\":507,\"k0508\":508,\"k0509\":509,\"k0510\":510,\"k0511\":511,\"k0512\":512,\"k0513\":513,\"k0514\":514,\"k0515\":515,\"k0516\":516,\"k0517\":517,\"k0518\":518,\"k0519\":519,\"k0520\":520,\"k0521\":521,\"k0522\":522,\"k0523\":523,\"k0524\":524,\"k0525\":525,\"k0526\":526,\"k0527\":527,\"k0528\":528,\"k0529\":529,\"k0530\":530,\"k0531\":531,\"k0532\":532,\"k0533\":533,\"k0534\":534,\"k0535\":535,\"k0536\":536,\"k0537\":537,\"k0538\":538,\"k0539\":539,\"k0540\":540,\"k0541\":541,\"k0542\":542,\"k0543\":543,\"k0544\":544,\"k0545\":545,\"k0546\":546,\"k0547\":547,\"k0548\":548,\"k0549\":549,\"k0550\":550,\"k0551\":551,\"k0552\":552,\"k0553\":553,\"k0554\":554,\"k0555\":555,\"k0556\":556,\"k0557\":557,\"k0558\":558,\"k0559\":559,\"k0560\":560,\"k0561\":561,\"k0562\":562,\"k0563\":563,\"k0564\":564,\"k0565\":565,\"k0566\":566,\"k0567\":567,\"k0568\":568,\"k0569\":569,\"k0570\":570,\"k0571\":571,\"k0572\":572,\"k0573\":573,\"k0574\":574,\"k0575\":575,\"k0576\":576,\"k0577\":577,\"k0578\":578,\"k0579\":579,\"k0580\":580,\"k0581\":581,\"k0582\":582,\"k0583\":583,\"k0584\":584,\"k0585\":585,\"k0586\":586,\"k0587\":587,\"k0588\":588,\"k0589\":589,\"k0590\":590,\"k0591\":591,\"k0592\":592,\"k0593\":593,\"k0594\":594,\"k0595\":595,\"k0596\":596,\"k0597\":597,\"k0598\":598,\"k0599\":599,\"k0600\":600,\"k0601\":601,\"k0602\":602,\"k0603\":603,\"k0604\":604,\"k0605\":605,\"k0606\":606,\"k0607\":607,\"k0608\":608,\"k0609\":609,\"k0610\":610,\"k0611\":611,\"k0612\":612,\"k0613\":613,\"k0614\":614,\"k0615\":615,\"k0616\":616,\"k0617\":617,\"k0618\":618,\"k0619\":619,\"k0620\":620,\"k0621\":621,\"k0622\":622,\"k0623\":623,\"k0624\":624,\"k0625\":625,\"k0626\":626,\"k0627\":627,\"k0628\":628,\"k0629\":629,\"k0630\":630,\"k0631\":631,\"k0632\":632,\"k0633\":633,\"k0634\":634,\"k0635\":635,\"k0636\":636,\"k0637\":637,\"k0638\":638,\"k0639\":639,\"k0640\":640,\"k0641\":641,\"k0642\":642,\"k0643\":643,\"k0644\":644,\"k0645\":645,\"k0646\":646,\"k0647\":647,\"k0648\":648,\"k0649\":649,\"k0650\":650,\"k0651\":651,\"k0652\":652,\"k0653\":653,\"k0654\":654,\"k0655\":655,\"k0656\":656,\"k0657\":657,\"k0658\":658,\"k0659\":659,\"k0660\":660,\"k0661\":661,\"k0662\":662,\"k0663\":663,\"k0664\":664,\"k0665\":665,\"k0666\":666,\"k0667\":667,\"k0668\":668,\"k0669\":669,\"k0670\":670,\"k0671\":671,\"k0672\":672,\"k0673\":673,\"k0674\":674,\"k0675\":675,\"k0676\":676,\"k0677\":677,\"k0678\":678,\"k0679\":679,\"k0680\":680,\"k0681\":681,\"k0682\":682,\"k0683\":683,\"k0684\":684,\"k0685\":685,\"k0686\":686,\"k0687\":687,\"k0688\":688,\"k0689\":689,\"k0690\":690,\"k0691\":691,\"k0692\":692,\"k0693\":693,\"k0694\":694,\"k0695\":695,\"k0696\":696,\"k0697\":697,\"k0698\":698,\"k0699\":699,\"k0700\":700,\"k0701\":701,\"k0702\":702,\"k0703\":703,\"k0704\":704,\"k0705\":705,\"k0706\":706,\"k0707\":707,\"k0708\":708,\"k0709\":709,\"k0710\":710,\"k0711\":711,\"k0712\":712,\"k0713\":713,\"k0714\":714,\"k0715\":715,\"k0716\":716,\"k0717\":717,\"k0718\":718,\"k0719\":719,\"k0720\":720,\"k0721\":721,\"k0722\":722,\"k0723\":723,\"k0724\":724,\"k0725\":725,\"k0726\":726,\"k0727\":727,\"k0728\":728,\"k0729\":729,\"k0730\":730,\"k0731\":731,\"k0732\":732,\"k0733\":733,\"k0734\":734,\"k0735\":735,\"k0736\":736,\"k0737\":737,\"k0738\":738,\"k0739\":739,\"k0740\":740,\"k0741\":741,\"k0742\":742,\"k0743\":743,\"k0744\":744,\"k0745\":745,\"k0746\":746,\"k0747\":747,\"k0748\":748,\"k0749\":749,\"k0750\":750,\"k0751\":751,\"k0752\":752,\"k0753\":753,\"k0754\":754,\"k0755\":755,\"k0756\":756,\"k0757\":757,\"k0758\":758,\"k0759\":759,\"k0760\":760,\"k0761\":761,\"k0762\":762,\"k0763\":763,\"k0764\":764,\"k0765\":765,\"k0766\":766,\"k0767\":767,\"k0768\":768,\"k0769\":769,\"k0770\":770,\"k0771\":771,\"k0772\":772,\"k0773\":773,\"k0774\":774,\"k0775\":775,\"k0776\":776,\"k0777\":777,\"k0778\":778,\"k0779\":779,\"k0780\":780,\"k0781\":781,\"k0782\":782,\"k0783\":783,\"k0784\":784,\"k0785\":785,\"k0786\":786,\"k0787\":787,\"k0788\":788,\"k0789\":789,\"k0790\":790,\"k0791\":791,\"k0792\":792,\"k0793\":793,\"k0794\":794,\"k0795\":795,\"k0796\":796,\"k0797\":797,\"k0798\":798,\"k0799\":799,\"k0800\":800,\"k0801\":801,\"k0802\":802,\"k0803\":803,\"k0804\":804,\"k0805\":805,\"k0806\":806,\"k0807\":807,\"k0808\":808,\"k0809\":809,\"k0810\":810,\"k0811\":811,\"k0812\":812,\"k0813\":813,\"k0814\":814,\"k0815\":815,\"k0816\":816,\"k0817\":817,\"k0818\":818,\"k0819\":819,\"k0820\":820,\"k0821\":821,\"k0822\":822,\"k0823\":823,\"k0824\":824,\"k0825\":825,\"k0826\":826,\"k0827\":827,\"k0828\":828,\"k0829\":829,\"k0830\":830,\"k0831\":831,\"k0832\":832,\"k0833\":833,\"k0834\":834,\"k0835\":835,\"k0836\":836,\"k0837\":837,\"k0838\":838,\"k0839\":839,\"k0840\":840,\"k0841\":841,\"k0842\":842,\"k0843\":843,\"k0844\":844,\"k0845\":845,\"k0846\":846,\"k0847\":847,\"k0848\":848,\"k0849\":849,\"k0850\":850,\"k0851\":851,\"k0852\":852,\"k0853\":853,\"k0854\":854,\"k0855\":855,\"k0856\":856,\"k0857\":857,\"k0858\":858,\"k0859\":859,\"k0860\":860,\"k0861\":861,\"k0862\":862,\"k0863\":863,\"k0864\":864,\"k0865\":865,\"k0866\":866,\"k0867\":867,\"k0868\":868,\"k0869\":869,\"k0870\":870,\"k0871\":871,\"k0872\":872,\"k0873\":873,\"k0874\":874,\"k0875\":875,\"k0876\":876,\"k0877\":877,\"k0878\":878,\"k0879\":879,\"k0880\":880,\"k0881\":881,\"k0882\":882,\"k0883\":883,\"k0884\":884,\"k0885\":885,\"k0886\":886,\"k0887\":887,\"k0888\":888,\"k0889\":889,\"k0890\":890,\"k0891\":891,\"k0892\":892,\"k0893\":893,\"k0894\":894,\"k0895\":895,\"k0896\":896,\"k0897\":897,\"k0898\":898,\"k0899\":899,\"k0900\":900,\"k0901\":901,\"k0902\":902,\"k0903\":903,\"k0904\":904,\"k0905\":905,\"k0906\":906,\"k0907\":907,\"k0908\":908,\"k0909\":909,\"k0910\":910,\"k0911\":911,\"k0912\":912,\"k0913\":913,\"k0914\":914,\"k0915\":915,\"k0916\":916,\"k0917\":917,\"k0918\":918,\"k0919\":919,\"k0920\":920,\"k0921\":921,\"k0922\":922,\"k0923\":923,\"k0924\":924,\"k0925\":925,\"k0926\":926,\"k0927\":927,\"k0928\":928,\"k0929\":929,\"k0930\":930,\"k0931\":931,\"k0932\":932,\"k0933\":933,\"k0934\":934,\"k0935\":935,\"k0936\":936,\"k0937\":937,\"k0938\":938,\"k0939\":939,\"k0940\":940,\"k0941\":941,\"k0942\":942,\"k0943\":943,\"k0944\":944,\"k0945\":945,\"k0946\":946,\"k0947\":947,\"k0948\":948,\"k0949\":949,\"k0950\":950,\"k0951\":951,\"k0952\":952,\"k0953\":953,\"k0954\":954,\"k0955\":955,\"k0956\":956,\"k0957\":957,\"k0958\":958,\"k0959\":959,\"k0960\":960,\"k0961\":961,\"k0962\":962,\"k0963\":963,\"k0964\":964,\"k0965\":965,\"k0966\":966,\"k0967\":967,\"k0968\":968,\"k0969\":969,\"k0970\":970,\"k0971\":971,\"k0972\":972,\"k0973\":973,\"k0974\":974,\"k0975\":975,\"k0976\":976,\"k0977\":977,\"k0978\":978,\"k0979\":979,\"k0980\":980,\"k0981\":981,\"k0982\":982,\"k0983\":983,\"k0984\":984,\"k0985\":985,\"k0986\":986,\"k0987\":987,\"k0988\":988,\"k0989\":989,\"k0990\":990,\"k0991\":991,\"k0992\":992,\"k0993\":993,\"k0994\":994,\"k0995\":995,\"k0996\":996,\"k0997\":997,\"k0998\":998,\"k0999\":999}"
+    },
+    "output_sha256": "f1c3b1cf87e46c83b51c75c9198980a3789b1268831808e8b81f0f4e54a9c367"
+   },
+   "input_len": 11891
+  },
+  {
+   "id": "misc-01",
+   "group": "misc",
+   "description": "пустой ключ",
+   "input": {
+    "text": "{\"\":1}"
+   },
+   "expect": {
+    "result": "accept",
+    "output": {
+     "text": "{\"\":1}"
+    },
+    "output_sha256": "f3d86de1bf4b354382f91a12a4487daaeb56692b2c46f2df52f6f83a84610074",
+    "output_hex": "7b22223a317d"
+   },
+   "input_len": 6
+  },
+  {
+   "id": "misc-02",
+   "group": "misc",
+   "description": "пустой ключ вложен в пустой ключ",
+   "input": {
+    "text": "{\"\":{\"\":{}}}"
+   },
+   "expect": {
+    "result": "accept",
+    "output": {
+     "text": "{\"\":{\"\":{}}}"
+    },
+    "output_sha256": "423a7c1c5967472d9caeb44587916dd0caa4f9012416dc152c1a49f45276764f",
+    "output_hex": "7b22223a7b22223a7b7d7d7d"
+   },
+   "input_len": 12
+  },
+  {
+   "id": "misc-03",
+   "group": "misc",
+   "description": "пустой ключ с массивом",
+   "input": {
+    "text": "{\"\":[]}"
+   },
+   "expect": {
+    "result": "accept",
+    "output": {
+     "text": "{\"\":[]}"
+    },
+    "output_sha256": "a09965b15006242738caffc7669714bff4cb8a27cd3c8c57f88b3414073289ca",
+    "output_hex": "7b22223a5b5d7d"
+   },
+   "input_len": 7
+  },
+  {
+   "id": "misc-04",
+   "group": "misc",
+   "description": "пустой объект",
+   "input": {
+    "text": "{}"
+   },
+   "expect": {
+    "result": "accept",
+    "output": {
+     "text": "{}"
+    },
+    "output_sha256": "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+    "output_hex": "7b7d"
+   },
+   "input_len": 2
+  },
+  {
+   "id": "misc-05",
+   "group": "misc",
+   "description": "пустой объект в объекте",
+   "input": {
+    "text": "{\"a\":{}}"
+   },
+   "expect": {
+    "result": "accept",
+    "output": {
+     "text": "{\"a\":{}}"
+    },
+    "output_sha256": "5d8171b9fc362e385a79ccd9d7992c96bcb4afca51d6278068bd1df49863b3a7",
+    "output_hex": "7b2261223a7b7d7d"
+   },
+   "input_len": 8
+  },
+  {
+   "id": "misc-06",
+   "group": "misc",
+   "description": "смесь пустых контейнеров",
+   "input": {
+    "text": "{\"a\":[[],{}],\"b\":[{},[]]}"
+   },
+   "expect": {
+    "result": "accept",
+    "output": {
+     "text": "{\"a\":[[],{}],\"b\":[{},[]]}"
+    },
+    "output_sha256": "3b39e219b75a86d8bc29f934b50194637b79d00b5063062955e4d4a49bedae8c",
+    "output_hex": "7b2261223a5b5b5d2c7b7d5d2c2262223a5b7b7d2c5b5d5d7d"
+   },
+   "input_len": 25
+  },
+  {
+   "id": "misc-07",
+   "group": "misc",
+   "description": "запрос ABI в обратном порядке ключей",
+   "input": {
+    "text": "{\"payload\":{\"x\":\"1\"},\"op\":\"ping\",\"schema\":1,\"abi\":1}"
+   },
+   "expect": {
+    "result": "accept",
+    "output": {
+     "text": "{\"abi\":1,\"op\":\"ping\",\"payload\":{\"x\":\"1\"},\"schema\":1}"
+    },
+    "output_sha256": "884d3aa3ceb23d9d745cc2de786c15085759eccab7f64c2ddd4ec7efb89c72e3",
+    "output_hex": "7b22616269223a312c226f70223a2270696e67222c227061796c6f6164223a7b2278223a2231227d2c22736368656d61223a317d"
+   },
+   "input_len": 52
+  },
+  {
+   "id": "misc-08",
+   "group": "misc",
+   "description": "ответ ok",
+   "input": {
+    "text": "{\"result\":{},\"ok\":true,\"schema\":1,\"abi\":1}"
+   },
+   "expect": {
+    "result": "accept",
+    "output": {
+     "text": "{\"abi\":1,\"ok\":true,\"result\":{},\"schema\":1}"
+    },
+    "output_sha256": "9f8e5ed3bafc0719e3bcfdd123cca30d2bafcc5ebd7b9374a9d59e83250b959f",
+    "output_hex": "7b22616269223a312c226f6b223a747275652c22726573756c74223a7b7d2c22736368656d61223a317d"
+   },
+   "input_len": 42
+  },
+  {
+   "id": "misc-09",
+   "group": "misc",
+   "description": "ответ с ошибкой",
+   "input": {
+    "text": "{\"error\":{\"params\":{},\"message_key\":\"k\",\"code\":\"limit_exceeded\"},\"ok\":false,\"schema\":1,\"abi\":1}"
+   },
+   "expect": {
+    "result": "accept",
+    "output": {
+     "text": "{\"abi\":1,\"error\":{\"code\":\"limit_exceeded\",\"message_key\":\"k\",\"params\":{}},\"ok\":false,\"schema\":1}"
+    },
+    "output_sha256": "c7e11cfa6f75d36f9c6279e9dde3bb930d1958f6b8e6022bd1b733296246a1bb",
+    "output_hex": "7b22616269223a312c226572726f72223a7b22636f6465223a226c696d69745f6578636565646564222c226d6573736167655f6b6579223a226b222c22706172616d73223a7b7d7d2c226f6b223a66616c73652c22736368656d61223a317d"
+   },
+   "input_len": 95
+  },
+  {
+   "id": "misc-10",
+   "group": "misc",
+   "description": "значения всех видов",
+   "input": {
+    "text": "{\"n\":null,\"t\":true,\"f\":false,\"i\":-5,\"s\":\"x\",\"a\":[1],\"o\":{}}"
+   },
+   "expect": {
+    "result": "accept",
+    "output": {
+     "text": "{\"a\":[1],\"f\":false,\"i\":-5,\"n\":null,\"o\":{},\"s\":\"x\",\"t\":true}"
+    },
+    "output_sha256": "0c584aee99b2d99ae70e67b654d3f5095c2ff90afcc90e0906ffb8e075175f47",
+    "output_hex": "7b2261223a5b315d2c2266223a66616c73652c2269223a2d352c226e223a6e756c6c2c226f223a7b7d2c2273223a2278222c2274223a747275657d"
+   },
+   "input_len": 59
+  },
+  {
+   "id": "misc-11",
+   "group": "misc",
+   "description": "круговой тест: канонический вход равен выходу",
+   "input": {
+    "text": "{\"a\":[1,2,{\"b\":\"c\"}],\"d\":null}"
+   },
+   "expect": {
+    "result": "accept",
+    "output": {
+     "text": "{\"a\":[1,2,{\"b\":\"c\"}],\"d\":null}"
+    },
+    "output_sha256": "0f31eace7b1efbfce24e9e0c758a69ac3d1e096f2a91fc046eff218aa3a500ff",
+    "output_hex": "7b2261223a5b312c322c7b2262223a2263227d5d2c2264223a6e756c6c7d"
+   },
+   "input_len": 30
+  },
+  {
+   "id": "misc-12",
+   "group": "misc",
+   "description": "круговой тест с Unicode",
+   "input": {
+    "text": "{\"é\":\"😀\",\"z\":\"€\"}"
+   },
+   "expect": {
+    "result": "accept",
+    "output": {
+     "text": "{\"z\":\"€\",\"é\":\"😀\"}"
+    },
+    "output_sha256": "b476ff994ce5c40424dc798bfb779e708b9995829fb7647bf340899fde8a6576",
+    "output_hex": "7b227a223a22e282ac222c22c3a9223a22f09f9880227d"
+   },
+   "input_len": 23
+  }
+ ]
+}

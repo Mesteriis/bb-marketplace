@@ -766,6 +766,26 @@
       }
     },
     {
+      "id": "imperium",
+      "displayName": "Империум",
+      "description": "Ведёт заявки на разработку и новые проекты в BB. Запускает агентов и проверки, выносит изменения и итог на решение владельца.",
+      "icon": {
+        "url": "./plugins/imperium/assets/icon.svg"
+      },
+      "author": {
+        "name": "Mesteriis",
+        "github": "Mesteriis",
+        "url": "https://github.com/Mesteriis"
+      },
+      "source": {
+        "git": {
+          "url": "https://github.com/Mesteriis/bb-marketplace.git",
+          "subdir": "plugins/imperium",
+          "ref": "main"
+        }
+      }
+    },
+    {
       "id": "inline-review",
       "displayName": "Inline Review",
       "description": "Review exact assistant passages and send one clear feedback batch to the same thread.",

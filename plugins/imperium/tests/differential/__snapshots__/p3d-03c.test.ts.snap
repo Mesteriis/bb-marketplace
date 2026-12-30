@@ -1,0 +1,599 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`registerDispatch и bindObservedThread сохраняют приоритет отказов при сочетаниях неверных входов 1`] = `
+{
+  "binding": [
+    {
+      "code": "invalid_request",
+    },
+    {
+      "code": "invalid_request",
+    },
+    {
+      "code": "invalid_request",
+    },
+    {
+      "code": "invalid_request",
+    },
+    {
+      "code": "dispatch_not_found",
+    },
+    {
+      "changed": false,
+      "mismatch": "nodeId",
+      "outcome": "thread_not_owned",
+    },
+    {
+      "code": "dispatch_not_found",
+    },
+    {
+      "changed": false,
+      "mismatch": "metadata",
+      "outcome": "thread_not_owned",
+    },
+    {
+      "code": "invalid_request",
+    },
+    {
+      "code": "invalid_request",
+    },
+    {
+      "code": "invalid_request",
+    },
+    {
+      "code": "invalid_request",
+    },
+    {
+      "code": "dispatch_not_found",
+    },
+    {
+      "changed": false,
+      "mismatch": "nodeId",
+      "outcome": "thread_not_owned",
+    },
+    {
+      "code": "dispatch_not_found",
+    },
+    {
+      "changed": false,
+      "mismatch": "metadata",
+      "outcome": "thread_not_owned",
+    },
+    {
+      "code": "invalid_request",
+    },
+    {
+      "code": "invalid_request",
+    },
+    {
+      "code": "invalid_request",
+    },
+    {
+      "code": "invalid_request",
+    },
+    {
+      "code": "dispatch_not_found",
+    },
+    {
+      "changed": false,
+      "mismatch": "nodeId",
+      "outcome": "thread_not_owned",
+    },
+    {
+      "code": "dispatch_not_found",
+    },
+    {
+      "changed": false,
+      "mismatch": "projectId",
+      "outcome": "thread_not_owned",
+    },
+    {
+      "code": "invalid_request",
+    },
+    {
+      "code": "invalid_request",
+    },
+    {
+      "code": "invalid_request",
+    },
+    {
+      "code": "invalid_request",
+    },
+    {
+      "code": "dispatch_not_found",
+    },
+    {
+      "changed": false,
+      "mismatch": "nodeId",
+      "outcome": "thread_not_owned",
+    },
+    {
+      "code": "dispatch_not_found",
+    },
+    {
+      "changed": true,
+      "outcome": "bound",
+    },
+  ],
+  "effects": [
+    "INSERT INTO inbox",
+    "UPDATE remote_dispatch",
+    "UPDATE execution_attempt",
+    "INSERT INTO event",
+    "UPDATE outbox",
+    "UPDATE execution_attempt",
+  ],
+  "reads": [
+    "SELECT dispatch_id, cluster_id, assignment_id, attempt_id, epoch, fence_epoch, fence_attempt, correlation_id, payload_hash, side, state, thread_node_id, thread_id, rev FROM remote_dispatch WHERE dispatch_id = ?",
+    "SELECT dispatch_id, cluster_id, assignment_id, attempt_id, epoch, fence_epoch, fence_attempt, correlation_id, payload_hash, side, state, thread_node_id, thread_id, rev FROM remote_dispatch WHERE dispatch_id = ?",
+    "SELECT dispatch_id, cluster_id, assignment_id, attempt_id, epoch, fence_epoch, fence_attempt, correlation_id, payload_hash, side, state, thread_node_id, thread_id, rev FROM remote_dispatch WHERE dispatch_id = ?",
+    "SELECT dispatch_id, cluster_id, assignment_id, attempt_id, epoch, fence_epoch, fence_attempt, correlation_id, payload_hash, side, state, thread_node_id, thread_id, rev FROM remote_dispatch WHERE dispatch_id = ?",
+    "SELECT dispatch_id, cluster_id, assignment_id, attempt_id, epoch, fence_epoch, fence_attempt, correlation_id, payload_hash, side, state, thread_node_id, thread_id, rev FROM remote_dispatch WHERE dispatch_id = ?",
+    "SELECT dispatch_id, cluster_id, assignment_id, attempt_id, epoch, fence_epoch, fence_attempt, correlation_id, payload_hash, side, state, thread_node_id, thread_id, rev FROM remote_dispatch WHERE dispatch_id = ?",
+    "SELECT dispatch_id, cluster_id, assignment_id, attempt_id, epoch, fence_epoch, fence_attempt, correlation_id, payload_hash, side, state, thread_node_id, thread_id, rev FROM remote_dispatch WHERE dispatch_id = ?",
+    "SELECT dispatch_id, cluster_id, assignment_id, attempt_id, epoch, fence_epoch, fence_attempt, correlation_id, payload_hash, side, state, thread_node_id, thread_id, rev FROM remote_dispatch WHERE dispatch_id = ?",
+    "SELECT dispatch_id, cluster_id, assignment_id, attempt_id, epoch, fence_epoch, fence_attempt, correlation_id, payload_hash, side, state, thread_node_id, thread_id, rev FROM remote_dispatch WHERE dispatch_id = ?",
+    "SELECT dispatch_id, cluster_id, assignment_id, attempt_id, epoch, fence_epoch, fence_attempt, correlation_id, payload_hash, side, state, thread_node_id, thread_id, rev FROM remote_dispatch WHERE dispatch_id = ?",
+    "SELECT dispatch_id, cluster_id, assignment_id, attempt_id, epoch, fence_epoch, fence_attempt, correlation_id, payload_hash, side, state, thread_node_id, thread_id, rev FROM remote_dispatch WHERE dispatch_id = ?",
+    "SELECT dispatch_id, cluster_id, assignment_id, attempt_id, epoch, fence_epoch, fence_attempt, correlation_id, payload_hash, side, state, thread_node_id, thread_id, rev FROM remote_dispatch WHERE dispatch_id = ?",
+    "SELECT dispatch_id, cluster_id, assignment_id, attempt_id, epoch, fence_epoch, fence_attempt, correlation_id, payload_hash, side, state, thread_node_id, thread_id, rev FROM remote_dispatch WHERE dispatch_id = ?",
+    "SELECT dispatch_id, cluster_id, assignment_id, attempt_id, epoch, fence_epoch, fence_attempt, correlation_id, payload_hash, side, state, thread_node_id, thread_id, rev FROM remote_dispatch WHERE dispatch_id = ?",
+    "SELECT payload_json FROM outbox WHERE dedupe_key = ?",
+    "SELECT dispatch_id, cluster_id, assignment_id, attempt_id, epoch, fence_epoch, fence_attempt, correlation_id, payload_hash, side, state, thread_node_id, thread_id, rev FROM remote_dispatch WHERE dispatch_id = ?",
+    "SELECT dispatch_id, cluster_id, assignment_id, attempt_id, epoch, fence_epoch, fence_attempt, correlation_id, payload_hash, side, state, thread_node_id, thread_id, rev FROM remote_dispatch WHERE dispatch_id = ?",
+    "SELECT dispatch_id, cluster_id, assignment_id, attempt_id, epoch, fence_epoch, fence_attempt, correlation_id, payload_hash, side, state, thread_node_id, thread_id, rev FROM remote_dispatch WHERE dispatch_id = ?",
+  ],
+  "registration": [
+    {
+      "created": false,
+      "state": "unknown",
+      "thread": null,
+    },
+    {
+      "code": "DispatchConflict",
+    },
+    {
+      "code": "invalid_request",
+    },
+    {
+      "code": "invalid_request",
+    },
+    {
+      "code": "invalid_request",
+    },
+    {
+      "code": "invalid_request",
+    },
+    {
+      "code": "invalid_request",
+    },
+    {
+      "code": "invalid_request",
+    },
+    {
+      "code": "invalid_request",
+    },
+    {
+      "code": "invalid_request",
+    },
+    {
+      "code": "invalid_request",
+    },
+    {
+      "code": "invalid_request",
+    },
+    {
+      "code": "invalid_request",
+    },
+    {
+      "code": "invalid_request",
+    },
+    {
+      "code": "invalid_request",
+    },
+    {
+      "code": "invalid_request",
+    },
+  ],
+}
+`;
+
+exports[`порядок эффектов и ответы сверки: denied 1`] = `
+{
+  "effects": [
+    "UPDATE remote_dispatch",
+    "INSERT INTO outbox",
+    "INSERT INTO outbox_origin",
+    "INSERT INTO event",
+    "UPDATE outbox",
+    "UPDATE outbox",
+    "UPDATE remote_dispatch",
+    "INSERT INTO event",
+    "UPDATE execution_attempt",
+    "INSERT INTO meta",
+    "INSERT INTO event",
+    "INSERT INTO meta",
+    "UPDATE task",
+    "INSERT INTO question",
+    "INSERT INTO event",
+  ],
+  "events": [
+    {
+      "action": "dispatch.registered",
+      "result": "ok",
+    },
+    {
+      "action": "dispatch.spawning",
+      "result": "ok",
+    },
+    {
+      "action": "dispatch.unknown",
+      "result": "unknown",
+    },
+    {
+      "action": "dispatch.absent_confirmed",
+      "result": "absent_confirmed",
+    },
+    {
+      "action": "reconcile.opened",
+      "result": "opened",
+    },
+  ],
+  "host": [
+    "threads.spawn",
+    "threads.list",
+    "threads.list",
+    "threads.list",
+  ],
+  "results": [
+    {
+      "code": "dispatch_not_found",
+    },
+    {
+      "code": "intent_not_found",
+    },
+    {
+      "result": "waiting",
+      "settleAt": 130000,
+    },
+    {
+      "result": "waiting",
+      "settleAt": 130000,
+    },
+    {
+      "result": "unknown_attempt_state",
+    },
+  ],
+}
+`;
+
+exports[`порядок эффектов и ответы сверки: present 1`] = `
+{
+  "effects": [
+    "UPDATE remote_dispatch",
+    "INSERT INTO outbox",
+    "INSERT INTO outbox_origin",
+    "INSERT INTO event",
+    "UPDATE outbox",
+    "UPDATE outbox",
+    "UPDATE remote_dispatch",
+    "INSERT INTO event",
+    "UPDATE execution_attempt",
+    "INSERT INTO event",
+    "UPDATE remote_dispatch",
+    "UPDATE execution_attempt",
+    "INSERT INTO event",
+    "UPDATE outbox",
+    "UPDATE execution_attempt",
+    "INSERT INTO event",
+  ],
+  "events": [
+    {
+      "action": "dispatch.registered",
+      "result": "ok",
+    },
+    {
+      "action": "dispatch.spawning",
+      "result": "ok",
+    },
+    {
+      "action": "dispatch.unknown",
+      "result": "unknown",
+    },
+    {
+      "action": "dispatch.thread_candidate",
+      "result": "observed",
+    },
+    {
+      "action": "dispatch.bound",
+      "result": "ok",
+    },
+    {
+      "action": "dispatch.model_verified",
+      "result": "ok",
+    },
+  ],
+  "host": [
+    "threads.spawn",
+    "threads.list",
+    "threads.getPluginMetadata",
+    "threads.list",
+    "threads.getPluginMetadata",
+    "threads.get",
+    "threads.getPluginMetadata",
+    "threads.defaultExecutionOptions",
+    "threads.list",
+    "threads.getPluginMetadata",
+  ],
+  "results": [
+    {
+      "code": "dispatch_not_found",
+    },
+    {
+      "code": "intent_not_found",
+    },
+    {
+      "result": "bound",
+      "thread": {
+        "nodeId": "n1",
+        "threadId": "thr_fake_1",
+      },
+    },
+  ],
+}
+`;
+
+exports[`порядок эффектов и ответы сверки: retry 1`] = `
+{
+  "effects": [
+    "UPDATE remote_dispatch",
+    "INSERT INTO outbox",
+    "INSERT INTO outbox_origin",
+    "INSERT INTO event",
+    "UPDATE outbox",
+    "UPDATE outbox",
+    "UPDATE remote_dispatch",
+    "INSERT INTO event",
+    "UPDATE execution_attempt",
+    "INSERT INTO meta",
+    "UPDATE remote_dispatch",
+    "INSERT INTO event",
+    "UPDATE remote_dispatch",
+    "UPDATE execution_attempt",
+    "INSERT INTO meta",
+    "DELETE FROM meta",
+    "INSERT INTO event",
+    "UPDATE outbox",
+  ],
+  "events": [
+    {
+      "action": "dispatch.registered",
+      "result": "ok",
+    },
+    {
+      "action": "dispatch.spawning",
+      "result": "ok",
+    },
+    {
+      "action": "dispatch.unknown",
+      "result": "unknown",
+    },
+    {
+      "action": "dispatch.absent_confirmed",
+      "result": "absent_confirmed",
+    },
+    {
+      "action": "dispatch.spawn_retried",
+      "result": "retry_scheduled",
+    },
+  ],
+  "host": [
+    "threads.spawn",
+    "threads.list",
+    "threads.list",
+    "threads.list",
+  ],
+  "results": [
+    {
+      "code": "dispatch_not_found",
+    },
+    {
+      "code": "intent_not_found",
+    },
+    {
+      "result": "waiting",
+      "settleAt": 130000,
+    },
+    {
+      "result": "waiting",
+      "settleAt": 130000,
+    },
+    {
+      "result": "retry_scheduled",
+    },
+  ],
+}
+`;
+
+exports[`порядок эффектов и ответы сверки: send-present 1`] = `
+{
+  "effects": [
+    "UPDATE remote_dispatch",
+    "INSERT INTO outbox",
+    "INSERT INTO outbox_origin",
+    "INSERT INTO event",
+    "UPDATE outbox",
+    "UPDATE outbox",
+    "UPDATE remote_dispatch",
+    "INSERT INTO event",
+    "UPDATE execution_attempt",
+    "INSERT INTO event",
+    "UPDATE remote_dispatch",
+    "UPDATE execution_attempt",
+    "INSERT INTO event",
+    "UPDATE outbox",
+    "UPDATE execution_attempt",
+    "INSERT INTO event",
+    "INSERT INTO outbox",
+    "INSERT INTO meta",
+    "UPDATE outbox",
+    "DELETE FROM meta",
+  ],
+  "events": [
+    {
+      "action": "dispatch.registered",
+      "result": "ok",
+    },
+    {
+      "action": "dispatch.spawning",
+      "result": "ok",
+    },
+    {
+      "action": "dispatch.unknown",
+      "result": "unknown",
+    },
+    {
+      "action": "dispatch.thread_candidate",
+      "result": "observed",
+    },
+    {
+      "action": "dispatch.bound",
+      "result": "ok",
+    },
+    {
+      "action": "dispatch.model_verified",
+      "result": "ok",
+    },
+  ],
+  "host": [
+    "threads.spawn",
+    "threads.list",
+    "threads.getPluginMetadata",
+    "threads.list",
+    "threads.getPluginMetadata",
+    "threads.get",
+    "threads.getPluginMetadata",
+    "threads.defaultExecutionOptions",
+    "threads.list",
+    "threads.getPluginMetadata",
+    "threads.events.list",
+    "threads.queue.list",
+    "threads.send",
+    "threads.events.list",
+  ],
+  "results": [
+    {
+      "code": "dispatch_not_found",
+    },
+    {
+      "code": "intent_not_found",
+    },
+    {
+      "result": "bound",
+      "thread": {
+        "nodeId": "n1",
+        "threadId": "thr_fake_1",
+      },
+    },
+    {
+      "result": "waiting",
+      "settleAt": 130000,
+    },
+    {
+      "result": "done",
+    },
+  ],
+}
+`;
+
+exports[`порядок эффектов и ответы сверки: send-retry 1`] = `
+{
+  "effects": [
+    "UPDATE remote_dispatch",
+    "INSERT INTO outbox",
+    "INSERT INTO outbox_origin",
+    "INSERT INTO event",
+    "UPDATE outbox",
+    "UPDATE outbox",
+    "UPDATE remote_dispatch",
+    "INSERT INTO event",
+    "UPDATE execution_attempt",
+    "INSERT INTO event",
+    "UPDATE remote_dispatch",
+    "UPDATE execution_attempt",
+    "INSERT INTO event",
+    "UPDATE outbox",
+    "UPDATE execution_attempt",
+    "INSERT INTO event",
+    "INSERT INTO outbox",
+    "INSERT INTO meta",
+    "INSERT INTO meta",
+    "DELETE FROM meta",
+    "UPDATE outbox",
+  ],
+  "events": [
+    {
+      "action": "dispatch.registered",
+      "result": "ok",
+    },
+    {
+      "action": "dispatch.spawning",
+      "result": "ok",
+    },
+    {
+      "action": "dispatch.unknown",
+      "result": "unknown",
+    },
+    {
+      "action": "dispatch.thread_candidate",
+      "result": "observed",
+    },
+    {
+      "action": "dispatch.bound",
+      "result": "ok",
+    },
+    {
+      "action": "dispatch.model_verified",
+      "result": "ok",
+    },
+  ],
+  "host": [
+    "threads.spawn",
+    "threads.list",
+    "threads.getPluginMetadata",
+    "threads.list",
+    "threads.getPluginMetadata",
+    "threads.get",
+    "threads.getPluginMetadata",
+    "threads.defaultExecutionOptions",
+    "threads.list",
+    "threads.getPluginMetadata",
+    "threads.events.list",
+    "threads.queue.list",
+    "threads.events.list",
+    "threads.queue.list",
+  ],
+  "results": [
+    {
+      "code": "dispatch_not_found",
+    },
+    {
+      "code": "intent_not_found",
+    },
+    {
+      "result": "bound",
+      "thread": {
+        "nodeId": "n1",
+        "threadId": "thr_fake_1",
+      },
+    },
+    {
+      "result": "waiting",
+      "settleAt": 130000,
+    },
+    {
+      "result": "retry_scheduled",
+    },
+  ],
+}
+`;

@@ -1,0 +1,69 @@
+{
+  "description": "assignment.offer от допущенного controller к участнику; тестовый ключ — вектор 1 из RFC 8032 (публичный, не секрет).",
+  "receiver": {
+    "node_id": "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
+    "key_fingerprint": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+    "known_epoch": 3,
+    "last_chan_seq_from_peer": 6
+  },
+  "peer": {
+    "node_id": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+    "status": "admitted",
+    "public_key_hex": "d75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a",
+    "scopes": [
+      "assignment"
+    ]
+  },
+  "seed_hex": "9d61b19deffd5a60ba844af492ec2cc44449c5697b326919703bac031cae7f60",
+  "envelope": {
+    "proto": "imperium-fed/1",
+    "cluster_id": "cluster-0001",
+    "from_node": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+    "to_node": "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
+    "to_key_fp": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+    "epoch": 3,
+    "chan_seq": 7,
+    "msg_id": "0194f0a0-7b1e-7c3d-8e2f-123456789abc",
+    "kind": "assignment.offer",
+    "correlation_id": "0194f0a0-7b1e-7c3d-8e2f-123456789abd",
+    "payload": {
+      "assignment_id": "asg-1",
+      "dispatch_id": "dsp-1",
+      "epoch": 3,
+      "fence": 5,
+      "payload_hash": "sha256:00ff",
+      "offline_policy": "stop",
+      "future_field": {
+        "b": 2,
+        "a": 1
+      }
+    },
+    "sent_source_ts": 1766102400000,
+    "x_trace": "t-1"
+  },
+  "canonical_body": "{\"chan_seq\":7,\"cluster_id\":\"cluster-0001\",\"correlation_id\":\"0194f0a0-7b1e-7c3d-8e2f-123456789abd\",\"epoch\":3,\"from_node\":\"aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa\",\"kind\":\"assignment.offer\",\"msg_id\":\"0194f0a0-7b1e-7c3d-8e2f-123456789abc\",\"payload\":{\"assignment_id\":\"asg-1\",\"dispatch_id\":\"dsp-1\",\"epoch\":3,\"fence\":5,\"future_field\":{\"a\":1,\"b\":2},\"offline_policy\":\"stop\",\"payload_hash\":\"sha256:00ff\"},\"proto\":\"imperium-fed/1\",\"sent_source_ts\":1766102400000,\"to_key_fp\":\"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\",\"to_node\":\"bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb\",\"x_trace\":\"t-1\"}",
+  "signature": "d116d76029b5da3416ea75fba9d726e21c937f88d01a6aa7c6c32740b6542deb52b5272ed9e6984490d40029dd19215fcefe5e62305302b56f7f114b4417d90b",
+  "expected": {
+    "verify": {
+      "ok": true,
+      "unknown_kind": false,
+      "preserved_unknown_fields": [
+        "x_trace"
+      ]
+    },
+    "participant_state": {
+      "last_chan_seq_from_peer": 7,
+      "seen_msg_ids": [
+        "0194f0a0-7b1e-7c3d-8e2f-123456789abc"
+      ],
+      "assignments": {
+        "asg-1": {
+          "dispatch_id": "dsp-1",
+          "state": "offered",
+          "epoch": 3,
+          "fence": 5
+        }
+      }
+    }
+  }
+}

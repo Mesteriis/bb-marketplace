@@ -1,0 +1,1077 @@
+{
+  "classify|502-dispatch-code|write-spawn": {
+    "code": "AdapterRejected",
+    "message": "host rejected the request: 502 dispatch_hook_failed",
+    "originalDetail": "тело",
+    "beforeCreation": true,
+    "reason": "dispatch_hook_failed"
+  },
+  "classify|502-dispatch-code|read-spawn": {
+    "code": "AdapterRejected",
+    "message": "host rejected the request: 502 dispatch_hook_failed",
+    "originalDetail": "тело",
+    "beforeCreation": true,
+    "reason": "dispatch_hook_failed"
+  },
+  "classify|502-dispatch-code|write-thread": {
+    "code": "AdapterRejected",
+    "message": "host rejected the request: 502 dispatch_hook_failed",
+    "originalDetail": "тело",
+    "beforeCreation": true,
+    "reason": "dispatch_hook_failed"
+  },
+  "classify|502-dispatch-code|read-thread": {
+    "code": "AdapterRejected",
+    "message": "host rejected the request: 502 dispatch_hook_failed",
+    "originalDetail": "тело",
+    "beforeCreation": true,
+    "reason": "dispatch_hook_failed"
+  },
+  "classify|502-dispatch-body|write-spawn": {
+    "code": "AdapterRejected",
+    "message": "host rejected the request: 502 dispatch_hook_failed",
+    "originalDetail": "x dispatch_hook_failed y",
+    "beforeCreation": true,
+    "reason": "dispatch_hook_failed"
+  },
+  "classify|502-dispatch-body|read-spawn": {
+    "code": "AdapterRejected",
+    "message": "host rejected the request: 502 dispatch_hook_failed",
+    "originalDetail": "x dispatch_hook_failed y",
+    "beforeCreation": true,
+    "reason": "dispatch_hook_failed"
+  },
+  "classify|502-dispatch-body|write-thread": {
+    "code": "AdapterRejected",
+    "message": "host rejected the request: 502 dispatch_hook_failed",
+    "originalDetail": "x dispatch_hook_failed y",
+    "beforeCreation": true,
+    "reason": "dispatch_hook_failed"
+  },
+  "classify|502-dispatch-body|read-thread": {
+    "code": "AdapterRejected",
+    "message": "host rejected the request: 502 dispatch_hook_failed",
+    "originalDetail": "x dispatch_hook_failed y",
+    "beforeCreation": true,
+    "reason": "dispatch_hook_failed"
+  },
+  "classify|502-plain|write-spawn": {
+    "code": "AdapterUnknownOutcome",
+    "message": "outcome of the host call is unknown: down",
+    "originalDetail": "упал"
+  },
+  "classify|502-plain|read-spawn": {
+    "code": "AdapterUnavailable",
+    "message": "host call failed: down",
+    "originalDetail": "упал"
+  },
+  "classify|502-plain|write-thread": {
+    "code": "AdapterUnknownOutcome",
+    "message": "outcome of the host call is unknown: down",
+    "originalDetail": "упал"
+  },
+  "classify|502-plain|read-thread": {
+    "code": "AdapterUnavailable",
+    "message": "host call failed: down",
+    "originalDetail": "упал"
+  },
+  "classify|408|write-spawn": {
+    "code": "AdapterUnknownOutcome",
+    "message": "outcome of the host call is unknown: 408 request timeout",
+    "originalDetail": "timeout"
+  },
+  "classify|408|read-spawn": {
+    "code": "AdapterTimeout",
+    "message": "host call timed out: 408 request timeout",
+    "originalDetail": "timeout"
+  },
+  "classify|408|write-thread": {
+    "code": "AdapterUnknownOutcome",
+    "message": "outcome of the host call is unknown: 408 request timeout",
+    "originalDetail": "timeout"
+  },
+  "classify|408|read-thread": {
+    "code": "AdapterTimeout",
+    "message": "host call timed out: 408 request timeout",
+    "originalDetail": "timeout"
+  },
+  "classify|501-body|write-spawn": {
+    "code": "AdapterUnsupported",
+    "message": "host does not support the call: 501",
+    "originalDetail": "нет метода",
+    "beforeCreation": true
+  },
+  "classify|501-body|read-spawn": {
+    "code": "AdapterUnsupported",
+    "message": "host does not support the call: 501",
+    "originalDetail": "нет метода"
+  },
+  "classify|501-body|write-thread": {
+    "code": "AdapterUnsupported",
+    "message": "host does not support the call: 501",
+    "originalDetail": "нет метода",
+    "beforeCreation": true
+  },
+  "classify|501-body|read-thread": {
+    "code": "AdapterUnsupported",
+    "message": "host does not support the call: 501",
+    "originalDetail": "нет метода"
+  },
+  "classify|400-code|write-spawn": {
+    "code": "AdapterRejected",
+    "message": "host rejected the request: 400 bad_field",
+    "originalDetail": "b",
+    "reason": "invalid_request"
+  },
+  "classify|400-code|read-spawn": {
+    "code": "AdapterRejected",
+    "message": "host rejected the request: 400 bad_field",
+    "originalDetail": "b",
+    "reason": "invalid_request"
+  },
+  "classify|400-code|write-thread": {
+    "code": "AdapterRejected",
+    "message": "host rejected the request: 400 bad_field",
+    "originalDetail": "b",
+    "reason": "invalid_request"
+  },
+  "classify|400-code|read-thread": {
+    "code": "AdapterRejected",
+    "message": "host rejected the request: 400 bad_field",
+    "originalDetail": "b",
+    "reason": "invalid_request"
+  },
+  "classify|400-nocode|write-spawn": {
+    "code": "AdapterRejected",
+    "message": "host rejected the request: 400 bad_request",
+    "originalDetail": "плохо",
+    "reason": "invalid_request"
+  },
+  "classify|400-nocode|read-spawn": {
+    "code": "AdapterRejected",
+    "message": "host rejected the request: 400 bad_request",
+    "originalDetail": "плохо",
+    "reason": "invalid_request"
+  },
+  "classify|400-nocode|write-thread": {
+    "code": "AdapterRejected",
+    "message": "host rejected the request: 400 bad_request",
+    "originalDetail": "плохо",
+    "reason": "invalid_request"
+  },
+  "classify|400-nocode|read-thread": {
+    "code": "AdapterRejected",
+    "message": "host rejected the request: 400 bad_request",
+    "originalDetail": "плохо",
+    "reason": "invalid_request"
+  },
+  "classify|404-route|write-spawn": {
+    "code": "AdapterUnsupported",
+    "message": "host does not support the call: 404 route_not_found",
+    "originalDetail": "r",
+    "beforeCreation": true
+  },
+  "classify|404-route|read-spawn": {
+    "code": "AdapterUnsupported",
+    "message": "host does not support the call: 404 route_not_found",
+    "originalDetail": "r"
+  },
+  "classify|404-route|write-thread": {
+    "code": "AdapterUnsupported",
+    "message": "host does not support the call: 404 route_not_found",
+    "originalDetail": "r",
+    "beforeCreation": true
+  },
+  "classify|404-route|read-thread": {
+    "code": "AdapterUnsupported",
+    "message": "host does not support the call: 404 route_not_found",
+    "originalDetail": "r"
+  },
+  "classify|404-notfound|write-spawn": {
+    "code": "AdapterRejected",
+    "message": "host rejected the request: 404 not_found",
+    "originalDetail": "n"
+  },
+  "classify|404-notfound|read-spawn": {
+    "code": "AdapterRejected",
+    "message": "host rejected the request: 404 not_found",
+    "originalDetail": "n"
+  },
+  "classify|404-notfound|write-thread": {
+    "code": "AdapterRejected",
+    "message": "host rejected the request: 404 not_found",
+    "originalDetail": "n",
+    "reason": "thread_not_found"
+  },
+  "classify|404-notfound|read-thread": {
+    "code": "AdapterRejected",
+    "message": "host rejected the request: 404 not_found",
+    "originalDetail": "n",
+    "reason": "thread_not_found"
+  },
+  "classify|403-code|write-spawn": {
+    "code": "AdapterRejected",
+    "message": "host rejected the request: 403 forbidden",
+    "originalDetail": "f"
+  },
+  "classify|403-code|read-spawn": {
+    "code": "AdapterRejected",
+    "message": "host rejected the request: 403 forbidden",
+    "originalDetail": "f"
+  },
+  "classify|403-code|write-thread": {
+    "code": "AdapterRejected",
+    "message": "host rejected the request: 403 forbidden",
+    "originalDetail": "f"
+  },
+  "classify|403-code|read-thread": {
+    "code": "AdapterRejected",
+    "message": "host rejected the request: 403 forbidden",
+    "originalDetail": "f"
+  },
+  "classify|422-nocode|write-spawn": {
+    "code": "AdapterRejected",
+    "message": "host rejected the request: 422",
+    "originalDetail": "bad"
+  },
+  "classify|422-nocode|read-spawn": {
+    "code": "AdapterRejected",
+    "message": "host rejected the request: 422",
+    "originalDetail": "bad"
+  },
+  "classify|422-nocode|write-thread": {
+    "code": "AdapterRejected",
+    "message": "host rejected the request: 422",
+    "originalDetail": "bad"
+  },
+  "classify|422-nocode|read-thread": {
+    "code": "AdapterRejected",
+    "message": "host rejected the request: 422",
+    "originalDetail": "bad"
+  },
+  "classify|500|write-spawn": {
+    "code": "AdapterUnknownOutcome",
+    "message": "outcome of the host call is unknown: ошибка",
+    "originalDetail": "внутренняя"
+  },
+  "classify|500|read-spawn": {
+    "code": "AdapterUnavailable",
+    "message": "host call failed: ошибка",
+    "originalDetail": "внутренняя"
+  },
+  "classify|500|write-thread": {
+    "code": "AdapterUnknownOutcome",
+    "message": "outcome of the host call is unknown: ошибка",
+    "originalDetail": "внутренняя"
+  },
+  "classify|500|read-thread": {
+    "code": "AdapterUnavailable",
+    "message": "host call failed: ошибка",
+    "originalDetail": "внутренняя"
+  },
+  "classify|503|write-spawn": {
+    "code": "AdapterUnknownOutcome",
+    "message": "outcome of the host call is unknown: недоступен",
+    "originalDetail": "недоступен"
+  },
+  "classify|503|read-spawn": {
+    "code": "AdapterUnavailable",
+    "message": "host call failed: недоступен",
+    "originalDetail": "недоступен"
+  },
+  "classify|503|write-thread": {
+    "code": "AdapterUnknownOutcome",
+    "message": "outcome of the host call is unknown: недоступен",
+    "originalDetail": "недоступен"
+  },
+  "classify|503|read-thread": {
+    "code": "AdapterUnavailable",
+    "message": "host call failed: недоступен",
+    "originalDetail": "недоступен"
+  },
+  "classify|status-string|write-spawn": {
+    "code": "AdapterUnknownOutcome",
+    "message": "outcome of the host call is unknown: [object Object]",
+    "originalDetail": "[object Object]"
+  },
+  "classify|status-string|read-spawn": {
+    "code": "AdapterUnavailable",
+    "message": "host call failed: [object Object]",
+    "originalDetail": "[object Object]"
+  },
+  "classify|status-string|write-thread": {
+    "code": "AdapterUnknownOutcome",
+    "message": "outcome of the host call is unknown: [object Object]",
+    "originalDetail": "[object Object]"
+  },
+  "classify|status-string|read-thread": {
+    "code": "AdapterUnavailable",
+    "message": "host call failed: [object Object]",
+    "originalDetail": "[object Object]"
+  },
+  "classify|status-zero|write-spawn": {
+    "code": "AdapterUnknownOutcome",
+    "message": "outcome of the host call is unknown: ноль",
+    "originalDetail": "ноль"
+  },
+  "classify|status-zero|read-spawn": {
+    "code": "AdapterUnavailable",
+    "message": "host call failed: ноль",
+    "originalDetail": "ноль"
+  },
+  "classify|status-zero|write-thread": {
+    "code": "AdapterUnknownOutcome",
+    "message": "outcome of the host call is unknown: ноль",
+    "originalDetail": "ноль"
+  },
+  "classify|status-zero|read-thread": {
+    "code": "AdapterUnavailable",
+    "message": "host call failed: ноль",
+    "originalDetail": "ноль"
+  },
+  "classify|error-instance|write-spawn": {
+    "code": "AdapterUnknownOutcome",
+    "message": "outcome of the host call is unknown: сеть пропала",
+    "originalDetail": "сеть пропала"
+  },
+  "classify|error-instance|read-spawn": {
+    "code": "AdapterUnavailable",
+    "message": "host call failed: сеть пропала",
+    "originalDetail": "сеть пропала"
+  },
+  "classify|error-instance|write-thread": {
+    "code": "AdapterUnknownOutcome",
+    "message": "outcome of the host call is unknown: сеть пропала",
+    "originalDetail": "сеть пропала"
+  },
+  "classify|error-instance|read-thread": {
+    "code": "AdapterUnavailable",
+    "message": "host call failed: сеть пропала",
+    "originalDetail": "сеть пропала"
+  },
+  "classify|error-no-status|write-spawn": {
+    "code": "AdapterUnknownOutcome",
+    "message": "outcome of the host call is unknown: без статуса",
+    "originalDetail": "без статуса"
+  },
+  "classify|error-no-status|read-spawn": {
+    "code": "AdapterUnavailable",
+    "message": "host call failed: без статуса",
+    "originalDetail": "без статуса"
+  },
+  "classify|error-no-status|write-thread": {
+    "code": "AdapterUnknownOutcome",
+    "message": "outcome of the host call is unknown: без статуса",
+    "originalDetail": "без статуса"
+  },
+  "classify|error-no-status|read-thread": {
+    "code": "AdapterUnavailable",
+    "message": "host call failed: без статуса",
+    "originalDetail": "без статуса"
+  },
+  "classify|message-not-string|write-spawn": {
+    "code": "AdapterUnknownOutcome",
+    "message": "outcome of the host call is unknown: [object Object]",
+    "originalDetail": "[object Object]"
+  },
+  "classify|message-not-string|read-spawn": {
+    "code": "AdapterUnavailable",
+    "message": "host call failed: [object Object]",
+    "originalDetail": "[object Object]"
+  },
+  "classify|message-not-string|write-thread": {
+    "code": "AdapterUnknownOutcome",
+    "message": "outcome of the host call is unknown: [object Object]",
+    "originalDetail": "[object Object]"
+  },
+  "classify|message-not-string|read-thread": {
+    "code": "AdapterUnavailable",
+    "message": "host call failed: [object Object]",
+    "originalDetail": "[object Object]"
+  },
+  "classify|string|write-spawn": {
+    "code": "AdapterUnknownOutcome",
+    "message": "outcome of the host call is unknown: boom",
+    "originalDetail": "boom"
+  },
+  "classify|string|read-spawn": {
+    "code": "AdapterUnavailable",
+    "message": "host call failed: boom",
+    "originalDetail": "boom"
+  },
+  "classify|string|write-thread": {
+    "code": "AdapterUnknownOutcome",
+    "message": "outcome of the host call is unknown: boom",
+    "originalDetail": "boom"
+  },
+  "classify|string|read-thread": {
+    "code": "AdapterUnavailable",
+    "message": "host call failed: boom",
+    "originalDetail": "boom"
+  },
+  "classify|null|write-spawn": {
+    "code": "AdapterUnknownOutcome",
+    "message": "outcome of the host call is unknown: null",
+    "originalDetail": "null"
+  },
+  "classify|null|read-spawn": {
+    "code": "AdapterUnavailable",
+    "message": "host call failed: null",
+    "originalDetail": "null"
+  },
+  "classify|null|write-thread": {
+    "code": "AdapterUnknownOutcome",
+    "message": "outcome of the host call is unknown: null",
+    "originalDetail": "null"
+  },
+  "classify|null|read-thread": {
+    "code": "AdapterUnavailable",
+    "message": "host call failed: null",
+    "originalDetail": "null"
+  },
+  "classify|undefined|write-spawn": {
+    "code": "AdapterUnknownOutcome",
+    "message": "outcome of the host call is unknown: undefined",
+    "originalDetail": "undefined"
+  },
+  "classify|undefined|read-spawn": {
+    "code": "AdapterUnavailable",
+    "message": "host call failed: undefined",
+    "originalDetail": "undefined"
+  },
+  "classify|undefined|write-thread": {
+    "code": "AdapterUnknownOutcome",
+    "message": "outcome of the host call is unknown: undefined",
+    "originalDetail": "undefined"
+  },
+  "classify|undefined|read-thread": {
+    "code": "AdapterUnavailable",
+    "message": "host call failed: undefined",
+    "originalDetail": "undefined"
+  },
+  "classify|number|write-spawn": {
+    "code": "AdapterUnknownOutcome",
+    "message": "outcome of the host call is unknown: 42",
+    "originalDetail": "42"
+  },
+  "classify|number|read-spawn": {
+    "code": "AdapterUnavailable",
+    "message": "host call failed: 42",
+    "originalDetail": "42"
+  },
+  "classify|number|write-thread": {
+    "code": "AdapterUnknownOutcome",
+    "message": "outcome of the host call is unknown: 42",
+    "originalDetail": "42"
+  },
+  "classify|number|read-thread": {
+    "code": "AdapterUnavailable",
+    "message": "host call failed: 42",
+    "originalDetail": "42"
+  },
+  "classify|body-null-text|write-spawn": {
+    "code": "AdapterRejected",
+    "message": "host rejected the request: 409",
+    "originalDetail": "конфликт"
+  },
+  "classify|body-null-text|read-spawn": {
+    "code": "AdapterRejected",
+    "message": "host rejected the request: 409",
+    "originalDetail": "конфликт"
+  },
+  "classify|body-null-text|write-thread": {
+    "code": "AdapterRejected",
+    "message": "host rejected the request: 409",
+    "originalDetail": "конфликт"
+  },
+  "classify|body-null-text|read-thread": {
+    "code": "AdapterRejected",
+    "message": "host rejected the request: 409",
+    "originalDetail": "конфликт"
+  },
+  "classify|399-boundary|write-spawn": {
+    "code": "AdapterUnknownOutcome",
+    "message": "outcome of the host call is unknown: сбой 399",
+    "originalDetail": "сбой 399"
+  },
+  "classify|399-boundary|read-spawn": {
+    "code": "AdapterUnavailable",
+    "message": "host call failed: сбой 399",
+    "originalDetail": "сбой 399"
+  },
+  "classify|399-boundary|write-thread": {
+    "code": "AdapterUnknownOutcome",
+    "message": "outcome of the host call is unknown: сбой 399",
+    "originalDetail": "сбой 399"
+  },
+  "classify|399-boundary|read-thread": {
+    "code": "AdapterUnavailable",
+    "message": "host call failed: сбой 399",
+    "originalDetail": "сбой 399"
+  },
+  "classify|300-boundary|write-spawn": {
+    "code": "AdapterUnknownOutcome",
+    "message": "outcome of the host call is unknown: сбой 300",
+    "originalDetail": "сбой 300"
+  },
+  "classify|300-boundary|read-spawn": {
+    "code": "AdapterUnavailable",
+    "message": "host call failed: сбой 300",
+    "originalDetail": "сбой 300"
+  },
+  "classify|300-boundary|write-thread": {
+    "code": "AdapterUnknownOutcome",
+    "message": "outcome of the host call is unknown: сбой 300",
+    "originalDetail": "сбой 300"
+  },
+  "classify|300-boundary|read-thread": {
+    "code": "AdapterUnavailable",
+    "message": "host call failed: сбой 300",
+    "originalDetail": "сбой 300"
+  },
+  "classify|499-boundary|write-spawn": {
+    "code": "AdapterRejected",
+    "message": "host rejected the request: 499",
+    "originalDetail": "сбой 499"
+  },
+  "classify|499-boundary|read-spawn": {
+    "code": "AdapterRejected",
+    "message": "host rejected the request: 499",
+    "originalDetail": "сбой 499"
+  },
+  "classify|499-boundary|write-thread": {
+    "code": "AdapterRejected",
+    "message": "host rejected the request: 499",
+    "originalDetail": "сбой 499"
+  },
+  "classify|499-boundary|read-thread": {
+    "code": "AdapterRejected",
+    "message": "host rejected the request: 499",
+    "originalDetail": "сбой 499"
+  },
+  "classify|500-dispatch-code|write-spawn": {
+    "code": "AdapterUnknownOutcome",
+    "message": "outcome of the host call is unknown: сбой 500",
+    "originalDetail": "сбой 500"
+  },
+  "classify|500-dispatch-code|read-spawn": {
+    "code": "AdapterUnavailable",
+    "message": "host call failed: сбой 500",
+    "originalDetail": "сбой 500"
+  },
+  "classify|500-dispatch-code|write-thread": {
+    "code": "AdapterUnknownOutcome",
+    "message": "outcome of the host call is unknown: сбой 500",
+    "originalDetail": "сбой 500"
+  },
+  "classify|500-dispatch-code|read-thread": {
+    "code": "AdapterUnavailable",
+    "message": "host call failed: сбой 500",
+    "originalDetail": "сбой 500"
+  },
+  "classify|empty-body|write-spawn": {
+    "code": "AdapterUnsupported",
+    "message": "host does not support the call: 404 route_not_found",
+    "originalDetail": "",
+    "beforeCreation": true
+  },
+  "classify|empty-body|read-spawn": {
+    "code": "AdapterUnsupported",
+    "message": "host does not support the call: 404 route_not_found",
+    "originalDetail": ""
+  },
+  "classify|empty-body|write-thread": {
+    "code": "AdapterUnsupported",
+    "message": "host does not support the call: 404 route_not_found",
+    "originalDetail": "",
+    "beforeCreation": true
+  },
+  "classify|empty-body|read-thread": {
+    "code": "AdapterUnsupported",
+    "message": "host does not support the call: 404 route_not_found",
+    "originalDetail": ""
+  },
+  "order|classify": [
+    "status",
+    "code",
+    "body",
+    "message"
+  ],
+  "hook|proceed": {
+    "registered": true,
+    "events": [
+      "on:message.dispatch",
+      "decide"
+    ],
+    "log": [],
+    "decision": {
+      "action": "proceed"
+    }
+  },
+  "hook|proceed-extra": {
+    "registered": true,
+    "events": [
+      "on:message.dispatch",
+      "decide"
+    ],
+    "log": [],
+    "decision": {
+      "action": "proceed"
+    }
+  },
+  "hook|reject-ok": {
+    "registered": true,
+    "events": [
+      "on:message.dispatch",
+      "decide"
+    ],
+    "log": [],
+    "decision": {
+      "action": "reject",
+      "message": "нельзя"
+    }
+  },
+  "hook|reject-extra": {
+    "registered": true,
+    "events": [
+      "on:message.dispatch",
+      "decide"
+    ],
+    "log": [],
+    "decision": {
+      "action": "reject",
+      "message": "да"
+    }
+  },
+  "hook|reject-empty": {
+    "registered": true,
+    "events": [
+      "on:message.dispatch",
+      "decide"
+    ],
+    "log": [
+      "dispatch hook returned an invalid decision, proceeding"
+    ],
+    "decision": {
+      "action": "proceed"
+    }
+  },
+  "hook|reject-not-string": {
+    "registered": true,
+    "events": [
+      "on:message.dispatch",
+      "decide"
+    ],
+    "log": [
+      "dispatch hook returned an invalid decision, proceeding"
+    ],
+    "decision": {
+      "action": "proceed"
+    }
+  },
+  "hook|wait-recheck-zero": {
+    "registered": true,
+    "events": [
+      "on:message.dispatch",
+      "decide"
+    ],
+    "log": [],
+    "decision": {
+      "action": "wait",
+      "reason": "r",
+      "recheckAt": 0
+    }
+  },
+  "hook|wait-no-recheck": {
+    "registered": true,
+    "events": [
+      "on:message.dispatch",
+      "decide"
+    ],
+    "log": [],
+    "decision": {
+      "action": "wait",
+      "reason": "занят"
+    }
+  },
+  "hook|wait-recheck-null": {
+    "registered": true,
+    "events": [
+      "on:message.dispatch",
+      "decide"
+    ],
+    "log": [],
+    "decision": {
+      "action": "wait",
+      "reason": "занят",
+      "recheckAt": null
+    }
+  },
+  "hook|wait-recheck-nan": {
+    "registered": true,
+    "events": [
+      "on:message.dispatch",
+      "decide"
+    ],
+    "log": [
+      "dispatch hook returned an invalid decision, proceeding"
+    ],
+    "decision": {
+      "action": "proceed"
+    }
+  },
+  "hook|wait-recheck-infinity": {
+    "registered": true,
+    "events": [
+      "on:message.dispatch",
+      "decide"
+    ],
+    "log": [
+      "dispatch hook returned an invalid decision, proceeding"
+    ],
+    "decision": {
+      "action": "proceed"
+    }
+  },
+  "hook|wait-recheck-string": {
+    "registered": true,
+    "events": [
+      "on:message.dispatch",
+      "decide"
+    ],
+    "log": [
+      "dispatch hook returned an invalid decision, proceeding"
+    ],
+    "decision": {
+      "action": "proceed"
+    }
+  },
+  "hook|wait-recheck-fraction": {
+    "registered": true,
+    "events": [
+      "on:message.dispatch",
+      "decide"
+    ],
+    "log": [],
+    "decision": {
+      "action": "wait",
+      "reason": "r",
+      "recheckAt": 1.5
+    }
+  },
+  "hook|wait-reason-empty": {
+    "registered": true,
+    "events": [
+      "on:message.dispatch",
+      "decide"
+    ],
+    "log": [
+      "dispatch hook returned an invalid decision, proceeding"
+    ],
+    "decision": {
+      "action": "proceed"
+    }
+  },
+  "hook|wait-reason-number": {
+    "registered": true,
+    "events": [
+      "on:message.dispatch",
+      "decide"
+    ],
+    "log": [
+      "dispatch hook returned an invalid decision, proceeding"
+    ],
+    "decision": {
+      "action": "proceed"
+    }
+  },
+  "hook|wait-extra": {
+    "registered": true,
+    "events": [
+      "on:message.dispatch",
+      "decide"
+    ],
+    "log": [],
+    "decision": {
+      "action": "wait",
+      "reason": "r",
+      "recheckAt": 10
+    }
+  },
+  "hook|unknown-action": {
+    "registered": true,
+    "events": [
+      "on:message.dispatch",
+      "decide"
+    ],
+    "log": [
+      "dispatch hook returned an invalid decision, proceeding"
+    ],
+    "decision": {
+      "action": "proceed"
+    }
+  },
+  "hook|array": {
+    "registered": true,
+    "events": [
+      "on:message.dispatch",
+      "decide"
+    ],
+    "log": [
+      "dispatch hook returned an invalid decision, proceeding"
+    ],
+    "decision": {
+      "action": "proceed"
+    }
+  },
+  "hook|null": {
+    "registered": true,
+    "events": [
+      "on:message.dispatch",
+      "decide"
+    ],
+    "log": [
+      "dispatch hook returned an invalid decision, proceeding"
+    ],
+    "decision": {
+      "action": "proceed"
+    }
+  },
+  "hook|undefined": {
+    "registered": true,
+    "events": [
+      "on:message.dispatch",
+      "decide"
+    ],
+    "log": [
+      "dispatch hook returned an invalid decision, proceeding"
+    ],
+    "decision": {
+      "action": "proceed"
+    }
+  },
+  "hook|string": {
+    "registered": true,
+    "events": [
+      "on:message.dispatch",
+      "decide"
+    ],
+    "log": [
+      "dispatch hook returned an invalid decision, proceeding"
+    ],
+    "decision": {
+      "action": "proceed"
+    }
+  },
+  "hook|throws": {
+    "registered": true,
+    "events": [
+      "on:message.dispatch",
+      "decide"
+    ],
+    "log": [
+      "dispatch hook failed, proceeding: сбой логики"
+    ],
+    "decision": {
+      "action": "proceed"
+    }
+  },
+  "hook|async-wait": {
+    "registered": true,
+    "events": [
+      "on:message.dispatch",
+      "decide"
+    ],
+    "log": [],
+    "decision": {
+      "action": "wait",
+      "reason": "a",
+      "recheckAt": 3
+    }
+  },
+  "hook|async-rejects": {
+    "registered": true,
+    "events": [
+      "on:message.dispatch",
+      "decide"
+    ],
+    "log": [
+      "dispatch hook failed, proceeding: отказ промиса"
+    ],
+    "decision": {
+      "action": "proceed"
+    }
+  },
+  "hook|async-null": {
+    "registered": true,
+    "events": [
+      "on:message.dispatch",
+      "decide"
+    ],
+    "log": [
+      "dispatch hook returned an invalid decision, proceeding"
+    ],
+    "decision": {
+      "action": "proceed"
+    }
+  },
+  "hook|timeout": {
+    "registered": true,
+    "events": [
+      "on:message.dispatch",
+      "decide"
+    ],
+    "log": [
+      "dispatch hook timed out after 20 ms, proceeding"
+    ],
+    "decision": {
+      "action": "proceed"
+    }
+  },
+  "hook|disabled": {
+    "registered": false,
+    "events": [],
+    "log": [],
+    "decision": "no-answer"
+  },
+  "hook|no-hooks": {
+    "registered": false,
+    "events": [],
+    "log": [
+      "dispatch hook not registered: host has no experimental_hooks"
+    ],
+    "decision": "no-answer"
+  },
+  "hook|on-throws": {
+    "registered": false,
+    "events": [
+      "on:message.dispatch"
+    ],
+    "log": [
+      "dispatch hook not registered: на хосте нет подписки"
+    ],
+    "decision": "no-answer"
+  },
+  "hook|default-decide": {
+    "registered": true,
+    "events": [
+      "on:message.dispatch"
+    ],
+    "log": [],
+    "decision": {
+      "action": "proceed"
+    }
+  },
+  "order|normalize|proceed": {
+    "order": [
+      "then",
+      "action"
+    ],
+    "decision": {
+      "action": "proceed"
+    }
+  },
+  "order|normalize|reject-ok": {
+    "order": [
+      "then",
+      "action",
+      "action",
+      "message"
+    ],
+    "decision": {
+      "action": "reject",
+      "message": "нельзя"
+    }
+  },
+  "order|normalize|reject-empty": {
+    "order": [
+      "then",
+      "action",
+      "action",
+      "message"
+    ],
+    "decision": {
+      "action": "proceed"
+    }
+  },
+  "order|normalize|wait-recheck-zero": {
+    "order": [
+      "then",
+      "action",
+      "action",
+      "action",
+      "reason",
+      "recheckAt"
+    ],
+    "decision": {
+      "action": "wait",
+      "reason": "r",
+      "recheckAt": 0
+    }
+  },
+  "order|normalize|wait-no-recheck": {
+    "order": [
+      "then",
+      "action",
+      "action",
+      "action",
+      "reason",
+      "recheckAt"
+    ],
+    "decision": {
+      "action": "wait",
+      "reason": "занят"
+    }
+  },
+  "order|normalize|wait-recheck-null": {
+    "order": [
+      "then",
+      "action",
+      "action",
+      "action",
+      "reason",
+      "recheckAt"
+    ],
+    "decision": {
+      "action": "wait",
+      "reason": "занят",
+      "recheckAt": null
+    }
+  },
+  "order|normalize|wait-recheck-nan": {
+    "order": [
+      "then",
+      "action",
+      "action",
+      "action",
+      "reason",
+      "recheckAt"
+    ],
+    "decision": {
+      "action": "proceed"
+    }
+  },
+  "order|normalize|wait-reason-empty": {
+    "order": [
+      "then",
+      "action",
+      "action",
+      "action",
+      "reason"
+    ],
+    "decision": {
+      "action": "proceed"
+    }
+  },
+  "order|normalize|unknown-action": {
+    "order": [
+      "then",
+      "action",
+      "action",
+      "action"
+    ],
+    "decision": {
+      "action": "proceed"
+    }
+  }
+}

@@ -1,0 +1,21 @@
+[package]
+name = "imperium-bridge"
+description = "Тонкий слой связи ядра Империума с BB: ABI v1 поверх WebAssembly, кодек JSON, диспетчер операций."
+edition.workspace = true
+version.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[features]
+# Операции только для тестов границы (паника, большой ответ). В поставляемый артефакт не входят.
+test-ops = []
+
+[dependencies]
+imperium-core = { path = "../imperium-core" }
+
+[lints.rust]
+# unsafe разрешён ТОЛЬКО в src/abi.rs (граница ABI); там каждое место снабжено обоснованием.
+unsafe_code = "deny"

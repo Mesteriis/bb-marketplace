@@ -1,0 +1,10 @@
+[
+  { "id": "hq", "name": "Штаб", "members": ["hq"], "language": "ru-RU", "templates": { "assignment": "assignment", "result": "result", "handoff": "handoff", "report": "report", "review": "review" } },
+  { "id": "administratum", "name": "Аналитики", "members": ["administratum"], "language": "ru-RU", "templates": { "assignment": "assignment", "result": "result", "handoff": "handoff", "report": "report", "review": "review" } },
+  { "id": "free_traders", "name": "Исследователи", "members": ["free_traders"], "language": "ru-RU", "templates": { "assignment": "assignment", "result": "result", "handoff": "handoff", "report": "report", "review": "review" } },
+  { "id": "mechanicus", "name": "Инженеры", "members": ["mechanicus"], "language": "ru-RU", "templates": { "assignment": "assignment", "result": "result", "handoff": "handoff", "report": "report", "review": "review" } },
+  { "id": "inquisition", "name": "Качество", "members": ["inquisition"], "language": "ru-RU", "templates": { "assignment": "assignment", "result": "result", "handoff": "handoff", "report": "report", "review": "review" } },
+  { "id": "commissariat", "name": "Процесс", "members": ["commissariat"], "language": "ru-RU", "templates": { "assignment": "assignment", "result": "result", "handoff": "handoff", "report": "report", "review": "review" } },
+  { "id": "munitorum", "name": "Ресурсы и поставка", "members": ["munitorum"], "language": "ru-RU", "templates": { "assignment": "assignment", "result": "result", "handoff": "handoff", "report": "report", "review": "review" } },
+  { "id": "assassinorum", "name": "Точечное устранение дефектов", "members": ["assassinorum-specialist"], "language": "ru-RU", "templates": { "assignment": "assignment", "result": "result", "handoff": "handoff", "report": "report", "review": "review" } }
+]

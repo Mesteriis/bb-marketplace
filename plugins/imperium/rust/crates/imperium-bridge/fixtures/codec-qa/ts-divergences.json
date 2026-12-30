@@ -1,0 +1,274 @@
+[
+ {
+  "id": "dup-01",
+  "kind": "reject_but_ts_accepts",
+  "cat": "duplicate_key",
+  "desc": "дубль на верхнем уровне (литерал ADR)"
+ },
+ {
+  "id": "dup-02",
+  "kind": "reject_but_ts_accepts",
+  "cat": "duplicate_key",
+  "desc": "дубль с одинаковыми значениями"
+ },
+ {
+  "id": "dup-03",
+  "kind": "reject_but_ts_accepts",
+  "cat": "duplicate_key",
+  "desc": "дубль, не соседний"
+ },
+ {
+  "id": "dup-04",
+  "kind": "reject_but_ts_accepts",
+  "cat": "duplicate_key",
+  "desc": "дубль во вложенном объекте"
+ },
+ {
+  "id": "dup-05",
+  "kind": "reject_but_ts_accepts",
+  "cat": "duplicate_key",
+  "desc": "дубль в объекте внутри массива"
+ },
+ {
+  "id": "dup-06",
+  "kind": "reject_but_ts_accepts",
+  "cat": "duplicate_key",
+  "desc": "дубль на глубине 5"
+ },
+ {
+  "id": "dup-07",
+  "kind": "reject_but_ts_accepts",
+  "cat": "duplicate_key",
+  "desc": "дубль пустых ключей"
+ },
+ {
+  "id": "dup-08",
+  "kind": "reject_but_ts_accepts",
+  "cat": "duplicate_key",
+  "desc": "дубль после снятия экранирования \\u006b и k"
+ },
+ {
+  "id": "dup-09",
+  "kind": "reject_but_ts_accepts",
+  "cat": "duplicate_key",
+  "desc": "оба ключа экранированы одинаково"
+ },
+ {
+  "id": "dup-10",
+  "kind": "reject_but_ts_accepts",
+  "cat": "duplicate_key",
+  "desc": "дубль через \\/ и /"
+ },
+ {
+  "id": "dup-11",
+  "kind": "reject_but_ts_accepts",
+  "cat": "duplicate_key",
+  "desc": "дубль: астральный символ и пара суррогатов"
+ },
+ {
+  "id": "dup-12",
+  "kind": "reject_but_ts_accepts",
+  "cat": "duplicate_key",
+  "desc": "дубль: пара суррогатов в разном регистре hex"
+ },
+ {
+  "id": "dup-13",
+  "kind": "reject_but_ts_accepts",
+  "cat": "duplicate_key",
+  "desc": "дубль значений-объектов с вложенным дублем после валидного"
+ },
+ {
+  "id": "dup-14",
+  "kind": "reject_but_ts_accepts",
+  "cat": "duplicate_key",
+  "desc": "тройной дубль"
+ },
+ {
+  "id": "dup-15",
+  "kind": "reject_but_ts_accepts",
+  "cat": "duplicate_key",
+  "desc": "дубль с объектом и массивом в значениях"
+ },
+ {
+  "id": "dup-16",
+  "kind": "reject_but_ts_accepts",
+  "cat": "duplicate_key",
+  "desc": "дубль в самом глубоком объекте массива массивов"
+ },
+ {
+  "id": "num-15",
+  "kind": "reject_but_ts_accepts",
+  "cat": "number_format",
+  "desc": "-0 (литерал ADR)"
+ },
+ {
+  "id": "num-17",
+  "kind": "reject_but_ts_accepts",
+  "cat": "number_format",
+  "desc": "-0 в массиве"
+ },
+ {
+  "id": "num-18",
+  "kind": "reject_but_ts_accepts",
+  "cat": "number_format",
+  "desc": "1.0 (литерал ADR)"
+ },
+ {
+  "id": "num-19",
+  "kind": "reject_but_ts_accepts",
+  "cat": "number_format",
+  "desc": "0.5"
+ },
+ {
+  "id": "num-20",
+  "kind": "reject_but_ts_accepts",
+  "cat": "number_format",
+  "desc": "-0.0"
+ },
+ {
+  "id": "num-24",
+  "kind": "reject_but_ts_accepts",
+  "cat": "number_format",
+  "desc": "1e3 (литерал ADR)"
+ },
+ {
+  "id": "num-25",
+  "kind": "reject_but_ts_accepts",
+  "cat": "number_format",
+  "desc": "1E3"
+ },
+ {
+  "id": "num-26",
+  "kind": "reject_but_ts_accepts",
+  "cat": "number_format",
+  "desc": "1e+3"
+ },
+ {
+  "id": "num-27",
+  "kind": "reject_but_ts_accepts",
+  "cat": "number_format",
+  "desc": "1e-3"
+ },
+ {
+  "id": "num-28",
+  "kind": "reject_but_ts_accepts",
+  "cat": "number_format",
+  "desc": "0e0"
+ },
+ {
+  "id": "num-29",
+  "kind": "reject_but_ts_accepts",
+  "cat": "number_format",
+  "desc": "1.5e2"
+ },
+ {
+  "id": "num-43",
+  "kind": "reject_but_ts_accepts",
+  "cat": "number_format",
+  "desc": "0.0"
+ },
+ {
+  "id": "num-44",
+  "kind": "reject_but_ts_accepts",
+  "cat": "number_format",
+  "desc": "дробь у границы 9007199254740991.0"
+ },
+ {
+  "id": "ws-17",
+  "kind": "undefined_ts_accepts",
+  "desc": "перевод строки после значения (типичный хвост)"
+ },
+ {
+  "id": "ws-18",
+  "kind": "undefined_ts_accepts",
+  "desc": "пробел перед значением"
+ },
+ {
+  "id": "ws-19",
+  "kind": "undefined_ts_accepts",
+  "desc": "tab перед значением"
+ },
+ {
+  "id": "ws-20",
+  "kind": "undefined_ts_accepts",
+  "desc": "пробелы и до, и после значения"
+ },
+ {
+  "id": "ws-21",
+  "kind": "undefined_ts_accepts",
+  "desc": "CR LF после значения"
+ },
+ {
+  "id": "top-01",
+  "kind": "undefined_ts_accepts",
+  "desc": "верхний уровень — пустой массив"
+ },
+ {
+  "id": "top-02",
+  "kind": "undefined_ts_accepts",
+  "desc": "верхний уровень — массив с числами"
+ },
+ {
+  "id": "top-03",
+  "kind": "undefined_ts_accepts",
+  "desc": "верхний уровень — число"
+ },
+ {
+  "id": "top-04",
+  "kind": "undefined_ts_accepts",
+  "desc": "верхний уровень — ноль"
+ },
+ {
+  "id": "top-05",
+  "kind": "undefined_ts_accepts",
+  "desc": "верхний уровень — строка"
+ },
+ {
+  "id": "top-06",
+  "kind": "undefined_ts_accepts",
+  "desc": "верхний уровень — пустая строка"
+ },
+ {
+  "id": "top-07",
+  "kind": "undefined_ts_accepts",
+  "desc": "верхний уровень — true"
+ },
+ {
+  "id": "top-08",
+  "kind": "undefined_ts_accepts",
+  "desc": "верхний уровень — false"
+ },
+ {
+  "id": "top-09",
+  "kind": "undefined_ts_accepts",
+  "desc": "верхний уровень — null"
+ },
+ {
+  "id": "top-10",
+  "kind": "undefined_ts_accepts",
+  "desc": "верхний уровень — массив объектов"
+ },
+ {
+  "id": "top-11",
+  "kind": "reject_but_ts_accepts",
+  "cat": "number_format",
+  "desc": "верхний уровень — число с дробью (дефект числа важнее вопроса Q1)"
+ },
+ {
+  "id": "top-12",
+  "kind": "reject_but_ts_accepts",
+  "cat": "number_format",
+  "desc": "верхний уровень — -0"
+ },
+ {
+  "id": "depth-19",
+  "kind": "undefined_ts_accepts",
+  "desc": "64 контейнера (корень + 63) и число-лист на дне"
+ },
+ {
+  "id": "size-17",
+  "kind": "reject_but_ts_accepts",
+  "cat": "duplicate_key",
+  "desc": "очень длинный дубль: два ключа по 100 000 символов"
+ }
+]

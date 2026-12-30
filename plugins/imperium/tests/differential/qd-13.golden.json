@@ -1,0 +1,4685 @@
+{
+  "nested": {
+    "calls": [
+      "database",
+      "prepare BEGIN",
+      "run BEGIN[]",
+      "outer",
+      "database",
+      "inTransaction true",
+      "database",
+      "prepare SAVEPOINT sp1",
+      "run SAVEPOINT sp1[]",
+      "inner",
+      "database",
+      "inTransaction true",
+      "database",
+      "prepare SAVEPOINT sp2",
+      "run SAVEPOINT sp2[]",
+      "database",
+      "inTransaction true",
+      "database",
+      "prepare INSERT INTO t VALUES (?)",
+      "reader INSERT INTO t VALUES (?)",
+      "run INSERT INTO t VALUES (?)[1]",
+      "database",
+      "inTransaction true",
+      "database",
+      "prepare RELEASE sp2",
+      "run RELEASE sp2[]",
+      "database",
+      "inTransaction true",
+      "database",
+      "prepare RELEASE sp1",
+      "run RELEASE sp1[]",
+      "database",
+      "inTransaction true",
+      "database",
+      "prepare COMMIT",
+      "run COMMIT[]"
+    ],
+    "result": {
+      "value": {
+        "changes": 1,
+        "lastInsertRowid": 42
+      }
+    },
+    "open": false
+  },
+  "nested:1": {
+    "calls": [
+      "database"
+    ],
+    "result": {
+      "type": "Error",
+      "name": "Error",
+      "message": "database",
+      "code": "SQLITE_IOERR"
+    },
+    "open": false
+  },
+  "nested:2": {
+    "calls": [
+      "database",
+      "prepare BEGIN"
+    ],
+    "result": {
+      "type": "Error",
+      "name": "Error",
+      "message": "prepare BEGIN",
+      "code": "SQLITE_IOERR"
+    },
+    "open": false
+  },
+  "nested:3": {
+    "calls": [
+      "database",
+      "prepare BEGIN",
+      "run BEGIN[]"
+    ],
+    "result": {
+      "type": "Error",
+      "name": "Error",
+      "message": "run BEGIN[]",
+      "code": "SQLITE_IOERR"
+    },
+    "open": false
+  },
+  "nested:4": {
+    "calls": [
+      "database",
+      "prepare BEGIN",
+      "run BEGIN[]",
+      "outer",
+      "database",
+      "inTransaction true",
+      "database",
+      "prepare ROLLBACK",
+      "run ROLLBACK[]"
+    ],
+    "result": {
+      "type": "Error",
+      "name": "Error",
+      "message": "outer",
+      "code": "SQLITE_IOERR"
+    },
+    "open": false
+  },
+  "nested:5": {
+    "calls": [
+      "database",
+      "prepare BEGIN",
+      "run BEGIN[]",
+      "outer",
+      "database",
+      "database",
+      "inTransaction true",
+      "database",
+      "prepare ROLLBACK",
+      "run ROLLBACK[]"
+    ],
+    "result": {
+      "type": "Error",
+      "name": "Error",
+      "message": "database",
+      "code": "SQLITE_IOERR"
+    },
+    "open": false
+  },
+  "nested:6": {
+    "calls": [
+      "database",
+      "prepare BEGIN",
+      "run BEGIN[]",
+      "outer",
+      "database",
+      "inTransaction true",
+      "database",
+      "inTransaction true",
+      "database",
+      "prepare ROLLBACK",
+      "run ROLLBACK[]"
+    ],
+    "result": {
+      "type": "Error",
+      "name": "Error",
+      "message": "inTransaction true",
+      "code": "SQLITE_IOERR"
+    },
+    "open": false
+  },
+  "nested:7": {
+    "calls": [
+      "database",
+      "prepare BEGIN",
+      "run BEGIN[]",
+      "outer",
+      "database",
+      "inTransaction true",
+      "database",
+      "database",
+      "inTransaction true",
+      "database",
+      "prepare ROLLBACK",
+      "run ROLLBACK[]"
+    ],
+    "result": {
+      "type": "Error",
+      "name": "Error",
+      "message": "database",
+      "code": "SQLITE_IOERR"
+    },
+    "open": false
+  },
+  "nested:8": {
+    "calls": [
+      "database",
+      "prepare BEGIN",
+      "run BEGIN[]",
+      "outer",
+      "database",
+      "inTransaction true",
+      "database",
+      "prepare SAVEPOINT sp1",
+      "database",
+      "inTransaction true",
+      "database",
+      "prepare ROLLBACK",
+      "run ROLLBACK[]"
+    ],
+    "result": {
+      "type": "Error",
+      "name": "Error",
+      "message": "prepare SAVEPOINT sp1",
+      "code": "SQLITE_IOERR"
+    },
+    "open": false
+  },
+  "nested:9": {
+    "calls": [
+      "database",
+      "prepare BEGIN",
+      "run BEGIN[]",
+      "outer",
+      "database",
+      "inTransaction true",
+      "database",
+      "prepare SAVEPOINT sp1",
+      "run SAVEPOINT sp1[]",
+      "database",
+      "inTransaction true",
+      "database",
+      "prepare ROLLBACK",
+      "run ROLLBACK[]"
+    ],
+    "result": {
+      "type": "Error",
+      "name": "Error",
+      "message": "run SAVEPOINT sp1[]",
+      "code": "SQLITE_IOERR"
+    },
+    "open": false
+  },
+  "nested:10": {
+    "calls": [
+      "database",
+      "prepare BEGIN",
+      "run BEGIN[]",
+      "outer",
+      "database",
+      "inTransaction true",
+      "database",
+      "prepare SAVEPOINT sp1",
+      "run SAVEPOINT sp1[]",
+      "inner",
+      "database",
+      "inTransaction true",
+      "database",
+      "prepare ROLLBACK TO sp1",
+      "run ROLLBACK TO sp1[]",
+      "database",
+      "prepare RELEASE sp1",
+      "run RELEASE sp1[]",
+      "database",
+      "inTransaction true",
+      "database",
+      "prepare ROLLBACK",
+      "run ROLLBACK[]"
+    ],
+    "result": {
+      "type": "Error",
+      "name": "Error",
+      "message": "inner",
+      "code": "SQLITE_IOERR"
+    },
+    "open": false
+  },
+  "nested:11": {
+    "calls": [
+      "database",
+      "prepare BEGIN",
+      "run BEGIN[]",
+      "outer",
+      "database",
+      "inTransaction true",
+      "database",
+      "prepare SAVEPOINT sp1",
+      "run SAVEPOINT sp1[]",
+      "inner",
+      "database",
+      "database",
+      "inTransaction true",
+      "database",
+      "prepare ROLLBACK TO sp1",
+      "run ROLLBACK TO sp1[]",
+      "database",
+      "prepare RELEASE sp1",
+      "run RELEASE sp1[]",
+      "database",
+      "inTransaction true",
+      "database",
+      "prepare ROLLBACK",
+      "run ROLLBACK[]"
+    ],
+    "result": {
+      "type": "Error",
+      "name": "Error",
+      "message": "database",
+      "code": "SQLITE_IOERR"
+    },
+    "open": false
+  },
+  "nested:12": {
+    "calls": [
+      "database",
+      "prepare BEGIN",
+      "run BEGIN[]",
+      "outer",
+      "database",
+      "inTransaction true",
+      "database",
+      "prepare SAVEPOINT sp1",
+      "run SAVEPOINT sp1[]",
+      "inner",
+      "database",
+      "inTransaction true",
+      "database",
+      "inTransaction true",
+      "database",
+      "prepare ROLLBACK TO sp1",
+      "run ROLLBACK TO sp1[]",
+      "database",
+      "prepare RELEASE sp1",
+      "run RELEASE sp1[]",
+      "database",
+      "inTransaction true",
+      "database",
+      "prepare ROLLBACK",
+      "run ROLLBACK[]"
+    ],
+    "result": {
+      "type": "Error",
+      "name": "Error",
+      "message": "inTransaction true",
+      "code": "SQLITE_IOERR"
+    },
+    "open": false
+  },
+  "nested:13": {
+    "calls": [
+      "database",
+      "prepare BEGIN",
+      "run BEGIN[]",
+      "outer",
+      "database",
+      "inTransaction true",
+      "database",
+      "prepare SAVEPOINT sp1",
+      "run SAVEPOINT sp1[]",
+      "inner",
+      "database",
+      "inTransaction true",
+      "database",
+      "database",
+      "inTransaction true",
+      "database",
+      "prepare ROLLBACK TO sp1",
+      "run ROLLBACK TO sp1[]",
+      "database",
+      "prepare RELEASE sp1",
+      "run RELEASE sp1[]",
+      "database",
+      "inTransaction true",
+      "database",
+      "prepare ROLLBACK",
+      "run ROLLBACK[]"
+    ],
+    "result": {
+      "type": "Error",
+      "name": "Error",
+      "message": "database",
+      "code": "SQLITE_IOERR"
+    },
+    "open": false
+  },
+  "nested:14": {
+    "calls": [
+      "database",
+      "prepare BEGIN",
+      "run BEGIN[]",
+      "outer",
+      "database",
+      "inTransaction true",
+      "database",
+      "prepare SAVEPOINT sp1",
+      "run SAVEPOINT sp1[]",
+      "inner",
+      "database",
+      "inTransaction true",
+      "database",
+      "prepare SAVEPOINT sp2",
+      "database",
+      "inTransaction true",
+      "database",
+      "prepare ROLLBACK TO sp1",
+      "run ROLLBACK TO sp1[]",
+      "database",
+      "prepare RELEASE sp1",
+      "run RELEASE sp1[]",
+      "database",
+      "inTransaction true",
+      "database",
+      "prepare ROLLBACK",
+      "run ROLLBACK[]"
+    ],
+    "result": {
+      "type": "Error",
+      "name": "Error",
+      "message": "prepare SAVEPOINT sp2",
+      "code": "SQLITE_IOERR"
+    },
+    "open": false
+  },
+  "nested:15": {
+    "calls": [
+      "database",
+      "prepare BEGIN",
+      "run BEGIN[]",
+      "outer",
+      "database",
+      "inTransaction true",
+      "database",
+      "prepare SAVEPOINT sp1",
+      "run SAVEPOINT sp1[]",
+      "inner",
+      "database",
+      "inTransaction true",
+      "database",
+      "prepare SAVEPOINT sp2",
+      "run SAVEPOINT sp2[]",
+      "database",
+      "inTransaction true",
+      "database",
+      "prepare ROLLBACK TO sp1",
+      "run ROLLBACK TO sp1[]",
+      "database",
+      "prepare RELEASE sp1",
+      "run RELEASE sp1[]",
+      "database",
+      "inTransaction true",
+      "database",
+      "prepare ROLLBACK",
+      "run ROLLBACK[]"
+    ],
+    "result": {
+      "type": "Error",
+      "name": "Error",
+      "message": "run SAVEPOINT sp2[]",
+      "code": "SQLITE_IOERR"
+    },
+    "open": false
+  },
+  "nested:16": {
+    "calls": [
+      "database",
+      "prepare BEGIN",
+      "run BEGIN[]",
+      "outer",
+      "database",
+      "inTransaction true",
+      "database",
+      "prepare SAVEPOINT sp1",
+      "run SAVEPOINT sp1[]",
+      "inner",
+      "database",
+      "inTransaction true",
+      "database",
+      "prepare SAVEPOINT sp2",
+      "run SAVEPOINT sp2[]",
+      "database",
+      "database",
+      "inTransaction true",
+      "database",
+      "prepare ROLLBACK TO sp2",
+      "run ROLLBACK TO sp2[]",
+      "database",
+      "prepare RELEASE sp2",
+      "run RELEASE sp2[]",
+      "database",
+      "inTransaction true",
+      "database",
+      "prepare ROLLBACK TO sp1",
+      "run ROLLBACK TO sp1[]",
+      "database",
+      "prepare RELEASE sp1",
+      "run RELEASE sp1[]",
+      "database",
+      "inTransaction true",
+      "database",
+      "prepare ROLLBACK",
+      "run ROLLBACK[]"
+    ],
+    "result": {
+      "type": "Error",
+      "name": "Error",
+      "message": "database",
+      "code": "SQLITE_IOERR"
+    },
+    "open": false
+  },
+  "nested:17": {
+    "calls": [
+      "database",
+      "prepare BEGIN",
+      "run BEGIN[]",
+      "outer",
+      "database",
+      "inTransaction true",
+      "database",
+      "prepare SAVEPOINT sp1",
+      "run SAVEPOINT sp1[]",
+      "inner",
+      "database",
+      "inTransaction true",
+      "database",
+      "prepare SAVEPOINT sp2",
+      "run SAVEPOINT sp2[]",
+      "database",
+      "inTransaction true",
+      "database",
+      "inTransaction true",
+      "database",
+      "prepare ROLLBACK TO sp2",
+      "run ROLLBACK TO sp2[]",
+      "database",
+      "prepare RELEASE sp2",
+      "run RELEASE sp2[]",
+      "database",
+      "inTransaction true",
+      "database",
+      "prepare ROLLBACK TO sp1",
+      "run ROLLBACK TO sp1[]",
+      "database",
+      "prepare RELEASE sp1",
+      "run RELEASE sp1[]",
+      "database",
+      "inTransaction true",
+      "database",
+      "prepare ROLLBACK",
+      "run ROLLBACK[]"
+    ],
+    "result": {
+      "type": "Error",
+      "name": "Error",
+      "message": "inTransaction true",
+      "code": "SQLITE_IOERR"
+    },
+    "open": false
+  },
+  "nested:18": {
+    "calls": [
+      "database",
+      "prepare BEGIN",
+      "run BEGIN[]",
+      "outer",
+      "database",
+      "inTransaction true",
+      "database",
+      "prepare SAVEPOINT sp1",
+      "run SAVEPOINT sp1[]",
+      "inner",
+      "database",
+      "inTransaction true",
+      "database",
+      "prepare SAVEPOINT sp2",
+      "run SAVEPOINT sp2[]",
+      "database",
+      "inTransaction true",
+      "database",
+      "database",
+      "inTransaction true",
+      "database",
+      "prepare ROLLBACK TO sp2",
+      "run ROLLBACK TO sp2[]",
+      "database",
+      "prepare RELEASE sp2",
+      "run RELEASE sp2[]",
+      "database",
+      "inTransaction true",
+      "database",
+      "prepare ROLLBACK TO sp1",
+      "run ROLLBACK TO sp1[]",
+      "database",
+      "prepare RELEASE sp1",
+      "run RELEASE sp1[]",
+      "database",
+      "inTransaction true",
+      "database",
+      "prepare ROLLBACK",
+      "run ROLLBACK[]"
+    ],
+    "result": {
+      "type": "Error",
+      "name": "Error",
+      "message": "database",
+      "code": "SQLITE_IOERR"
+    },
+    "open": false
+  },
+  "nested:19": {
+    "calls": [
+      "database",
+      "prepare BEGIN",
+      "run BEGIN[]",
+      "outer",
+      "database",
+      "inTransaction true",
+      "database",
+      "prepare SAVEPOINT sp1",
+      "run SAVEPOINT sp1[]",
+      "inner",
+      "database",
+      "inTransaction true",
+      "database",
+      "prepare SAVEPOINT sp2",
+      "run SAVEPOINT sp2[]",
+      "database",
+      "inTransaction true",
+      "database",
+      "prepare INSERT INTO t VALUES (?)",
+      "database",
+      "inTransaction true",
+      "database",
+      "prepare ROLLBACK TO sp2",
+      "run ROLLBACK TO sp2[]",
+      "database",
+      "prepare RELEASE sp2",
+      "run RELEASE sp2[]",
+      "database",
+      "inTransaction true",
+      "database",
+      "prepare ROLLBACK TO sp1",
+      "run ROLLBACK TO sp1[]",
+      "database",
+      "prepare RELEASE sp1",
+      "run RELEASE sp1[]",
+      "database",
+      "inTransaction true",
+      "database",
+      "prepare ROLLBACK",
+      "run ROLLBACK[]"
+    ],
+    "result": {
+      "type": "Error",
+      "name": "Error",
+      "message": "prepare INSERT INTO t VALUES (?)",
+      "code": "SQLITE_IOERR"
+    },
+    "open": false
+  },
+  "nested:20": {
+    "calls": [
+      "database",
+      "prepare BEGIN",
+      "run BEGIN[]",
+      "outer",
+      "database",
+      "inTransaction true",
+      "database",
+      "prepare SAVEPOINT sp1",
+      "run SAVEPOINT sp1[]",
+      "inner",
+      "database",
+      "inTransaction true",
+      "database",
+      "prepare SAVEPOINT sp2",
+      "run SAVEPOINT sp2[]",
+      "database",
+      "inTransaction true",
+      "database",
+      "prepare INSERT INTO t VALUES (?)",
+      "reader INSERT INTO t VALUES (?)",
+      "database",
+      "inTransaction true",
+      "database",
+      "prepare ROLLBACK TO sp2",
+      "run ROLLBACK TO sp2[]",
+      "database",
+      "prepare RELEASE sp2",
+      "run RELEASE sp2[]",
+      "database",
+      "inTransaction true",
+      "database",
+      "prepare ROLLBACK TO sp1",
+      "run ROLLBACK TO sp1[]",
+      "database",
+      "prepare RELEASE sp1",
+      "run RELEASE sp1[]",
+      "database",
+      "inTransaction true",
+      "database",
+      "prepare ROLLBACK",
+      "run ROLLBACK[]"
+    ],
+    "result": {
+      "type": "Error",
+      "name": "Error",
+      "message": "reader INSERT INTO t VALUES (?)",
+      "code": "SQLITE_IOERR"
+    },
+    "open": false
+  },
+  "nested:21": {
+    "calls": [
+      "database",
+      "prepare BEGIN",
+      "run BEGIN[]",
+      "outer",
+      "database",
+      "inTransaction true",
+      "database",
+      "prepare SAVEPOINT sp1",
+      "run SAVEPOINT sp1[]",
+      "inner",
+      "database",
+      "inTransaction true",
+      "database",
+      "prepare SAVEPOINT sp2",
+      "run SAVEPOINT sp2[]",
+      "database",
+      "inTransaction true",
+      "database",
+      "prepare INSERT INTO t VALUES (?)",
+      "reader INSERT INTO t VALUES (?)",
+      "run INSERT INTO t VALUES (?)[1]",
+      "database",
+      "inTransaction true",
+      "database",
+      "prepare ROLLBACK TO sp2",
+      "run ROLLBACK TO sp2[]",
+      "database",
+      "prepare RELEASE sp2",
+      "run RELEASE sp2[]",
+      "database",
+      "inTransaction true",
+      "database",
+      "prepare ROLLBACK TO sp1",
+      "run ROLLBACK TO sp1[]",
+      "database",
+      "prepare RELEASE sp1",
+      "run RELEASE sp1[]",
+      "database",
+      "inTransaction true",
+      "database",
+      "prepare ROLLBACK",
+      "run ROLLBACK[]"
+    ],
+    "result": {
+      "type": "Error",
+      "name": "Error",
+      "message": "run INSERT INTO t VALUES (?)[1]",
+      "code": "SQLITE_IOERR"
+    },
+    "open": false
+  },
+  "nested:22": {
+    "calls": [
+      "database",
+      "prepare BEGIN",
+      "run BEGIN[]",
+      "outer",
+      "database",
+      "inTransaction true",
+      "database",
+      "prepare SAVEPOINT sp1",
+      "run SAVEPOINT sp1[]",
+      "inner",
+      "database",
+      "inTransaction true",
+      "database",
+      "prepare SAVEPOINT sp2",
+      "run SAVEPOINT sp2[]",
+      "database",
+      "inTransaction true",
+      "database",
+      "prepare INSERT INTO t VALUES (?)",
+      "reader INSERT INTO t VALUES (?)",
+      "run INSERT INTO t VALUES (?)[1]",
+      "database",
+      "database",
+      "inTransaction true",
+      "database",
+      "prepare ROLLBACK TO sp1",
+      "run ROLLBACK TO sp1[]",
+      "database",
+      "prepare RELEASE sp1",
+      "run RELEASE sp1[]",
+      "database",
+      "inTransaction true",
+      "database",
+      "prepare ROLLBACK",
+      "run ROLLBACK[]"
+    ],
+    "result": {
+      "type": "Error",
+      "name": "Error",
+      "message": "database",
+      "code": "SQLITE_IOERR"
+    },
+    "open": false
+  },
+  "nested:23": {
+    "calls": [
+      "database",
+      "prepare BEGIN",
+      "run BEGIN[]",
+      "outer",
+      "database",
+      "inTransaction true",
+      "database",
+      "prepare SAVEPOINT sp1",
+      "run SAVEPOINT sp1[]",
+      "inner",
+      "database",
+      "inTransaction true",
+      "database",
+      "prepare SAVEPOINT sp2",
+      "run SAVEPOINT sp2[]",
+      "database",
+      "inTransaction true",
+      "database",
+      "prepare INSERT INTO t VALUES (?)",
+      "reader INSERT INTO t VALUES (?)",
+      "run INSERT INTO t VALUES (?)[1]",
+      "database",
+      "inTransaction true",
+      "database",
+      "inTransaction true",
+      "database",
+      "prepare ROLLBACK TO sp1",
+      "run ROLLBACK TO sp1[]",
+      "database",
+      "prepare RELEASE sp1",
+      "run RELEASE sp1[]",
+      "database",
+      "inTransaction true",
+      "database",
+      "prepare ROLLBACK",
+      "run ROLLBACK[]"
+    ],
+    "result": {
+      "type": "Error",
+      "name": "Error",
+      "message": "inTransaction true",
+      "code": "SQLITE_IOERR"
+    },
+    "open": false
+  },
+  "nested:24": {
+    "calls": [
+      "database",
+      "prepare BEGIN",
+      "run BEGIN[]",
+      "outer",
+      "database",
+      "inTransaction true",
+      "database",
+      "prepare SAVEPOINT sp1",
+      "run SAVEPOINT sp1[]",
+      "inner",
+      "database",
+      "inTransaction true",
+      "database",
+      "prepare SAVEPOINT sp2",
+      "run SAVEPOINT sp2[]",
+      "database",
+      "inTransaction true",
+      "database",
+      "prepare INSERT INTO t VALUES (?)",
+      "reader INSERT INTO t VALUES (?)",
+      "run INSERT INTO t VALUES (?)[1]",
+      "database",
+      "inTransaction true",
+      "database",
+      "database",
+      "inTransaction true",
+      "database",
+      "prepare ROLLBACK TO sp1",
+      "run ROLLBACK TO sp1[]",
+      "database",
+      "prepare RELEASE sp1",
+      "run RELEASE sp1[]",
+      "database",
+      "inTransaction true",
+      "database",
+      "prepare ROLLBACK",
+      "run ROLLBACK[]"
+    ],
+    "result": {
+      "type": "Error",
+      "name": "Error",
+      "message": "database",
+      "code": "SQLITE_IOERR"
+    },
+    "open": false
+  },
+  "nested:25": {
+    "calls": [
+      "database",
+      "prepare BEGIN",
+      "run BEGIN[]",
+      "outer",
+      "database",
+      "inTransaction true",
+      "database",
+      "prepare SAVEPOINT sp1",
+      "run SAVEPOINT sp1[]",
+      "inner",
+      "database",
+      "inTransaction true",
+      "database",
+      "prepare SAVEPOINT sp2",
+      "run SAVEPOINT sp2[]",
+      "database",
+      "inTransaction true",
+      "database",
+      "prepare INSERT INTO t VALUES (?)",
+      "reader INSERT INTO t VALUES (?)",
+      "run INSERT INTO t VALUES (?)[1]",
+      "database",
+      "inTransaction true",
+      "database",
+      "prepare RELEASE sp2",
+      "database",
+      "inTransaction true",
+      "database",
+      "prepare ROLLBACK TO sp1",
+      "run ROLLBACK TO sp1[]",
+      "database",
+      "prepare RELEASE sp1",
+      "run RELEASE sp1[]",
+      "database",
+      "inTransaction true",
+      "database",
+      "prepare ROLLBACK",
+      "run ROLLBACK[]"
+    ],
+    "result": {
+      "type": "Error",
+      "name": "Error",
+      "message": "prepare RELEASE sp2",
+      "code": "SQLITE_IOERR"
+    },
+    "open": false
+  },
+  "nested:26": {
+    "calls": [
+      "database",
+      "prepare BEGIN",
+      "run BEGIN[]",
+      "outer",
+      "database",
+      "inTransaction true",
+      "database",
+      "prepare SAVEPOINT sp1",
+      "run SAVEPOINT sp1[]",
+      "inner",
+      "database",
+      "inTransaction true",
+      "database",
+      "prepare SAVEPOINT sp2",
+      "run SAVEPOINT sp2[]",
+      "database",
+      "inTransaction true",
+      "database",
+      "prepare INSERT INTO t VALUES (?)",
+      "reader INSERT INTO t VALUES (?)",
+      "run INSERT INTO t VALUES (?)[1]",
+      "database",
+      "inTransaction true",
+      "database",
+      "prepare RELEASE sp2",
+      "run RELEASE sp2[]",
+      "database",
+      "inTransaction true",
+      "database",
+      "prepare ROLLBACK TO sp1",
+      "run ROLLBACK TO sp1[]",
+      "database",
+      "prepare RELEASE sp1",
+      "run RELEASE sp1[]",
+      "database",
+      "inTransaction true",
+      "database",
+      "prepare ROLLBACK",
+      "run ROLLBACK[]"
+    ],
+    "result": {
+      "type": "Error",
+      "name": "Error",
+      "message": "run RELEASE sp2[]",
+      "code": "SQLITE_IOERR"
+    },
+    "open": false
+  },
+  "nested:27": {
+    "calls": [
+      "database",
+      "prepare BEGIN",
+      "run BEGIN[]",
+      "outer",
+      "database",
+      "inTransaction true",
+      "database",
+      "prepare SAVEPOINT sp1",
+      "run SAVEPOINT sp1[]",
+      "inner",
+      "database",
+      "inTransaction true",
+      "database",
+      "prepare SAVEPOINT sp2",
+      "run SAVEPOINT sp2[]",
+      "database",
+      "inTransaction true",
+      "database",
+      "prepare INSERT INTO t VALUES (?)",
+      "reader INSERT INTO t VALUES (?)",
+      "run INSERT INTO t VALUES (?)[1]",
+      "database",
+      "inTransaction true",
+      "database",
+      "prepare RELEASE sp2",
+      "run RELEASE sp2[]",
+      "database",
+      "database",
+      "inTransaction true",
+      "database",
+      "prepare ROLLBACK",
+      "run ROLLBACK[]"
+    ],
+    "result": {
+      "type": "Error",
+      "name": "Error",
+      "message": "database",
+      "code": "SQLITE_IOERR"
+    },
+    "open": false
+  },
+  "nested:28": {
+    "calls": [
+      "database",
+      "prepare BEGIN",
+      "run BEGIN[]",
+      "outer",
+      "database",
+      "inTransaction true",
+      "database",
+      "prepare SAVEPOINT sp1",
+      "run SAVEPOINT sp1[]",
+      "inner",
+      "database",
+      "inTransaction true",
+      "database",
+      "prepare SAVEPOINT sp2",
+      "run SAVEPOINT sp2[]",
+      "database",
+      "inTransaction true",
+      "database",
+      "prepare INSERT INTO t VALUES (?)",
+      "reader INSERT INTO t VALUES (?)",
+      "run INSERT INTO t VALUES (?)[1]",
+      "database",
+      "inTransaction true",
+      "database",
+      "prepare RELEASE sp2",
+      "run RELEASE sp2[]",
+      "database",
+      "inTransaction true",
+      "database",
+      "inTransaction true",
+      "database",
+      "prepare ROLLBACK",
+      "run ROLLBACK[]"
+    ],
+    "result": {
+      "type": "Error",
+      "name": "Error",
+      "message": "inTransaction true",
+      "code": "SQLITE_IOERR"
+    },
+    "open": false
+  },
+  "nested:29": {
+    "calls": [
+      "database",
+      "prepare BEGIN",
+      "run BEGIN[]",
+      "outer",
+      "database",
+      "inTransaction true",
+      "database",
+      "prepare SAVEPOINT sp1",
+      "run SAVEPOINT sp1[]",
+      "inner",
+      "database",
+      "inTransaction true",
+      "database",
+      "prepare SAVEPOINT sp2",
+      "run SAVEPOINT sp2[]",
+      "database",
+      "inTransaction true",
+      "database",
+      "prepare INSERT INTO t VALUES (?)",
+      "reader INSERT INTO t VALUES (?)",
+      "run INSERT INTO t VALUES (?)[1]",
+      "database",
+      "inTransaction true",
+      "database",
+      "prepare RELEASE sp2",
+      "run RELEASE sp2[]",
+      "database",
+      "inTransaction true",
+      "database",
+      "database",
+      "inTransaction true",
+      "database",
+      "prepare ROLLBACK",
+      "run ROLLBACK[]"
+    ],
+    "result": {
+      "type": "Error",
+      "name": "Error",
+      "message": "database",
+      "code": "SQLITE_IOERR"
+    },
+    "open": false
+  },
+  "nested:30": {
+    "calls": [
+      "database",
+      "prepare BEGIN",
+      "run BEGIN[]",
+      "outer",
+      "database",
+      "inTransaction true",
+      "database",
+      "prepare SAVEPOINT sp1",
+      "run SAVEPOINT sp1[]",
+      "inner",
+      "database",
+      "inTransaction true",
+      "database",
+      "prepare SAVEPOINT sp2",
+      "run SAVEPOINT sp2[]",
+      "database",
+      "inTransaction true",
+      "database",
+      "prepare INSERT INTO t VALUES (?)",
+      "reader INSERT INTO t VALUES (?)",
+      "run INSERT INTO t VALUES (?)[1]",
+      "database",
+      "inTransaction true",
+      "database",
+      "prepare RELEASE sp2",
+      "run RELEASE sp2[]",
+      "database",
+      "inTransaction true",
+      "database",
+      "prepare RELEASE sp1",
+      "database",
+      "inTransaction true",
+      "database",
+      "prepare ROLLBACK",
+      "run ROLLBACK[]"
+    ],
+    "result": {
+      "type": "Error",
+      "name": "Error",
+      "message": "prepare RELEASE sp1",
+      "code": "SQLITE_IOERR"
+    },
+    "open": false
+  },
+  "nested:31": {
+    "calls": [
+      "database",
+      "prepare BEGIN",
+      "run BEGIN[]",
+      "outer",
+      "database",
+      "inTransaction true",
+      "database",
+      "prepare SAVEPOINT sp1",
+      "run SAVEPOINT sp1[]",
+      "inner",
+      "database",
+      "inTransaction true",
+      "database",
+      "prepare SAVEPOINT sp2",
+      "run SAVEPOINT sp2[]",
+      "database",
+      "inTransaction true",
+      "database",
+      "prepare INSERT INTO t VALUES (?)",
+      "reader INSERT INTO t VALUES (?)",
+      "run INSERT INTO t VALUES (?)[1]",
+      "database",
+      "inTransaction true",
+      "database",
+      "prepare RELEASE sp2",
+      "run RELEASE sp2[]",
+      "database",
+      "inTransaction true",
+      "database",
+      "prepare RELEASE sp1",
+      "run RELEASE sp1[]",
+      "database",
+      "inTransaction true",
+      "database",
+      "prepare ROLLBACK",
+      "run ROLLBACK[]"
+    ],
+    "result": {
+      "type": "Error",
+      "name": "Error",
+      "message": "run RELEASE sp1[]",
+      "code": "SQLITE_IOERR"
+    },
+    "open": false
+  },
+  "nested:32": {
+    "calls": [
+      "database",
+      "prepare BEGIN",
+      "run BEGIN[]",
+      "outer",
+      "database",
+      "inTransaction true",
+      "database",
+      "prepare SAVEPOINT sp1",
+      "run SAVEPOINT sp1[]",
+      "inner",
+      "database",
+      "inTransaction true",
+      "database",
+      "prepare SAVEPOINT sp2",
+      "run SAVEPOINT sp2[]",
+      "database",
+      "inTransaction true",
+      "database",
+      "prepare INSERT INTO t VALUES (?)",
+      "reader INSERT INTO t VALUES (?)",
+      "run INSERT INTO t VALUES (?)[1]",
+      "database",
+      "inTransaction true",
+      "database",
+      "prepare RELEASE sp2",
+      "run RELEASE sp2[]",
+      "database",
+      "inTransaction true",
+      "database",
+      "prepare RELEASE sp1",
+      "run RELEASE sp1[]",
+      "database"
+    ],
+    "result": {
+      "type": "Error",
+      "name": "Error",
+      "message": "database",
+      "code": "SQLITE_IOERR"
+    },
+    "open": true
+  },
+  "nested:33": {
+    "calls": [
+      "database",
+      "prepare BEGIN",
+      "run BEGIN[]",
+      "outer",
+      "database",
+      "inTransaction true",
+      "database",
+      "prepare SAVEPOINT sp1",
+      "run SAVEPOINT sp1[]",
+      "inner",
+      "database",
+      "inTransaction true",
+      "database",
+      "prepare SAVEPOINT sp2",
+      "run SAVEPOINT sp2[]",
+      "database",
+      "inTransaction true",
+      "database",
+      "prepare INSERT INTO t VALUES (?)",
+      "reader INSERT INTO t VALUES (?)",
+      "run INSERT INTO t VALUES (?)[1]",
+      "database",
+      "inTransaction true",
+      "database",
+      "prepare RELEASE sp2",
+      "run RELEASE sp2[]",
+      "database",
+      "inTransaction true",
+      "database",
+      "prepare RELEASE sp1",
+      "run RELEASE sp1[]",
+      "database",
+      "inTransaction true"
+    ],
+    "result": {
+      "type": "Error",
+      "name": "Error",
+      "message": "inTransaction true",
+      "code": "SQLITE_IOERR"
+    },
+    "open": true
+  },
+  "nested:34": {
+    "calls": [
+      "database",
+      "prepare BEGIN",
+      "run BEGIN[]",
+      "outer",
+      "database",
+      "inTransaction true",
+      "database",
+      "prepare SAVEPOINT sp1",
+      "run SAVEPOINT sp1[]",
+      "inner",
+      "database",
+      "inTransaction true",
+      "database",
+      "prepare SAVEPOINT sp2",
+      "run SAVEPOINT sp2[]",
+      "database",
+      "inTransaction true",
+      "database",
+      "prepare INSERT INTO t VALUES (?)",
+      "reader INSERT INTO t VALUES (?)",
+      "run INSERT INTO t VALUES (?)[1]",
+      "database",
+      "inTransaction true",
+      "database",
+      "prepare RELEASE sp2",
+      "run RELEASE sp2[]",
+      "database",
+      "inTransaction true",
+      "database",
+      "prepare RELEASE sp1",
+      "run RELEASE sp1[]",
+      "database",
+      "inTransaction true",
+      "database",
+      "database",
+      "inTransaction true",
+      "database",
+      "prepare ROLLBACK",
+      "run ROLLBACK[]"
+    ],
+    "result": {
+      "type": "TxAbortedError",
+      "name": "TxAbortedError",
+      "message": "Транзакция снята базой данных: продолжать работу внутри неё нельзя, изменения не сохранены.",
+      "code": "transaction_aborted"
+    },
+    "open": false
+  },
+  "nested:35": {
+    "calls": [
+      "database",
+      "prepare BEGIN",
+      "run BEGIN[]",
+      "outer",
+      "database",
+      "inTransaction true",
+      "database",
+      "prepare SAVEPOINT sp1",
+      "run SAVEPOINT sp1[]",
+      "inner",
+      "database",
+      "inTransaction true",
+      "database",
+      "prepare SAVEPOINT sp2",
+      "run SAVEPOINT sp2[]",
+      "database",
+      "inTransaction true",
+      "database",
+      "prepare INSERT INTO t VALUES (?)",
+      "reader INSERT INTO t VALUES (?)",
+      "run INSERT INTO t VALUES (?)[1]",
+      "database",
+      "inTransaction true",
+      "database",
+      "prepare RELEASE sp2",
+      "run RELEASE sp2[]",
+      "database",
+      "inTransaction true",
+      "database",
+      "prepare RELEASE sp1",
+      "run RELEASE sp1[]",
+      "database",
+      "inTransaction true",
+      "database",
+      "prepare COMMIT",
+      "database",
+      "inTransaction true",
+      "database",
+      "prepare ROLLBACK",
+      "run ROLLBACK[]"
+    ],
+    "result": {
+      "type": "TxAbortedError",
+      "name": "TxAbortedError",
+      "message": "Транзакция снята базой данных: продолжать работу внутри неё нельзя, изменения не сохранены.",
+      "code": "transaction_aborted"
+    },
+    "open": false
+  },
+  "nested:36": {
+    "calls": [
+      "database",
+      "prepare BEGIN",
+      "run BEGIN[]",
+      "outer",
+      "database",
+      "inTransaction true",
+      "database",
+      "prepare SAVEPOINT sp1",
+      "run SAVEPOINT sp1[]",
+      "inner",
+      "database",
+      "inTransaction true",
+      "database",
+      "prepare SAVEPOINT sp2",
+      "run SAVEPOINT sp2[]",
+      "database",
+      "inTransaction true",
+      "database",
+      "prepare INSERT INTO t VALUES (?)",
+      "reader INSERT INTO t VALUES (?)",
+      "run INSERT INTO t VALUES (?)[1]",
+      "database",
+      "inTransaction true",
+      "database",
+      "prepare RELEASE sp2",
+      "run RELEASE sp2[]",
+      "database",
+      "inTransaction true",
+      "database",
+      "prepare RELEASE sp1",
+      "run RELEASE sp1[]",
+      "database",
+      "inTransaction true",
+      "database",
+      "prepare COMMIT",
+      "run COMMIT[]",
+      "database",
+      "inTransaction true",
+      "database",
+      "prepare ROLLBACK",
+      "run ROLLBACK[]"
+    ],
+    "result": {
+      "type": "TxAbortedError",
+      "name": "TxAbortedError",
+      "message": "Транзакция снята базой данных: продолжать работу внутри неё нельзя, изменения не сохранены.",
+      "code": "transaction_aborted"
+    },
+    "open": false
+  },
+  "caught": {
+    "calls": [
+      "database",
+      "prepare BEGIN",
+      "run BEGIN[]",
+      "database",
+      "inTransaction true",
+      "database",
+      "prepare SAVEPOINT sp1",
+      "run SAVEPOINT sp1[]",
+      "database",
+      "inTransaction true",
+      "database",
+      "prepare ROLLBACK TO sp1",
+      "run ROLLBACK TO sp1[]",
+      "database",
+      "prepare RELEASE sp1",
+      "run RELEASE sp1[]",
+      "database",
+      "inTransaction true",
+      "database",
+      "prepare SELECT ? AS n",
+      "all SELECT ? AS n[1]",
+      "database",
+      "inTransaction true",
+      "database",
+      "prepare COMMIT",
+      "run COMMIT[]"
+    ],
+    "result": {
+      "value": [
+        {
+          "type": "Error",
+          "name": "Error",
+          "message": "inner"
+        },
+        [
+          {
+            "n": 1
+          }
+        ]
+      ]
+    },
+    "open": false
+  },
+  "caught:1": {
+    "calls": [
+      "database"
+    ],
+    "result": {
+      "type": "Error",
+      "name": "Error",
+      "message": "database",
+      "code": "SQLITE_IOERR"
+    },
+    "open": false
+  },
+  "caught:2": {
+    "calls": [
+      "database",
+      "prepare BEGIN"
+    ],
+    "result": {
+      "type": "Error",
+      "name": "Error",
+      "message": "prepare BEGIN",
+      "code": "SQLITE_IOERR"
+    },
+    "open": false
+  },
+  "caught:3": {
+    "calls": [
+      "database",
+      "prepare BEGIN",
+      "run BEGIN[]"
+    ],
+    "result": {
+      "type": "Error",
+      "name": "Error",
+      "message": "run BEGIN[]",
+      "code": "SQLITE_IOERR"
+    },
+    "open": false
+  },
+  "caught:4": {
+    "calls": [
+      "database",
+      "prepare BEGIN",
+      "run BEGIN[]",
+      "database",
+      "database",
+      "inTransaction true",
+      "database",
+      "prepare SELECT ? AS n",
+      "all SELECT ? AS n[1]",
+      "database",
+      "inTransaction true",
+      "database",
+      "prepare COMMIT",
+      "run COMMIT[]"
+    ],
+    "result": {
+      "value": [
+        {
+          "type": "Error",
+          "name": "Error",
+          "message": "database",
+          "code": "SQLITE_IOERR"
+        },
+        [
+          {
+            "n": 1
+          }
+        ]
+      ]
+    },
+    "open": false
+  },
+  "caught:5": {
+    "calls": [
+      "database",
+      "prepare BEGIN",
+      "run BEGIN[]",
+      "database",
+      "inTransaction true",
+      "database",
+      "inTransaction true",
+      "database",
+      "prepare SELECT ? AS n",
+      "all SELECT ? AS n[1]",
+      "database",
+      "inTransaction true",
+      "database",
+      "prepare COMMIT",
+      "run COMMIT[]"
+    ],
+    "result": {
+      "value": [
+        {
+          "type": "Error",
+          "name": "Error",
+          "message": "inTransaction true",
+          "code": "SQLITE_IOERR"
+        },
+        [
+          {
+            "n": 1
+          }
+        ]
+      ]
+    },
+    "open": false
+  },
+  "caught:6": {
+    "calls": [
+      "database",
+      "prepare BEGIN",
+      "run BEGIN[]",
+      "database",
+      "inTransaction true",
+      "database",
+      "database",
+      "inTransaction true",
+      "database",
+      "prepare SELECT ? AS n",
+      "all SELECT ? AS n[1]",
+      "database",
+      "inTransaction true",
+      "database",
+      "prepare COMMIT",
+      "run COMMIT[]"
+    ],
+    "result": {
+      "value": [
+        {
+          "type": "Error",
+          "name": "Error",
+          "message": "database",
+          "code": "SQLITE_IOERR"
+        },
+        [
+          {
+            "n": 1
+          }
+        ]
+      ]
+    },
+    "open": false
+  },
+  "caught:7": {
+    "calls": [
+      "database",
+      "prepare BEGIN",
+      "run BEGIN[]",
+      "database",
+      "inTransaction true",
+      "database",
+      "prepare SAVEPOINT sp1",
+      "database",
+      "inTransaction true",
+      "database",
+      "prepare SELECT ? AS n",
+      "all SELECT ? AS n[1]",
+      "database",
+      "inTransaction true",
+      "database",
+      "prepare COMMIT",
+      "run COMMIT[]"
+    ],
+    "result": {
+      "value": [
+        {
+          "type": "Error",
+          "name": "Error",
+          "message": "prepare SAVEPOINT sp1",
+          "code": "SQLITE_IOERR"
+        },
+        [
+          {
+            "n": 1
+          }
+        ]
+      ]
+    },
+    "open": false
+  },
+  "caught:8": {
+    "calls": [
+      "database",
+      "prepare BEGIN",
+      "run BEGIN[]",
+      "database",
+      "inTransaction true",
+      "database",
+      "prepare SAVEPOINT sp1",
+      "run SAVEPOINT sp1[]",
+      "database",
+      "inTransaction true",
+      "database",
+      "prepare SELECT ? AS n",
+      "all SELECT ? AS n[1]",
+      "database",
+      "inTransaction true",
+      "database",
+      "prepare COMMIT",
+      "run COMMIT[]"
+    ],
+    "result": {
+      "value": [
+        {
+          "type": "Error",
+          "name": "Error",
+          "message": "run SAVEPOINT sp1[]",
+          "code": "SQLITE_IOERR"
+        },
+        [
+          {
+            "n": 1
+          }
+        ]
+      ]
+    },
+    "open": false
+  },
+  "caught:9": {
+    "calls": [
+      "database",
+      "prepare BEGIN",
+      "run BEGIN[]",
+      "database",
+      "inTransaction true",
+      "database",
+      "prepare SAVEPOINT sp1",
+      "run SAVEPOINT sp1[]",
+      "database",
+      "database",
+      "inTransaction true",
+      "database",
+      "prepare SELECT ? AS n",
+      "all SELECT ? AS n[1]",
+      "database",
+      "inTransaction true",
+      "database",
+      "prepare COMMIT",
+      "run COMMIT[]"
+    ],
+    "result": {
+      "value": [
+        {
+          "type": "Error",
+          "name": "Error",
+          "message": "database",
+          "code": "SQLITE_IOERR"
+        },
+        [
+          {
+            "n": 1
+          }
+        ]
+      ]
+    },
+    "open": false
+  },
+  "caught:10": {
+    "calls": [
+      "database",
+      "prepare BEGIN",
+      "run BEGIN[]",
+      "database",
+      "inTransaction true",
+      "database",
+      "prepare SAVEPOINT sp1",
+      "run SAVEPOINT sp1[]",
+      "database",
+      "inTransaction true",
+      "database",
+      "inTransaction true",
+      "database",
+      "prepare SELECT ? AS n",
+      "all SELECT ? AS n[1]",
+      "database",
+      "inTransaction true",
+      "database",
+      "prepare COMMIT",
+      "run COMMIT[]"
+    ],
+    "result": {
+      "value": [
+        {
+          "type": "Error",
+          "name": "Error",
+          "message": "inTransaction true",
+          "code": "SQLITE_IOERR"
+        },
+        [
+          {
+            "n": 1
+          }
+        ]
+      ]
+    },
+    "open": false
+  },
+  "caught:11": {
+    "calls": [
+      "database",
+      "prepare BEGIN",
+      "run BEGIN[]",
+      "database",
+      "inTransaction true",
+      "database",
+      "prepare SAVEPOINT sp1",
+      "run SAVEPOINT sp1[]",
+      "database",
+      "inTransaction true",
+      "database",
+      "database",
+      "inTransaction true",
+      "database",
+      "prepare SELECT ? AS n",
+      "all SELECT ? AS n[1]",
+      "database",
+      "inTransaction true",
+      "database",
+      "prepare COMMIT",
+      "run COMMIT[]"
+    ],
+    "result": {
+      "value": [
+        {
+          "type": "Error",
+          "name": "Error",
+          "message": "database",
+          "code": "SQLITE_IOERR"
+        },
+        [
+          {
+            "n": 1
+          }
+        ]
+      ]
+    },
+    "open": false
+  },
+  "caught:12": {
+    "calls": [
+      "database",
+      "prepare BEGIN",
+      "run BEGIN[]",
+      "database",
+      "inTransaction true",
+      "database",
+      "prepare SAVEPOINT sp1",
+      "run SAVEPOINT sp1[]",
+      "database",
+      "inTransaction true",
+      "database",
+      "prepare ROLLBACK TO sp1",
+      "database",
+      "inTransaction true",
+      "database",
+      "prepare SELECT ? AS n",
+      "all SELECT ? AS n[1]",
+      "database",
+      "inTransaction true",
+      "database",
+      "prepare COMMIT",
+      "run COMMIT[]"
+    ],
+    "result": {
+      "value": [
+        {
+          "type": "Error",
+          "name": "Error",
+          "message": "prepare ROLLBACK TO sp1",
+          "code": "SQLITE_IOERR"
+        },
+        [
+          {
+            "n": 1
+          }
+        ]
+      ]
+    },
+    "open": false
+  },
+  "caught:13": {
+    "calls": [
+      "database",
+      "prepare BEGIN",
+      "run BEGIN[]",
+      "database",
+      "inTransaction true",
+      "database",
+      "prepare SAVEPOINT sp1",
+      "run SAVEPOINT sp1[]",
+      "database",
+      "inTransaction true",
+      "database",
+      "prepare ROLLBACK TO sp1",
+      "run ROLLBACK TO sp1[]",
+      "database",
+      "inTransaction true",
+      "database",
+      "prepare SELECT ? AS n",
+      "all SELECT ? AS n[1]",
+      "database",
+      "inTransaction true",
+      "database",
+      "prepare COMMIT",
+      "run COMMIT[]"
+    ],
+    "result": {
+      "value": [
+        {
+          "type": "Error",
+          "name": "Error",
+          "message": "run ROLLBACK TO sp1[]",
+          "code": "SQLITE_IOERR"
+        },
+        [
+          {
+            "n": 1
+          }
+        ]
+      ]
+    },
+    "open": false
+  },
+  "caught:14": {
+    "calls": [
+      "database",
+      "prepare BEGIN",
+      "run BEGIN[]",
+      "database",
+      "inTransaction true",
+      "database",
+      "prepare SAVEPOINT sp1",
+      "run SAVEPOINT sp1[]",
+      "database",
+      "inTransaction true",
+      "database",
+      "prepare ROLLBACK TO sp1",
+      "run ROLLBACK TO sp1[]",
+      "database",
+      "database",
+      "inTransaction true",
+      "database",
+      "prepare SELECT ? AS n",
+      "all SELECT ? AS n[1]",
+      "database",
+      "inTransaction true",
+      "database",
+      "prepare COMMIT",
+      "run COMMIT[]"
+    ],
+    "result": {
+      "value": [
+        {
+          "type": "Error",
+          "name": "Error",
+          "message": "database",
+          "code": "SQLITE_IOERR"
+        },
+        [
+          {
+            "n": 1
+          }
+        ]
+      ]
+    },
+    "open": false
+  },
+  "caught:15": {
+    "calls": [
+      "database",
+      "prepare BEGIN",
+      "run BEGIN[]",
+      "database",
+      "inTransaction true",
+      "database",
+      "prepare SAVEPOINT sp1",
+      "run SAVEPOINT sp1[]",
+      "database",
+      "inTransaction true",
+      "database",
+      "prepare ROLLBACK TO sp1",
+      "run ROLLBACK TO sp1[]",
+      "database",
+      "prepare RELEASE sp1",
+      "database",
+      "inTransaction true",
+      "database",
+      "prepare SELECT ? AS n",
+      "all SELECT ? AS n[1]",
+      "database",
+      "inTransaction true",
+      "database",
+      "prepare COMMIT",
+      "run COMMIT[]"
+    ],
+    "result": {
+      "value": [
+        {
+          "type": "Error",
+          "name": "Error",
+          "message": "prepare RELEASE sp1",
+          "code": "SQLITE_IOERR"
+        },
+        [
+          {
+            "n": 1
+          }
+        ]
+      ]
+    },
+    "open": false
+  },
+  "caught:16": {
+    "calls": [
+      "database",
+      "prepare BEGIN",
+      "run BEGIN[]",
+      "database",
+      "inTransaction true",
+      "database",
+      "prepare SAVEPOINT sp1",
+      "run SAVEPOINT sp1[]",
+      "database",
+      "inTransaction true",
+      "database",
+      "prepare ROLLBACK TO sp1",
+      "run ROLLBACK TO sp1[]",
+      "database",
+      "prepare RELEASE sp1",
+      "run RELEASE sp1[]",
+      "database",
+      "inTransaction true",
+      "database",
+      "prepare SELECT ? AS n",
+      "all SELECT ? AS n[1]",
+      "database",
+      "inTransaction true",
+      "database",
+      "prepare COMMIT",
+      "run COMMIT[]"
+    ],
+    "result": {
+      "value": [
+        {
+          "type": "Error",
+          "name": "Error",
+          "message": "run RELEASE sp1[]",
+          "code": "SQLITE_IOERR"
+        },
+        [
+          {
+            "n": 1
+          }
+        ]
+      ]
+    },
+    "open": false
+  },
+  "caught:17": {
+    "calls": [
+      "database",
+      "prepare BEGIN",
+      "run BEGIN[]",
+      "database",
+      "inTransaction true",
+      "database",
+      "prepare SAVEPOINT sp1",
+      "run SAVEPOINT sp1[]",
+      "database",
+      "inTransaction true",
+      "database",
+      "prepare ROLLBACK TO sp1",
+      "run ROLLBACK TO sp1[]",
+      "database",
+      "prepare RELEASE sp1",
+      "run RELEASE sp1[]",
+      "database",
+      "database",
+      "inTransaction true",
+      "database",
+      "prepare ROLLBACK",
+      "run ROLLBACK[]"
+    ],
+    "result": {
+      "type": "Error",
+      "name": "Error",
+      "message": "database",
+      "code": "SQLITE_IOERR"
+    },
+    "open": false
+  },
+  "caught:18": {
+    "calls": [
+      "database",
+      "prepare BEGIN",
+      "run BEGIN[]",
+      "database",
+      "inTransaction true",
+      "database",
+      "prepare SAVEPOINT sp1",
+      "run SAVEPOINT sp1[]",
+      "database",
+      "inTransaction true",
+      "database",
+      "prepare ROLLBACK TO sp1",
+      "run ROLLBACK TO sp1[]",
+      "database",
+      "prepare RELEASE sp1",
+      "run RELEASE sp1[]",
+      "database",
+      "inTransaction true",
+      "database",
+      "inTransaction true",
+      "database",
+      "prepare ROLLBACK",
+      "run ROLLBACK[]"
+    ],
+    "result": {
+      "type": "Error",
+      "name": "Error",
+      "message": "inTransaction true",
+      "code": "SQLITE_IOERR"
+    },
+    "open": false
+  },
+  "caught:19": {
+    "calls": [
+      "database",
+      "prepare BEGIN",
+      "run BEGIN[]",
+      "database",
+      "inTransaction true",
+      "database",
+      "prepare SAVEPOINT sp1",
+      "run SAVEPOINT sp1[]",
+      "database",
+      "inTransaction true",
+      "database",
+      "prepare ROLLBACK TO sp1",
+      "run ROLLBACK TO sp1[]",
+      "database",
+      "prepare RELEASE sp1",
+      "run RELEASE sp1[]",
+      "database",
+      "inTransaction true",
+      "database",
+      "database",
+      "inTransaction true",
+      "database",
+      "prepare ROLLBACK",
+      "run ROLLBACK[]"
+    ],
+    "result": {
+      "type": "Error",
+      "name": "Error",
+      "message": "database",
+      "code": "SQLITE_IOERR"
+    },
+    "open": false
+  },
+  "caught:20": {
+    "calls": [
+      "database",
+      "prepare BEGIN",
+      "run BEGIN[]",
+      "database",
+      "inTransaction true",
+      "database",
+      "prepare SAVEPOINT sp1",
+      "run SAVEPOINT sp1[]",
+      "database",
+      "inTransaction true",
+      "database",
+      "prepare ROLLBACK TO sp1",
+      "run ROLLBACK TO sp1[]",
+      "database",
+      "prepare RELEASE sp1",
+      "run RELEASE sp1[]",
+      "database",
+      "inTransaction true",
+      "database",
+      "prepare SELECT ? AS n",
+      "database",
+      "inTransaction true",
+      "database",
+      "prepare ROLLBACK",
+      "run ROLLBACK[]"
+    ],
+    "result": {
+      "type": "Error",
+      "name": "Error",
+      "message": "prepare SELECT ? AS n",
+      "code": "SQLITE_IOERR"
+    },
+    "open": false
+  },
+  "caught:21": {
+    "calls": [
+      "database",
+      "prepare BEGIN",
+      "run BEGIN[]",
+      "database",
+      "inTransaction true",
+      "database",
+      "prepare SAVEPOINT sp1",
+      "run SAVEPOINT sp1[]",
+      "database",
+      "inTransaction true",
+      "database",
+      "prepare ROLLBACK TO sp1",
+      "run ROLLBACK TO sp1[]",
+      "database",
+      "prepare RELEASE sp1",
+      "run RELEASE sp1[]",
+      "database",
+      "inTransaction true",
+      "database",
+      "prepare SELECT ? AS n",
+      "all SELECT ? AS n[1]",
+      "database",
+      "inTransaction true",
+      "database",
+      "prepare ROLLBACK",
+      "run ROLLBACK[]"
+    ],
+    "result": {
+      "type": "Error",
+      "name": "Error",
+      "message": "all SELECT ? AS n[1]",
+      "code": "SQLITE_IOERR"
+    },
+    "open": false
+  },
+  "caught:22": {
+    "calls": [
+      "database",
+      "prepare BEGIN",
+      "run BEGIN[]",
+      "database",
+      "inTransaction true",
+      "database",
+      "prepare SAVEPOINT sp1",
+      "run SAVEPOINT sp1[]",
+      "database",
+      "inTransaction true",
+      "database",
+      "prepare ROLLBACK TO sp1",
+      "run ROLLBACK TO sp1[]",
+      "database",
+      "prepare RELEASE sp1",
+      "run RELEASE sp1[]",
+      "database",
+      "inTransaction true",
+      "database",
+      "prepare SELECT ? AS n",
+      "all SELECT ? AS n[1]",
+      "database"
+    ],
+    "result": {
+      "type": "Error",
+      "name": "Error",
+      "message": "database",
+      "code": "SQLITE_IOERR"
+    },
+    "open": true
+  },
+  "caught:23": {
+    "calls": [
+      "database",
+      "prepare BEGIN",
+      "run BEGIN[]",
+      "database",
+      "inTransaction true",
+      "database",
+      "prepare SAVEPOINT sp1",
+      "run SAVEPOINT sp1[]",
+      "database",
+      "inTransaction true",
+      "database",
+      "prepare ROLLBACK TO sp1",
+      "run ROLLBACK TO sp1[]",
+      "database",
+      "prepare RELEASE sp1",
+      "run RELEASE sp1[]",
+      "database",
+      "inTransaction true",
+      "database",
+      "prepare SELECT ? AS n",
+      "all SELECT ? AS n[1]",
+      "database",
+      "inTransaction true"
+    ],
+    "result": {
+      "type": "Error",
+      "name": "Error",
+      "message": "inTransaction true",
+      "code": "SQLITE_IOERR"
+    },
+    "open": true
+  },
+  "caught:24": {
+    "calls": [
+      "database",
+      "prepare BEGIN",
+      "run BEGIN[]",
+      "database",
+      "inTransaction true",
+      "database",
+      "prepare SAVEPOINT sp1",
+      "run SAVEPOINT sp1[]",
+      "database",
+      "inTransaction true",
+      "database",
+      "prepare ROLLBACK TO sp1",
+      "run ROLLBACK TO sp1[]",
+      "database",
+      "prepare RELEASE sp1",
+      "run RELEASE sp1[]",
+      "database",
+      "inTransaction true",
+      "database",
+      "prepare SELECT ? AS n",
+      "all SELECT ? AS n[1]",
+      "database",
+      "inTransaction true",
+      "database",
+      "database",
+      "inTransaction true",
+      "database",
+      "prepare ROLLBACK",
+      "run ROLLBACK[]"
+    ],
+    "result": {
+      "type": "TxAbortedError",
+      "name": "TxAbortedError",
+      "message": "Транзакция снята базой данных: продолжать работу внутри неё нельзя, изменения не сохранены.",
+      "code": "transaction_aborted"
+    },
+    "open": false
+  },
+  "caught:25": {
+    "calls": [
+      "database",
+      "prepare BEGIN",
+      "run BEGIN[]",
+      "database",
+      "inTransaction true",
+      "database",
+      "prepare SAVEPOINT sp1",
+      "run SAVEPOINT sp1[]",
+      "database",
+      "inTransaction true",
+      "database",
+      "prepare ROLLBACK TO sp1",
+      "run ROLLBACK TO sp1[]",
+      "database",
+      "prepare RELEASE sp1",
+      "run RELEASE sp1[]",
+      "database",
+      "inTransaction true",
+      "database",
+      "prepare SELECT ? AS n",
+      "all SELECT ? AS n[1]",
+      "database",
+      "inTransaction true",
+      "database",
+      "prepare COMMIT",
+      "database",
+      "inTransaction true",
+      "database",
+      "prepare ROLLBACK",
+      "run ROLLBACK[]"
+    ],
+    "result": {
+      "type": "TxAbortedError",
+      "name": "TxAbortedError",
+      "message": "Транзакция снята базой данных: продолжать работу внутри неё нельзя, изменения не сохранены.",
+      "code": "transaction_aborted"
+    },
+    "open": false
+  },
+  "caught:26": {
+    "calls": [
+      "database",
+      "prepare BEGIN",
+      "run BEGIN[]",
+      "database",
+      "inTransaction true",
+      "database",
+      "prepare SAVEPOINT sp1",
+      "run SAVEPOINT sp1[]",
+      "database",
+      "inTransaction true",
+      "database",
+      "prepare ROLLBACK TO sp1",
+      "run ROLLBACK TO sp1[]",
+      "database",
+      "prepare RELEASE sp1",
+      "run RELEASE sp1[]",
+      "database",
+      "inTransaction true",
+      "database",
+      "prepare SELECT ? AS n",
+      "all SELECT ? AS n[1]",
+      "database",
+      "inTransaction true",
+      "database",
+      "prepare COMMIT",
+      "run COMMIT[]",
+      "database",
+      "inTransaction true",
+      "database",
+      "prepare ROLLBACK",
+      "run ROLLBACK[]"
+    ],
+    "result": {
+      "type": "TxAbortedError",
+      "name": "TxAbortedError",
+      "message": "Транзакция снята базой данных: продолжать работу внутри неё нельзя, изменения не сохранены.",
+      "code": "transaction_aborted"
+    },
+    "open": false
+  },
+  "uncaught": {
+    "calls": [
+      "database",
+      "prepare BEGIN",
+      "run BEGIN[]",
+      "database",
+      "inTransaction true",
+      "database",
+      "prepare SAVEPOINT sp1",
+      "run SAVEPOINT sp1[]",
+      "database",
+      "inTransaction true",
+      "database",
+      "prepare ROLLBACK TO sp1",
+      "run ROLLBACK TO sp1[]",
+      "database",
+      "prepare RELEASE sp1",
+      "run RELEASE sp1[]",
+      "database",
+      "inTransaction true",
+      "database",
+      "prepare ROLLBACK",
+      "run ROLLBACK[]"
+    ],
+    "result": {
+      "type": "Error",
+      "name": "Error",
+      "message": "body"
+    },
+    "open": false
+  },
+  "uncaught:1": {
+    "calls": [
+      "database"
+    ],
+    "result": {
+      "type": "Error",
+      "name": "Error",
+      "message": "database",
+      "code": "SQLITE_IOERR"
+    },
+    "open": false
+  },
+  "uncaught:2": {
+    "calls": [
+      "database",
+      "prepare BEGIN"
+    ],
+    "result": {
+      "type": "Error",
+      "name": "Error",
+      "message": "prepare BEGIN",
+      "code": "SQLITE_IOERR"
+    },
+    "open": false
+  },
+  "uncaught:3": {
+    "calls": [
+      "database",
+      "prepare BEGIN",
+      "run BEGIN[]"
+    ],
+    "result": {
+      "type": "Error",
+      "name": "Error",
+      "message": "run BEGIN[]",
+      "code": "SQLITE_IOERR"
+    },
+    "open": false
+  },
+  "uncaught:4": {
+    "calls": [
+      "database",
+      "prepare BEGIN",
+      "run BEGIN[]",
+      "database",
+      "database",
+      "inTransaction true",
+      "database",
+      "prepare ROLLBACK",
+      "run ROLLBACK[]"
+    ],
+    "result": {
+      "type": "Error",
+      "name": "Error",
+      "message": "database",
+      "code": "SQLITE_IOERR"
+    },
+    "open": false
+  },
+  "uncaught:5": {
+    "calls": [
+      "database",
+      "prepare BEGIN",
+      "run BEGIN[]",
+      "database",
+      "inTransaction true",
+      "database",
+      "inTransaction true",
+      "database",
+      "prepare ROLLBACK",
+      "run ROLLBACK[]"
+    ],
+    "result": {
+      "type": "Error",
+      "name": "Error",
+      "message": "inTransaction true",
+      "code": "SQLITE_IOERR"
+    },
+    "open": false
+  },
+  "uncaught:6": {
+    "calls": [
+      "database",
+      "prepare BEGIN",
+      "run BEGIN[]",
+      "database",
+      "inTransaction true",
+      "database",
+      "database",
+      "inTransaction true",
+      "database",
+      "prepare ROLLBACK",
+      "run ROLLBACK[]"
+    ],
+    "result": {
+      "type": "Error",
+      "name": "Error",
+      "message": "database",
+      "code": "SQLITE_IOERR"
+    },
+    "open": false
+  },
+  "uncaught:7": {
+    "calls": [
+      "database",
+      "prepare BEGIN",
+      "run BEGIN[]",
+      "database",
+      "inTransaction true",
+      "database",
+      "prepare SAVEPOINT sp1",
+      "database",
+      "inTransaction true",
+      "database",
+      "prepare ROLLBACK",
+      "run ROLLBACK[]"
+    ],
+    "result": {
+      "type": "Error",
+      "name": "Error",
+      "message": "prepare SAVEPOINT sp1",
+      "code": "SQLITE_IOERR"
+    },
+    "open": false
+  },
+  "uncaught:8": {
+    "calls": [
+      "database",
+      "prepare BEGIN",
+      "run BEGIN[]",
+      "database",
+      "inTransaction true",
+      "database",
+      "prepare SAVEPOINT sp1",
+      "run SAVEPOINT sp1[]",
+      "database",
+      "inTransaction true",
+      "database",
+      "prepare ROLLBACK",
+      "run ROLLBACK[]"
+    ],
+    "result": {
+      "type": "Error",
+      "name": "Error",
+      "message": "run SAVEPOINT sp1[]",
+      "code": "SQLITE_IOERR"
+    },
+    "open": false
+  },
+  "uncaught:9": {
+    "calls": [
+      "database",
+      "prepare BEGIN",
+      "run BEGIN[]",
+      "database",
+      "inTransaction true",
+      "database",
+      "prepare SAVEPOINT sp1",
+      "run SAVEPOINT sp1[]",
+      "database",
+      "database",
+      "inTransaction true",
+      "database",
+      "prepare ROLLBACK",
+      "run ROLLBACK[]"
+    ],
+    "result": {
+      "type": "Error",
+      "name": "Error",
+      "message": "database",
+      "code": "SQLITE_IOERR"
+    },
+    "open": false
+  },
+  "uncaught:10": {
+    "calls": [
+      "database",
+      "prepare BEGIN",
+      "run BEGIN[]",
+      "database",
+      "inTransaction true",
+      "database",
+      "prepare SAVEPOINT sp1",
+      "run SAVEPOINT sp1[]",
+      "database",
+      "inTransaction true",
+      "database",
+      "inTransaction true",
+      "database",
+      "prepare ROLLBACK",
+      "run ROLLBACK[]"
+    ],
+    "result": {
+      "type": "Error",
+      "name": "Error",
+      "message": "inTransaction true",
+      "code": "SQLITE_IOERR"
+    },
+    "open": false
+  },
+  "uncaught:11": {
+    "calls": [
+      "database",
+      "prepare BEGIN",
+      "run BEGIN[]",
+      "database",
+      "inTransaction true",
+      "database",
+      "prepare SAVEPOINT sp1",
+      "run SAVEPOINT sp1[]",
+      "database",
+      "inTransaction true",
+      "database",
+      "database",
+      "inTransaction true",
+      "database",
+      "prepare ROLLBACK",
+      "run ROLLBACK[]"
+    ],
+    "result": {
+      "type": "Error",
+      "name": "Error",
+      "message": "database",
+      "code": "SQLITE_IOERR"
+    },
+    "open": false
+  },
+  "uncaught:12": {
+    "calls": [
+      "database",
+      "prepare BEGIN",
+      "run BEGIN[]",
+      "database",
+      "inTransaction true",
+      "database",
+      "prepare SAVEPOINT sp1",
+      "run SAVEPOINT sp1[]",
+      "database",
+      "inTransaction true",
+      "database",
+      "prepare ROLLBACK TO sp1",
+      "database",
+      "inTransaction true",
+      "database",
+      "prepare ROLLBACK",
+      "run ROLLBACK[]"
+    ],
+    "result": {
+      "type": "Error",
+      "name": "Error",
+      "message": "prepare ROLLBACK TO sp1",
+      "code": "SQLITE_IOERR"
+    },
+    "open": false
+  },
+  "uncaught:13": {
+    "calls": [
+      "database",
+      "prepare BEGIN",
+      "run BEGIN[]",
+      "database",
+      "inTransaction true",
+      "database",
+      "prepare SAVEPOINT sp1",
+      "run SAVEPOINT sp1[]",
+      "database",
+      "inTransaction true",
+      "database",
+      "prepare ROLLBACK TO sp1",
+      "run ROLLBACK TO sp1[]",
+      "database",
+      "inTransaction true",
+      "database",
+      "prepare ROLLBACK",
+      "run ROLLBACK[]"
+    ],
+    "result": {
+      "type": "Error",
+      "name": "Error",
+      "message": "run ROLLBACK TO sp1[]",
+      "code": "SQLITE_IOERR"
+    },
+    "open": false
+  },
+  "uncaught:14": {
+    "calls": [
+      "database",
+      "prepare BEGIN",
+      "run BEGIN[]",
+      "database",
+      "inTransaction true",
+      "database",
+      "prepare SAVEPOINT sp1",
+      "run SAVEPOINT sp1[]",
+      "database",
+      "inTransaction true",
+      "database",
+      "prepare ROLLBACK TO sp1",
+      "run ROLLBACK TO sp1[]",
+      "database",
+      "database",
+      "inTransaction true",
+      "database",
+      "prepare ROLLBACK",
+      "run ROLLBACK[]"
+    ],
+    "result": {
+      "type": "Error",
+      "name": "Error",
+      "message": "database",
+      "code": "SQLITE_IOERR"
+    },
+    "open": false
+  },
+  "uncaught:15": {
+    "calls": [
+      "database",
+      "prepare BEGIN",
+      "run BEGIN[]",
+      "database",
+      "inTransaction true",
+      "database",
+      "prepare SAVEPOINT sp1",
+      "run SAVEPOINT sp1[]",
+      "database",
+      "inTransaction true",
+      "database",
+      "prepare ROLLBACK TO sp1",
+      "run ROLLBACK TO sp1[]",
+      "database",
+      "prepare RELEASE sp1",
+      "database",
+      "inTransaction true",
+      "database",
+      "prepare ROLLBACK",
+      "run ROLLBACK[]"
+    ],
+    "result": {
+      "type": "Error",
+      "name": "Error",
+      "message": "prepare RELEASE sp1",
+      "code": "SQLITE_IOERR"
+    },
+    "open": false
+  },
+  "uncaught:16": {
+    "calls": [
+      "database",
+      "prepare BEGIN",
+      "run BEGIN[]",
+      "database",
+      "inTransaction true",
+      "database",
+      "prepare SAVEPOINT sp1",
+      "run SAVEPOINT sp1[]",
+      "database",
+      "inTransaction true",
+      "database",
+      "prepare ROLLBACK TO sp1",
+      "run ROLLBACK TO sp1[]",
+      "database",
+      "prepare RELEASE sp1",
+      "run RELEASE sp1[]",
+      "database",
+      "inTransaction true",
+      "database",
+      "prepare ROLLBACK",
+      "run ROLLBACK[]"
+    ],
+    "result": {
+      "type": "Error",
+      "name": "Error",
+      "message": "run RELEASE sp1[]",
+      "code": "SQLITE_IOERR"
+    },
+    "open": false
+  },
+  "uncaught:17": {
+    "calls": [
+      "database",
+      "prepare BEGIN",
+      "run BEGIN[]",
+      "database",
+      "inTransaction true",
+      "database",
+      "prepare SAVEPOINT sp1",
+      "run SAVEPOINT sp1[]",
+      "database",
+      "inTransaction true",
+      "database",
+      "prepare ROLLBACK TO sp1",
+      "run ROLLBACK TO sp1[]",
+      "database",
+      "prepare RELEASE sp1",
+      "run RELEASE sp1[]",
+      "database"
+    ],
+    "result": {
+      "type": "Error",
+      "name": "Error",
+      "message": "database",
+      "code": "SQLITE_IOERR"
+    },
+    "open": true
+  },
+  "uncaught:18": {
+    "calls": [
+      "database",
+      "prepare BEGIN",
+      "run BEGIN[]",
+      "database",
+      "inTransaction true",
+      "database",
+      "prepare SAVEPOINT sp1",
+      "run SAVEPOINT sp1[]",
+      "database",
+      "inTransaction true",
+      "database",
+      "prepare ROLLBACK TO sp1",
+      "run ROLLBACK TO sp1[]",
+      "database",
+      "prepare RELEASE sp1",
+      "run RELEASE sp1[]",
+      "database",
+      "inTransaction true"
+    ],
+    "result": {
+      "type": "Error",
+      "name": "Error",
+      "message": "inTransaction true",
+      "code": "SQLITE_IOERR"
+    },
+    "open": true
+  },
+  "uncaught:19": {
+    "calls": [
+      "database",
+      "prepare BEGIN",
+      "run BEGIN[]",
+      "database",
+      "inTransaction true",
+      "database",
+      "prepare SAVEPOINT sp1",
+      "run SAVEPOINT sp1[]",
+      "database",
+      "inTransaction true",
+      "database",
+      "prepare ROLLBACK TO sp1",
+      "run ROLLBACK TO sp1[]",
+      "database",
+      "prepare RELEASE sp1",
+      "run RELEASE sp1[]",
+      "database",
+      "inTransaction true",
+      "database"
+    ],
+    "result": {
+      "type": "Error",
+      "name": "Error",
+      "message": "database",
+      "code": "SQLITE_IOERR"
+    },
+    "open": true
+  },
+  "uncaught:20": {
+    "calls": [
+      "database",
+      "prepare BEGIN",
+      "run BEGIN[]",
+      "database",
+      "inTransaction true",
+      "database",
+      "prepare SAVEPOINT sp1",
+      "run SAVEPOINT sp1[]",
+      "database",
+      "inTransaction true",
+      "database",
+      "prepare ROLLBACK TO sp1",
+      "run ROLLBACK TO sp1[]",
+      "database",
+      "prepare RELEASE sp1",
+      "run RELEASE sp1[]",
+      "database",
+      "inTransaction true",
+      "database",
+      "prepare ROLLBACK"
+    ],
+    "result": {
+      "type": "Error",
+      "name": "Error",
+      "message": "prepare ROLLBACK",
+      "code": "SQLITE_IOERR"
+    },
+    "open": true
+  },
+  "uncaught:21": {
+    "calls": [
+      "database",
+      "prepare BEGIN",
+      "run BEGIN[]",
+      "database",
+      "inTransaction true",
+      "database",
+      "prepare SAVEPOINT sp1",
+      "run SAVEPOINT sp1[]",
+      "database",
+      "inTransaction true",
+      "database",
+      "prepare ROLLBACK TO sp1",
+      "run ROLLBACK TO sp1[]",
+      "database",
+      "prepare RELEASE sp1",
+      "run RELEASE sp1[]",
+      "database",
+      "inTransaction true",
+      "database",
+      "prepare ROLLBACK",
+      "run ROLLBACK[]"
+    ],
+    "result": {
+      "type": "Error",
+      "name": "Error",
+      "message": "run ROLLBACK[]",
+      "code": "SQLITE_IOERR"
+    },
+    "open": true
+  },
+  "queries": {
+    "calls": [
+      "database",
+      "prepare SELECT ? AS n",
+      "reader SELECT ? AS n",
+      "all SELECT ? AS n[0]",
+      "database",
+      "all SELECT ? AS n[1]",
+      "database",
+      "get SELECT ? AS n[null]",
+      "database",
+      "prepare SELECT ? AS n",
+      "all SELECT ? AS n[]",
+      "database",
+      "prepare INSERT INTO t VALUES (?)",
+      "reader INSERT INTO t VALUES (?)",
+      "run INSERT INTO t VALUES (?)[\"x\"]"
+    ],
+    "result": {
+      "value": [
+        [
+          {
+            "changes": 0,
+            "lastInsertRowid": 0
+          },
+          [
+            {
+              "n": 1
+            }
+          ],
+          {
+            "n": 0
+          }
+        ],
+        [
+          {
+            "n": 1
+          }
+        ],
+        {
+          "changes": 1,
+          "lastInsertRowid": 42
+        }
+      ]
+    },
+    "open": false
+  },
+  "queries:1": {
+    "calls": [
+      "database"
+    ],
+    "result": {
+      "type": "Error",
+      "name": "Error",
+      "message": "database",
+      "code": "SQLITE_IOERR"
+    },
+    "open": false
+  },
+  "queries:2": {
+    "calls": [
+      "database",
+      "prepare SELECT ? AS n"
+    ],
+    "result": {
+      "type": "Error",
+      "name": "Error",
+      "message": "prepare SELECT ? AS n",
+      "code": "SQLITE_IOERR"
+    },
+    "open": false
+  },
+  "queries:3": {
+    "calls": [
+      "database",
+      "prepare SELECT ? AS n",
+      "reader SELECT ? AS n"
+    ],
+    "result": {
+      "type": "Error",
+      "name": "Error",
+      "message": "reader SELECT ? AS n",
+      "code": "SQLITE_IOERR"
+    },
+    "open": false
+  },
+  "queries:4": {
+    "calls": [
+      "database",
+      "prepare SELECT ? AS n",
+      "reader SELECT ? AS n",
+      "all SELECT ? AS n[0]"
+    ],
+    "result": {
+      "type": "Error",
+      "name": "Error",
+      "message": "all SELECT ? AS n[0]",
+      "code": "SQLITE_IOERR"
+    },
+    "open": false
+  },
+  "queries:5": {
+    "calls": [
+      "database",
+      "prepare SELECT ? AS n",
+      "reader SELECT ? AS n",
+      "all SELECT ? AS n[0]",
+      "database"
+    ],
+    "result": {
+      "type": "Error",
+      "name": "Error",
+      "message": "database",
+      "code": "SQLITE_IOERR"
+    },
+    "open": false
+  },
+  "queries:6": {
+    "calls": [
+      "database",
+      "prepare SELECT ? AS n",
+      "reader SELECT ? AS n",
+      "all SELECT ? AS n[0]",
+      "database",
+      "all SELECT ? AS n[1]"
+    ],
+    "result": {
+      "type": "Error",
+      "name": "Error",
+      "message": "all SELECT ? AS n[1]",
+      "code": "SQLITE_IOERR"
+    },
+    "open": false
+  },
+  "queries:7": {
+    "calls": [
+      "database",
+      "prepare SELECT ? AS n",
+      "reader SELECT ? AS n",
+      "all SELECT ? AS n[0]",
+      "database",
+      "all SELECT ? AS n[1]",
+      "database"
+    ],
+    "result": {
+      "type": "Error",
+      "name": "Error",
+      "message": "database",
+      "code": "SQLITE_IOERR"
+    },
+    "open": false
+  },
+  "queries:8": {
+    "calls": [
+      "database",
+      "prepare SELECT ? AS n",
+      "reader SELECT ? AS n",
+      "all SELECT ? AS n[0]",
+      "database",
+      "all SELECT ? AS n[1]",
+      "database",
+      "get SELECT ? AS n[null]"
+    ],
+    "result": {
+      "type": "Error",
+      "name": "Error",
+      "message": "get SELECT ? AS n[null]",
+      "code": "SQLITE_IOERR"
+    },
+    "open": false
+  },
+  "queries:9": {
+    "calls": [
+      "database",
+      "prepare SELECT ? AS n",
+      "reader SELECT ? AS n",
+      "all SELECT ? AS n[0]",
+      "database",
+      "all SELECT ? AS n[1]",
+      "database",
+      "get SELECT ? AS n[null]",
+      "database"
+    ],
+    "result": {
+      "type": "Error",
+      "name": "Error",
+      "message": "database",
+      "code": "SQLITE_IOERR"
+    },
+    "open": false
+  },
+  "queries:10": {
+    "calls": [
+      "database",
+      "prepare SELECT ? AS n",
+      "reader SELECT ? AS n",
+      "all SELECT ? AS n[0]",
+      "database",
+      "all SELECT ? AS n[1]",
+      "database",
+      "get SELECT ? AS n[null]",
+      "database",
+      "prepare SELECT ? AS n"
+    ],
+    "result": {
+      "type": "Error",
+      "name": "Error",
+      "message": "prepare SELECT ? AS n",
+      "code": "SQLITE_IOERR"
+    },
+    "open": false
+  },
+  "queries:11": {
+    "calls": [
+      "database",
+      "prepare SELECT ? AS n",
+      "reader SELECT ? AS n",
+      "all SELECT ? AS n[0]",
+      "database",
+      "all SELECT ? AS n[1]",
+      "database",
+      "get SELECT ? AS n[null]",
+      "database",
+      "prepare SELECT ? AS n",
+      "all SELECT ? AS n[]"
+    ],
+    "result": {
+      "type": "Error",
+      "name": "Error",
+      "message": "all SELECT ? AS n[]",
+      "code": "SQLITE_IOERR"
+    },
+    "open": false
+  },
+  "queries:12": {
+    "calls": [
+      "database",
+      "prepare SELECT ? AS n",
+      "reader SELECT ? AS n",
+      "all SELECT ? AS n[0]",
+      "database",
+      "all SELECT ? AS n[1]",
+      "database",
+      "get SELECT ? AS n[null]",
+      "database",
+      "prepare SELECT ? AS n",
+      "all SELECT ? AS n[]",
+      "database"
+    ],
+    "result": {
+      "type": "Error",
+      "name": "Error",
+      "message": "database",
+      "code": "SQLITE_IOERR"
+    },
+    "open": false
+  },
+  "queries:13": {
+    "calls": [
+      "database",
+      "prepare SELECT ? AS n",
+      "reader SELECT ? AS n",
+      "all SELECT ? AS n[0]",
+      "database",
+      "all SELECT ? AS n[1]",
+      "database",
+      "get SELECT ? AS n[null]",
+      "database",
+      "prepare SELECT ? AS n",
+      "all SELECT ? AS n[]",
+      "database",
+      "prepare INSERT INTO t VALUES (?)"
+    ],
+    "result": {
+      "type": "Error",
+      "name": "Error",
+      "message": "prepare INSERT INTO t VALUES (?)",
+      "code": "SQLITE_IOERR"
+    },
+    "open": false
+  },
+  "queries:14": {
+    "calls": [
+      "database",
+      "prepare SELECT ? AS n",
+      "reader SELECT ? AS n",
+      "all SELECT ? AS n[0]",
+      "database",
+      "all SELECT ? AS n[1]",
+      "database",
+      "get SELECT ? AS n[null]",
+      "database",
+      "prepare SELECT ? AS n",
+      "all SELECT ? AS n[]",
+      "database",
+      "prepare INSERT INTO t VALUES (?)",
+      "reader INSERT INTO t VALUES (?)"
+    ],
+    "result": {
+      "type": "Error",
+      "name": "Error",
+      "message": "reader INSERT INTO t VALUES (?)",
+      "code": "SQLITE_IOERR"
+    },
+    "open": false
+  },
+  "queries:15": {
+    "calls": [
+      "database",
+      "prepare SELECT ? AS n",
+      "reader SELECT ? AS n",
+      "all SELECT ? AS n[0]",
+      "database",
+      "all SELECT ? AS n[1]",
+      "database",
+      "get SELECT ? AS n[null]",
+      "database",
+      "prepare SELECT ? AS n",
+      "all SELECT ? AS n[]",
+      "database",
+      "prepare INSERT INTO t VALUES (?)",
+      "reader INSERT INTO t VALUES (?)",
+      "run INSERT INTO t VALUES (?)[\"x\"]"
+    ],
+    "result": {
+      "type": "Error",
+      "name": "Error",
+      "message": "run INSERT INTO t VALUES (?)[\"x\"]",
+      "code": "SQLITE_IOERR"
+    },
+    "open": false
+  },
+  "migrations": {
+    "calls": [
+      "database",
+      "prepare WITH journal_objects AS (\n  SELECT 'main' AS catalog, type AS object, name, tbl_name FROM main.sqlite_master\n  UNION ALL\n  SELECT 'temp', type, name, tbl_name FROM temp.sqlite_master\n), matched AS (\n  SELECT o.catalog, o.object, t.type AS kind, t.wr, t.strict,\n         CASE WHEN o.catalog='main' AND o.object='table' AND t.type='table' THEN o.name END AS target\n  FROM journal_objects o LEFT JOIN pragma_table_list t ON t.schema=o.catalog AND t.name=o.name COLLATE NOCASE\n  WHERE o.name='_bb_migrations' COLLATE NOCASE\n     OR (o.object IN ('index','trigger') AND o.tbl_name='_bb_migrations' COLLATE NOCASE)\n)\nSELECT m.catalog, m.object, m.kind, m.wr, m.strict,\n       EXISTS(SELECT 1 FROM pragma_foreign_key_list(m.target,'main')) AS fk,\n       c.cid, c.name, upper(c.type) AS type, c.\"notnull\", c.pk, c.hidden, c.dflt_value\nFROM matched m LEFT JOIN pragma_table_xinfo(m.target,'main') c\nORDER BY c.cid",
+      "all WITH journal_objects AS (\n  SELECT 'main' AS catalog, type AS object, name, tbl_name FROM main.sqlite_master\n  UNION ALL\n  SELECT 'temp', type, name, tbl_name FROM temp.sqlite_master\n), matched AS (\n  SELECT o.catalog, o.object, t.type AS kind, t.wr, t.strict,\n         CASE WHEN o.catalog='main' AND o.object='table' AND t.type='table' THEN o.name END AS target\n  FROM journal_objects o LEFT JOIN pragma_table_list t ON t.schema=o.catalog AND t.name=o.name COLLATE NOCASE\n  WHERE o.name='_bb_migrations' COLLATE NOCASE\n     OR (o.object IN ('index','trigger') AND o.tbl_name='_bb_migrations' COLLATE NOCASE)\n)\nSELECT m.catalog, m.object, m.kind, m.wr, m.strict,\n       EXISTS(SELECT 1 FROM pragma_foreign_key_list(m.target,'main')) AS fk,\n       c.cid, c.name, upper(c.type) AS type, c.\"notnull\", c.pk, c.hidden, c.dflt_value\nFROM matched m LEFT JOIN pragma_table_xinfo(m.target,'main') c\nORDER BY c.cid[]",
+      "database",
+      "migrate true[]",
+      "database",
+      "all WITH journal_objects AS (\n  SELECT 'main' AS catalog, type AS object, name, tbl_name FROM main.sqlite_master\n  UNION ALL\n  SELECT 'temp', type, name, tbl_name FROM temp.sqlite_master\n), matched AS (\n  SELECT o.catalog, o.object, t.type AS kind, t.wr, t.strict,\n         CASE WHEN o.catalog='main' AND o.object='table' AND t.type='table' THEN o.name END AS target\n  FROM journal_objects o LEFT JOIN pragma_table_list t ON t.schema=o.catalog AND t.name=o.name COLLATE NOCASE\n  WHERE o.name='_bb_migrations' COLLATE NOCASE\n     OR (o.object IN ('index','trigger') AND o.tbl_name='_bb_migrations' COLLATE NOCASE)\n)\nSELECT m.catalog, m.object, m.kind, m.wr, m.strict,\n       EXISTS(SELECT 1 FROM pragma_foreign_key_list(m.target,'main')) AS fk,\n       c.cid, c.name, upper(c.type) AS type, c.\"notnull\", c.pk, c.hidden, c.dflt_value\nFROM matched m LEFT JOIN pragma_table_xinfo(m.target,'main') c\nORDER BY c.cid[]",
+      "database",
+      "prepare SELECT id FROM main._bb_migrations ORDER BY id",
+      "all SELECT id FROM main._bb_migrations ORDER BY id[]",
+      "database",
+      "migrate true[\"A\"]",
+      "database",
+      "all WITH journal_objects AS (\n  SELECT 'main' AS catalog, type AS object, name, tbl_name FROM main.sqlite_master\n  UNION ALL\n  SELECT 'temp', type, name, tbl_name FROM temp.sqlite_master\n), matched AS (\n  SELECT o.catalog, o.object, t.type AS kind, t.wr, t.strict,\n         CASE WHEN o.catalog='main' AND o.object='table' AND t.type='table' THEN o.name END AS target\n  FROM journal_objects o LEFT JOIN pragma_table_list t ON t.schema=o.catalog AND t.name=o.name COLLATE NOCASE\n  WHERE o.name='_bb_migrations' COLLATE NOCASE\n     OR (o.object IN ('index','trigger') AND o.tbl_name='_bb_migrations' COLLATE NOCASE)\n)\nSELECT m.catalog, m.object, m.kind, m.wr, m.strict,\n       EXISTS(SELECT 1 FROM pragma_foreign_key_list(m.target,'main')) AS fk,\n       c.cid, c.name, upper(c.type) AS type, c.\"notnull\", c.pk, c.hidden, c.dflt_value\nFROM matched m LEFT JOIN pragma_table_xinfo(m.target,'main') c\nORDER BY c.cid[]",
+      "database",
+      "all SELECT id FROM main._bb_migrations ORDER BY id[]"
+    ],
+    "result": {
+      "value": [
+        0,
+        0,
+        1
+      ]
+    },
+    "open": false
+  },
+  "migrations:1": {
+    "calls": [
+      "database"
+    ],
+    "result": {
+      "type": "Error",
+      "name": "Error",
+      "message": "database",
+      "code": "SQLITE_IOERR"
+    },
+    "open": false
+  },
+  "migrations:2": {
+    "calls": [
+      "database",
+      "prepare WITH journal_objects AS (\n  SELECT 'main' AS catalog, type AS object, name, tbl_name FROM main.sqlite_master\n  UNION ALL\n  SELECT 'temp', type, name, tbl_name FROM temp.sqlite_master\n), matched AS (\n  SELECT o.catalog, o.object, t.type AS kind, t.wr, t.strict,\n         CASE WHEN o.catalog='main' AND o.object='table' AND t.type='table' THEN o.name END AS target\n  FROM journal_objects o LEFT JOIN pragma_table_list t ON t.schema=o.catalog AND t.name=o.name COLLATE NOCASE\n  WHERE o.name='_bb_migrations' COLLATE NOCASE\n     OR (o.object IN ('index','trigger') AND o.tbl_name='_bb_migrations' COLLATE NOCASE)\n)\nSELECT m.catalog, m.object, m.kind, m.wr, m.strict,\n       EXISTS(SELECT 1 FROM pragma_foreign_key_list(m.target,'main')) AS fk,\n       c.cid, c.name, upper(c.type) AS type, c.\"notnull\", c.pk, c.hidden, c.dflt_value\nFROM matched m LEFT JOIN pragma_table_xinfo(m.target,'main') c\nORDER BY c.cid"
+    ],
+    "result": {
+      "type": "Error",
+      "name": "Error",
+      "message": "prepare WITH journal_objects AS (\n  SELECT 'main' AS catalog, type AS object, name, tbl_name FROM main.sqlite_master\n  UNION ALL\n  SELECT 'temp', type, name, tbl_name FROM temp.sqlite_master\n), matched AS (\n  SELECT o.catalog, o.object, t.type AS kind, t.wr, t.strict,\n         CASE WHEN o.catalog='main' AND o.object='table' AND t.type='table' THEN o.name END AS target\n  FROM journal_objects o LEFT JOIN pragma_table_list t ON t.schema=o.catalog AND t.name=o.name COLLATE NOCASE\n  WHERE o.name='_bb_migrations' COLLATE NOCASE\n     OR (o.object IN ('index','trigger') AND o.tbl_name='_bb_migrations' COLLATE NOCASE)\n)\nSELECT m.catalog, m.object, m.kind, m.wr, m.strict,\n       EXISTS(SELECT 1 FROM pragma_foreign_key_list(m.target,'main')) AS fk,\n       c.cid, c.name, upper(c.type) AS type, c.\"notnull\", c.pk, c.hidden, c.dflt_value\nFROM matched m LEFT JOIN pragma_table_xinfo(m.target,'main') c\nORDER BY c.cid",
+      "code": "SQLITE_IOERR"
+    },
+    "open": false
+  },
+  "migrations:3": {
+    "calls": [
+      "database",
+      "prepare WITH journal_objects AS (\n  SELECT 'main' AS catalog, type AS object, name, tbl_name FROM main.sqlite_master\n  UNION ALL\n  SELECT 'temp', type, name, tbl_name FROM temp.sqlite_master\n), matched AS (\n  SELECT o.catalog, o.object, t.type AS kind, t.wr, t.strict,\n         CASE WHEN o.catalog='main' AND o.object='table' AND t.type='table' THEN o.name END AS target\n  FROM journal_objects o LEFT JOIN pragma_table_list t ON t.schema=o.catalog AND t.name=o.name COLLATE NOCASE\n  WHERE o.name='_bb_migrations' COLLATE NOCASE\n     OR (o.object IN ('index','trigger') AND o.tbl_name='_bb_migrations' COLLATE NOCASE)\n)\nSELECT m.catalog, m.object, m.kind, m.wr, m.strict,\n       EXISTS(SELECT 1 FROM pragma_foreign_key_list(m.target,'main')) AS fk,\n       c.cid, c.name, upper(c.type) AS type, c.\"notnull\", c.pk, c.hidden, c.dflt_value\nFROM matched m LEFT JOIN pragma_table_xinfo(m.target,'main') c\nORDER BY c.cid",
+      "all WITH journal_objects AS (\n  SELECT 'main' AS catalog, type AS object, name, tbl_name FROM main.sqlite_master\n  UNION ALL\n  SELECT 'temp', type, name, tbl_name FROM temp.sqlite_master\n), matched AS (\n  SELECT o.catalog, o.object, t.type AS kind, t.wr, t.strict,\n         CASE WHEN o.catalog='main' AND o.object='table' AND t.type='table' THEN o.name END AS target\n  FROM journal_objects o LEFT JOIN pragma_table_list t ON t.schema=o.catalog AND t.name=o.name COLLATE NOCASE\n  WHERE o.name='_bb_migrations' COLLATE NOCASE\n     OR (o.object IN ('index','trigger') AND o.tbl_name='_bb_migrations' COLLATE NOCASE)\n)\nSELECT m.catalog, m.object, m.kind, m.wr, m.strict,\n       EXISTS(SELECT 1 FROM pragma_foreign_key_list(m.target,'main')) AS fk,\n       c.cid, c.name, upper(c.type) AS type, c.\"notnull\", c.pk, c.hidden, c.dflt_value\nFROM matched m LEFT JOIN pragma_table_xinfo(m.target,'main') c\nORDER BY c.cid[]"
+    ],
+    "result": {
+      "type": "Error",
+      "name": "Error",
+      "message": "all WITH journal_objects AS (\n  SELECT 'main' AS catalog, type AS object, name, tbl_name FROM main.sqlite_master\n  UNION ALL\n  SELECT 'temp', type, name, tbl_name FROM temp.sqlite_master\n), matched AS (\n  SELECT o.catalog, o.object, t.type AS kind, t.wr, t.strict,\n         CASE WHEN o.catalog='main' AND o.object='table' AND t.type='table' THEN o.name END AS target\n  FROM journal_objects o LEFT JOIN pragma_table_list t ON t.schema=o.catalog AND t.name=o.name COLLATE NOCASE\n  WHERE o.name='_bb_migrations' COLLATE NOCASE\n     OR (o.object IN ('index','trigger') AND o.tbl_name='_bb_migrations' COLLATE NOCASE)\n)\nSELECT m.catalog, m.object, m.kind, m.wr, m.strict,\n       EXISTS(SELECT 1 FROM pragma_foreign_key_list(m.target,'main')) AS fk,\n       c.cid, c.name, upper(c.type) AS type, c.\"notnull\", c.pk, c.hidden, c.dflt_value\nFROM matched m LEFT JOIN pragma_table_xinfo(m.target,'main') c\nORDER BY c.cid[]",
+      "code": "SQLITE_IOERR"
+    },
+    "open": false
+  },
+  "migrations:4": {
+    "calls": [
+      "database",
+      "prepare WITH journal_objects AS (\n  SELECT 'main' AS catalog, type AS object, name, tbl_name FROM main.sqlite_master\n  UNION ALL\n  SELECT 'temp', type, name, tbl_name FROM temp.sqlite_master\n), matched AS (\n  SELECT o.catalog, o.object, t.type AS kind, t.wr, t.strict,\n         CASE WHEN o.catalog='main' AND o.object='table' AND t.type='table' THEN o.name END AS target\n  FROM journal_objects o LEFT JOIN pragma_table_list t ON t.schema=o.catalog AND t.name=o.name COLLATE NOCASE\n  WHERE o.name='_bb_migrations' COLLATE NOCASE\n     OR (o.object IN ('index','trigger') AND o.tbl_name='_bb_migrations' COLLATE NOCASE)\n)\nSELECT m.catalog, m.object, m.kind, m.wr, m.strict,\n       EXISTS(SELECT 1 FROM pragma_foreign_key_list(m.target,'main')) AS fk,\n       c.cid, c.name, upper(c.type) AS type, c.\"notnull\", c.pk, c.hidden, c.dflt_value\nFROM matched m LEFT JOIN pragma_table_xinfo(m.target,'main') c\nORDER BY c.cid",
+      "all WITH journal_objects AS (\n  SELECT 'main' AS catalog, type AS object, name, tbl_name FROM main.sqlite_master\n  UNION ALL\n  SELECT 'temp', type, name, tbl_name FROM temp.sqlite_master\n), matched AS (\n  SELECT o.catalog, o.object, t.type AS kind, t.wr, t.strict,\n         CASE WHEN o.catalog='main' AND o.object='table' AND t.type='table' THEN o.name END AS target\n  FROM journal_objects o LEFT JOIN pragma_table_list t ON t.schema=o.catalog AND t.name=o.name COLLATE NOCASE\n  WHERE o.name='_bb_migrations' COLLATE NOCASE\n     OR (o.object IN ('index','trigger') AND o.tbl_name='_bb_migrations' COLLATE NOCASE)\n)\nSELECT m.catalog, m.object, m.kind, m.wr, m.strict,\n       EXISTS(SELECT 1 FROM pragma_foreign_key_list(m.target,'main')) AS fk,\n       c.cid, c.name, upper(c.type) AS type, c.\"notnull\", c.pk, c.hidden, c.dflt_value\nFROM matched m LEFT JOIN pragma_table_xinfo(m.target,'main') c\nORDER BY c.cid[]",
+      "database"
+    ],
+    "result": {
+      "type": "Error",
+      "name": "Error",
+      "message": "database",
+      "code": "SQLITE_IOERR"
+    },
+    "open": false
+  },
+  "migrations:5": {
+    "calls": [
+      "database",
+      "prepare WITH journal_objects AS (\n  SELECT 'main' AS catalog, type AS object, name, tbl_name FROM main.sqlite_master\n  UNION ALL\n  SELECT 'temp', type, name, tbl_name FROM temp.sqlite_master\n), matched AS (\n  SELECT o.catalog, o.object, t.type AS kind, t.wr, t.strict,\n         CASE WHEN o.catalog='main' AND o.object='table' AND t.type='table' THEN o.name END AS target\n  FROM journal_objects o LEFT JOIN pragma_table_list t ON t.schema=o.catalog AND t.name=o.name COLLATE NOCASE\n  WHERE o.name='_bb_migrations' COLLATE NOCASE\n     OR (o.object IN ('index','trigger') AND o.tbl_name='_bb_migrations' COLLATE NOCASE)\n)\nSELECT m.catalog, m.object, m.kind, m.wr, m.strict,\n       EXISTS(SELECT 1 FROM pragma_foreign_key_list(m.target,'main')) AS fk,\n       c.cid, c.name, upper(c.type) AS type, c.\"notnull\", c.pk, c.hidden, c.dflt_value\nFROM matched m LEFT JOIN pragma_table_xinfo(m.target,'main') c\nORDER BY c.cid",
+      "all WITH journal_objects AS (\n  SELECT 'main' AS catalog, type AS object, name, tbl_name FROM main.sqlite_master\n  UNION ALL\n  SELECT 'temp', type, name, tbl_name FROM temp.sqlite_master\n), matched AS (\n  SELECT o.catalog, o.object, t.type AS kind, t.wr, t.strict,\n         CASE WHEN o.catalog='main' AND o.object='table' AND t.type='table' THEN o.name END AS target\n  FROM journal_objects o LEFT JOIN pragma_table_list t ON t.schema=o.catalog AND t.name=o.name COLLATE NOCASE\n  WHERE o.name='_bb_migrations' COLLATE NOCASE\n     OR (o.object IN ('index','trigger') AND o.tbl_name='_bb_migrations' COLLATE NOCASE)\n)\nSELECT m.catalog, m.object, m.kind, m.wr, m.strict,\n       EXISTS(SELECT 1 FROM pragma_foreign_key_list(m.target,'main')) AS fk,\n       c.cid, c.name, upper(c.type) AS type, c.\"notnull\", c.pk, c.hidden, c.dflt_value\nFROM matched m LEFT JOIN pragma_table_xinfo(m.target,'main') c\nORDER BY c.cid[]",
+      "database",
+      "migrate true[]"
+    ],
+    "result": {
+      "type": "Error",
+      "name": "Error",
+      "message": "migrate true[]",
+      "code": "SQLITE_IOERR"
+    },
+    "open": false
+  },
+  "migrations:6": {
+    "calls": [
+      "database",
+      "prepare WITH journal_objects AS (\n  SELECT 'main' AS catalog, type AS object, name, tbl_name FROM main.sqlite_master\n  UNION ALL\n  SELECT 'temp', type, name, tbl_name FROM temp.sqlite_master\n), matched AS (\n  SELECT o.catalog, o.object, t.type AS kind, t.wr, t.strict,\n         CASE WHEN o.catalog='main' AND o.object='table' AND t.type='table' THEN o.name END AS target\n  FROM journal_objects o LEFT JOIN pragma_table_list t ON t.schema=o.catalog AND t.name=o.name COLLATE NOCASE\n  WHERE o.name='_bb_migrations' COLLATE NOCASE\n     OR (o.object IN ('index','trigger') AND o.tbl_name='_bb_migrations' COLLATE NOCASE)\n)\nSELECT m.catalog, m.object, m.kind, m.wr, m.strict,\n       EXISTS(SELECT 1 FROM pragma_foreign_key_list(m.target,'main')) AS fk,\n       c.cid, c.name, upper(c.type) AS type, c.\"notnull\", c.pk, c.hidden, c.dflt_value\nFROM matched m LEFT JOIN pragma_table_xinfo(m.target,'main') c\nORDER BY c.cid",
+      "all WITH journal_objects AS (\n  SELECT 'main' AS catalog, type AS object, name, tbl_name FROM main.sqlite_master\n  UNION ALL\n  SELECT 'temp', type, name, tbl_name FROM temp.sqlite_master\n), matched AS (\n  SELECT o.catalog, o.object, t.type AS kind, t.wr, t.strict,\n         CASE WHEN o.catalog='main' AND o.object='table' AND t.type='table' THEN o.name END AS target\n  FROM journal_objects o LEFT JOIN pragma_table_list t ON t.schema=o.catalog AND t.name=o.name COLLATE NOCASE\n  WHERE o.name='_bb_migrations' COLLATE NOCASE\n     OR (o.object IN ('index','trigger') AND o.tbl_name='_bb_migrations' COLLATE NOCASE)\n)\nSELECT m.catalog, m.object, m.kind, m.wr, m.strict,\n       EXISTS(SELECT 1 FROM pragma_foreign_key_list(m.target,'main')) AS fk,\n       c.cid, c.name, upper(c.type) AS type, c.\"notnull\", c.pk, c.hidden, c.dflt_value\nFROM matched m LEFT JOIN pragma_table_xinfo(m.target,'main') c\nORDER BY c.cid[]",
+      "database",
+      "migrate true[]",
+      "database"
+    ],
+    "result": {
+      "type": "Error",
+      "name": "Error",
+      "message": "database",
+      "code": "SQLITE_IOERR"
+    },
+    "open": false
+  },
+  "migrations:7": {
+    "calls": [
+      "database",
+      "prepare WITH journal_objects AS (\n  SELECT 'main' AS catalog, type AS object, name, tbl_name FROM main.sqlite_master\n  UNION ALL\n  SELECT 'temp', type, name, tbl_name FROM temp.sqlite_master\n), matched AS (\n  SELECT o.catalog, o.object, t.type AS kind, t.wr, t.strict,\n         CASE WHEN o.catalog='main' AND o.object='table' AND t.type='table' THEN o.name END AS target\n  FROM journal_objects o LEFT JOIN pragma_table_list t ON t.schema=o.catalog AND t.name=o.name COLLATE NOCASE\n  WHERE o.name='_bb_migrations' COLLATE NOCASE\n     OR (o.object IN ('index','trigger') AND o.tbl_name='_bb_migrations' COLLATE NOCASE)\n)\nSELECT m.catalog, m.object, m.kind, m.wr, m.strict,\n       EXISTS(SELECT 1 FROM pragma_foreign_key_list(m.target,'main')) AS fk,\n       c.cid, c.name, upper(c.type) AS type, c.\"notnull\", c.pk, c.hidden, c.dflt_value\nFROM matched m LEFT JOIN pragma_table_xinfo(m.target,'main') c\nORDER BY c.cid",
+      "all WITH journal_objects AS (\n  SELECT 'main' AS catalog, type AS object, name, tbl_name FROM main.sqlite_master\n  UNION ALL\n  SELECT 'temp', type, name, tbl_name FROM temp.sqlite_master\n), matched AS (\n  SELECT o.catalog, o.object, t.type AS kind, t.wr, t.strict,\n         CASE WHEN o.catalog='main' AND o.object='table' AND t.type='table' THEN o.name END AS target\n  FROM journal_objects o LEFT JOIN pragma_table_list t ON t.schema=o.catalog AND t.name=o.name COLLATE NOCASE\n  WHERE o.name='_bb_migrations' COLLATE NOCASE\n     OR (o.object IN ('index','trigger') AND o.tbl_name='_bb_migrations' COLLATE NOCASE)\n)\nSELECT m.catalog, m.object, m.kind, m.wr, m.strict,\n       EXISTS(SELECT 1 FROM pragma_foreign_key_list(m.target,'main')) AS fk,\n       c.cid, c.name, upper(c.type) AS type, c.\"notnull\", c.pk, c.hidden, c.dflt_value\nFROM matched m LEFT JOIN pragma_table_xinfo(m.target,'main') c\nORDER BY c.cid[]",
+      "database",
+      "migrate true[]",
+      "database",
+      "all WITH journal_objects AS (\n  SELECT 'main' AS catalog, type AS object, name, tbl_name FROM main.sqlite_master\n  UNION ALL\n  SELECT 'temp', type, name, tbl_name FROM temp.sqlite_master\n), matched AS (\n  SELECT o.catalog, o.object, t.type AS kind, t.wr, t.strict,\n         CASE WHEN o.catalog='main' AND o.object='table' AND t.type='table' THEN o.name END AS target\n  FROM journal_objects o LEFT JOIN pragma_table_list t ON t.schema=o.catalog AND t.name=o.name COLLATE NOCASE\n  WHERE o.name='_bb_migrations' COLLATE NOCASE\n     OR (o.object IN ('index','trigger') AND o.tbl_name='_bb_migrations' COLLATE NOCASE)\n)\nSELECT m.catalog, m.object, m.kind, m.wr, m.strict,\n       EXISTS(SELECT 1 FROM pragma_foreign_key_list(m.target,'main')) AS fk,\n       c.cid, c.name, upper(c.type) AS type, c.\"notnull\", c.pk, c.hidden, c.dflt_value\nFROM matched m LEFT JOIN pragma_table_xinfo(m.target,'main') c\nORDER BY c.cid[]"
+    ],
+    "result": {
+      "type": "Error",
+      "name": "Error",
+      "message": "all WITH journal_objects AS (\n  SELECT 'main' AS catalog, type AS object, name, tbl_name FROM main.sqlite_master\n  UNION ALL\n  SELECT 'temp', type, name, tbl_name FROM temp.sqlite_master\n), matched AS (\n  SELECT o.catalog, o.object, t.type AS kind, t.wr, t.strict,\n         CASE WHEN o.catalog='main' AND o.object='table' AND t.type='table' THEN o.name END AS target\n  FROM journal_objects o LEFT JOIN pragma_table_list t ON t.schema=o.catalog AND t.name=o.name COLLATE NOCASE\n  WHERE o.name='_bb_migrations' COLLATE NOCASE\n     OR (o.object IN ('index','trigger') AND o.tbl_name='_bb_migrations' COLLATE NOCASE)\n)\nSELECT m.catalog, m.object, m.kind, m.wr, m.strict,\n       EXISTS(SELECT 1 FROM pragma_foreign_key_list(m.target,'main')) AS fk,\n       c.cid, c.name, upper(c.type) AS type, c.\"notnull\", c.pk, c.hidden, c.dflt_value\nFROM matched m LEFT JOIN pragma_table_xinfo(m.target,'main') c\nORDER BY c.cid[]",
+      "code": "SQLITE_IOERR"
+    },
+    "open": false
+  },
+  "migrations:8": {
+    "calls": [
+      "database",
+      "prepare WITH journal_objects AS (\n  SELECT 'main' AS catalog, type AS object, name, tbl_name FROM main.sqlite_master\n  UNION ALL\n  SELECT 'temp', type, name, tbl_name FROM temp.sqlite_master\n), matched AS (\n  SELECT o.catalog, o.object, t.type AS kind, t.wr, t.strict,\n         CASE WHEN o.catalog='main' AND o.object='table' AND t.type='table' THEN o.name END AS target\n  FROM journal_objects o LEFT JOIN pragma_table_list t ON t.schema=o.catalog AND t.name=o.name COLLATE NOCASE\n  WHERE o.name='_bb_migrations' COLLATE NOCASE\n     OR (o.object IN ('index','trigger') AND o.tbl_name='_bb_migrations' COLLATE NOCASE)\n)\nSELECT m.catalog, m.object, m.kind, m.wr, m.strict,\n       EXISTS(SELECT 1 FROM pragma_foreign_key_list(m.target,'main')) AS fk,\n       c.cid, c.name, upper(c.type) AS type, c.\"notnull\", c.pk, c.hidden, c.dflt_value\nFROM matched m LEFT JOIN pragma_table_xinfo(m.target,'main') c\nORDER BY c.cid",
+      "all WITH journal_objects AS (\n  SELECT 'main' AS catalog, type AS object, name, tbl_name FROM main.sqlite_master\n  UNION ALL\n  SELECT 'temp', type, name, tbl_name FROM temp.sqlite_master\n), matched AS (\n  SELECT o.catalog, o.object, t.type AS kind, t.wr, t.strict,\n         CASE WHEN o.catalog='main' AND o.object='table' AND t.type='table' THEN o.name END AS target\n  FROM journal_objects o LEFT JOIN pragma_table_list t ON t.schema=o.catalog AND t.name=o.name COLLATE NOCASE\n  WHERE o.name='_bb_migrations' COLLATE NOCASE\n     OR (o.object IN ('index','trigger') AND o.tbl_name='_bb_migrations' COLLATE NOCASE)\n)\nSELECT m.catalog, m.object, m.kind, m.wr, m.strict,\n       EXISTS(SELECT 1 FROM pragma_foreign_key_list(m.target,'main')) AS fk,\n       c.cid, c.name, upper(c.type) AS type, c.\"notnull\", c.pk, c.hidden, c.dflt_value\nFROM matched m LEFT JOIN pragma_table_xinfo(m.target,'main') c\nORDER BY c.cid[]",
+      "database",
+      "migrate true[]",
+      "database",
+      "all WITH journal_objects AS (\n  SELECT 'main' AS catalog, type AS object, name, tbl_name FROM main.sqlite_master\n  UNION ALL\n  SELECT 'temp', type, name, tbl_name FROM temp.sqlite_master\n), matched AS (\n  SELECT o.catalog, o.object, t.type AS kind, t.wr, t.strict,\n         CASE WHEN o.catalog='main' AND o.object='table' AND t.type='table' THEN o.name END AS target\n  FROM journal_objects o LEFT JOIN pragma_table_list t ON t.schema=o.catalog AND t.name=o.name COLLATE NOCASE\n  WHERE o.name='_bb_migrations' COLLATE NOCASE\n     OR (o.object IN ('index','trigger') AND o.tbl_name='_bb_migrations' COLLATE NOCASE)\n)\nSELECT m.catalog, m.object, m.kind, m.wr, m.strict,\n       EXISTS(SELECT 1 FROM pragma_foreign_key_list(m.target,'main')) AS fk,\n       c.cid, c.name, upper(c.type) AS type, c.\"notnull\", c.pk, c.hidden, c.dflt_value\nFROM matched m LEFT JOIN pragma_table_xinfo(m.target,'main') c\nORDER BY c.cid[]",
+      "database"
+    ],
+    "result": {
+      "type": "Error",
+      "name": "Error",
+      "message": "database",
+      "code": "SQLITE_IOERR"
+    },
+    "open": false
+  },
+  "migrations:9": {
+    "calls": [
+      "database",
+      "prepare WITH journal_objects AS (\n  SELECT 'main' AS catalog, type AS object, name, tbl_name FROM main.sqlite_master\n  UNION ALL\n  SELECT 'temp', type, name, tbl_name FROM temp.sqlite_master\n), matched AS (\n  SELECT o.catalog, o.object, t.type AS kind, t.wr, t.strict,\n         CASE WHEN o.catalog='main' AND o.object='table' AND t.type='table' THEN o.name END AS target\n  FROM journal_objects o LEFT JOIN pragma_table_list t ON t.schema=o.catalog AND t.name=o.name COLLATE NOCASE\n  WHERE o.name='_bb_migrations' COLLATE NOCASE\n     OR (o.object IN ('index','trigger') AND o.tbl_name='_bb_migrations' COLLATE NOCASE)\n)\nSELECT m.catalog, m.object, m.kind, m.wr, m.strict,\n       EXISTS(SELECT 1 FROM pragma_foreign_key_list(m.target,'main')) AS fk,\n       c.cid, c.name, upper(c.type) AS type, c.\"notnull\", c.pk, c.hidden, c.dflt_value\nFROM matched m LEFT JOIN pragma_table_xinfo(m.target,'main') c\nORDER BY c.cid",
+      "all WITH journal_objects AS (\n  SELECT 'main' AS catalog, type AS object, name, tbl_name FROM main.sqlite_master\n  UNION ALL\n  SELECT 'temp', type, name, tbl_name FROM temp.sqlite_master\n), matched AS (\n  SELECT o.catalog, o.object, t.type AS kind, t.wr, t.strict,\n         CASE WHEN o.catalog='main' AND o.object='table' AND t.type='table' THEN o.name END AS target\n  FROM journal_objects o LEFT JOIN pragma_table_list t ON t.schema=o.catalog AND t.name=o.name COLLATE NOCASE\n  WHERE o.name='_bb_migrations' COLLATE NOCASE\n     OR (o.object IN ('index','trigger') AND o.tbl_name='_bb_migrations' COLLATE NOCASE)\n)\nSELECT m.catalog, m.object, m.kind, m.wr, m.strict,\n       EXISTS(SELECT 1 FROM pragma_foreign_key_list(m.target,'main')) AS fk,\n       c.cid, c.name, upper(c.type) AS type, c.\"notnull\", c.pk, c.hidden, c.dflt_value\nFROM matched m LEFT JOIN pragma_table_xinfo(m.target,'main') c\nORDER BY c.cid[]",
+      "database",
+      "migrate true[]",
+      "database",
+      "all WITH journal_objects AS (\n  SELECT 'main' AS catalog, type AS object, name, tbl_name FROM main.sqlite_master\n  UNION ALL\n  SELECT 'temp', type, name, tbl_name FROM temp.sqlite_master\n), matched AS (\n  SELECT o.catalog, o.object, t.type AS kind, t.wr, t.strict,\n         CASE WHEN o.catalog='main' AND o.object='table' AND t.type='table' THEN o.name END AS target\n  FROM journal_objects o LEFT JOIN pragma_table_list t ON t.schema=o.catalog AND t.name=o.name COLLATE NOCASE\n  WHERE o.name='_bb_migrations' COLLATE NOCASE\n     OR (o.object IN ('index','trigger') AND o.tbl_name='_bb_migrations' COLLATE NOCASE)\n)\nSELECT m.catalog, m.object, m.kind, m.wr, m.strict,\n       EXISTS(SELECT 1 FROM pragma_foreign_key_list(m.target,'main')) AS fk,\n       c.cid, c.name, upper(c.type) AS type, c.\"notnull\", c.pk, c.hidden, c.dflt_value\nFROM matched m LEFT JOIN pragma_table_xinfo(m.target,'main') c\nORDER BY c.cid[]",
+      "database",
+      "prepare SELECT id FROM main._bb_migrations ORDER BY id"
+    ],
+    "result": {
+      "type": "Error",
+      "name": "Error",
+      "message": "prepare SELECT id FROM main._bb_migrations ORDER BY id",
+      "code": "SQLITE_IOERR"
+    },
+    "open": false
+  },
+  "migrations:10": {
+    "calls": [
+      "database",
+      "prepare WITH journal_objects AS (\n  SELECT 'main' AS catalog, type AS object, name, tbl_name FROM main.sqlite_master\n  UNION ALL\n  SELECT 'temp', type, name, tbl_name FROM temp.sqlite_master\n), matched AS (\n  SELECT o.catalog, o.object, t.type AS kind, t.wr, t.strict,\n         CASE WHEN o.catalog='main' AND o.object='table' AND t.type='table' THEN o.name END AS target\n  FROM journal_objects o LEFT JOIN pragma_table_list t ON t.schema=o.catalog AND t.name=o.name COLLATE NOCASE\n  WHERE o.name='_bb_migrations' COLLATE NOCASE\n     OR (o.object IN ('index','trigger') AND o.tbl_name='_bb_migrations' COLLATE NOCASE)\n)\nSELECT m.catalog, m.object, m.kind, m.wr, m.strict,\n       EXISTS(SELECT 1 FROM pragma_foreign_key_list(m.target,'main')) AS fk,\n       c.cid, c.name, upper(c.type) AS type, c.\"notnull\", c.pk, c.hidden, c.dflt_value\nFROM matched m LEFT JOIN pragma_table_xinfo(m.target,'main') c\nORDER BY c.cid",
+      "all WITH journal_objects AS (\n  SELECT 'main' AS catalog, type AS object, name, tbl_name FROM main.sqlite_master\n  UNION ALL\n  SELECT 'temp', type, name, tbl_name FROM temp.sqlite_master\n), matched AS (\n  SELECT o.catalog, o.object, t.type AS kind, t.wr, t.strict,\n         CASE WHEN o.catalog='main' AND o.object='table' AND t.type='table' THEN o.name END AS target\n  FROM journal_objects o LEFT JOIN pragma_table_list t ON t.schema=o.catalog AND t.name=o.name COLLATE NOCASE\n  WHERE o.name='_bb_migrations' COLLATE NOCASE\n     OR (o.object IN ('index','trigger') AND o.tbl_name='_bb_migrations' COLLATE NOCASE)\n)\nSELECT m.catalog, m.object, m.kind, m.wr, m.strict,\n       EXISTS(SELECT 1 FROM pragma_foreign_key_list(m.target,'main')) AS fk,\n       c.cid, c.name, upper(c.type) AS type, c.\"notnull\", c.pk, c.hidden, c.dflt_value\nFROM matched m LEFT JOIN pragma_table_xinfo(m.target,'main') c\nORDER BY c.cid[]",
+      "database",
+      "migrate true[]",
+      "database",
+      "all WITH journal_objects AS (\n  SELECT 'main' AS catalog, type AS object, name, tbl_name FROM main.sqlite_master\n  UNION ALL\n  SELECT 'temp', type, name, tbl_name FROM temp.sqlite_master\n), matched AS (\n  SELECT o.catalog, o.object, t.type AS kind, t.wr, t.strict,\n         CASE WHEN o.catalog='main' AND o.object='table' AND t.type='table' THEN o.name END AS target\n  FROM journal_objects o LEFT JOIN pragma_table_list t ON t.schema=o.catalog AND t.name=o.name COLLATE NOCASE\n  WHERE o.name='_bb_migrations' COLLATE NOCASE\n     OR (o.object IN ('index','trigger') AND o.tbl_name='_bb_migrations' COLLATE NOCASE)\n)\nSELECT m.catalog, m.object, m.kind, m.wr, m.strict,\n       EXISTS(SELECT 1 FROM pragma_foreign_key_list(m.target,'main')) AS fk,\n       c.cid, c.name, upper(c.type) AS type, c.\"notnull\", c.pk, c.hidden, c.dflt_value\nFROM matched m LEFT JOIN pragma_table_xinfo(m.target,'main') c\nORDER BY c.cid[]",
+      "database",
+      "prepare SELECT id FROM main._bb_migrations ORDER BY id",
+      "all SELECT id FROM main._bb_migrations ORDER BY id[]"
+    ],
+    "result": {
+      "type": "Error",
+      "name": "Error",
+      "message": "all SELECT id FROM main._bb_migrations ORDER BY id[]",
+      "code": "SQLITE_IOERR"
+    },
+    "open": false
+  },
+  "migrations:11": {
+    "calls": [
+      "database",
+      "prepare WITH journal_objects AS (\n  SELECT 'main' AS catalog, type AS object, name, tbl_name FROM main.sqlite_master\n  UNION ALL\n  SELECT 'temp', type, name, tbl_name FROM temp.sqlite_master\n), matched AS (\n  SELECT o.catalog, o.object, t.type AS kind, t.wr, t.strict,\n         CASE WHEN o.catalog='main' AND o.object='table' AND t.type='table' THEN o.name END AS target\n  FROM journal_objects o LEFT JOIN pragma_table_list t ON t.schema=o.catalog AND t.name=o.name COLLATE NOCASE\n  WHERE o.name='_bb_migrations' COLLATE NOCASE\n     OR (o.object IN ('index','trigger') AND o.tbl_name='_bb_migrations' COLLATE NOCASE)\n)\nSELECT m.catalog, m.object, m.kind, m.wr, m.strict,\n       EXISTS(SELECT 1 FROM pragma_foreign_key_list(m.target,'main')) AS fk,\n       c.cid, c.name, upper(c.type) AS type, c.\"notnull\", c.pk, c.hidden, c.dflt_value\nFROM matched m LEFT JOIN pragma_table_xinfo(m.target,'main') c\nORDER BY c.cid",
+      "all WITH journal_objects AS (\n  SELECT 'main' AS catalog, type AS object, name, tbl_name FROM main.sqlite_master\n  UNION ALL\n  SELECT 'temp', type, name, tbl_name FROM temp.sqlite_master\n), matched AS (\n  SELECT o.catalog, o.object, t.type AS kind, t.wr, t.strict,\n         CASE WHEN o.catalog='main' AND o.object='table' AND t.type='table' THEN o.name END AS target\n  FROM journal_objects o LEFT JOIN pragma_table_list t ON t.schema=o.catalog AND t.name=o.name COLLATE NOCASE\n  WHERE o.name='_bb_migrations' COLLATE NOCASE\n     OR (o.object IN ('index','trigger') AND o.tbl_name='_bb_migrations' COLLATE NOCASE)\n)\nSELECT m.catalog, m.object, m.kind, m.wr, m.strict,\n       EXISTS(SELECT 1 FROM pragma_foreign_key_list(m.target,'main')) AS fk,\n       c.cid, c.name, upper(c.type) AS type, c.\"notnull\", c.pk, c.hidden, c.dflt_value\nFROM matched m LEFT JOIN pragma_table_xinfo(m.target,'main') c\nORDER BY c.cid[]",
+      "database",
+      "migrate true[]",
+      "database",
+      "all WITH journal_objects AS (\n  SELECT 'main' AS catalog, type AS object, name, tbl_name FROM main.sqlite_master\n  UNION ALL\n  SELECT 'temp', type, name, tbl_name FROM temp.sqlite_master\n), matched AS (\n  SELECT o.catalog, o.object, t.type AS kind, t.wr, t.strict,\n         CASE WHEN o.catalog='main' AND o.object='table' AND t.type='table' THEN o.name END AS target\n  FROM journal_objects o LEFT JOIN pragma_table_list t ON t.schema=o.catalog AND t.name=o.name COLLATE NOCASE\n  WHERE o.name='_bb_migrations' COLLATE NOCASE\n     OR (o.object IN ('index','trigger') AND o.tbl_name='_bb_migrations' COLLATE NOCASE)\n)\nSELECT m.catalog, m.object, m.kind, m.wr, m.strict,\n       EXISTS(SELECT 1 FROM pragma_foreign_key_list(m.target,'main')) AS fk,\n       c.cid, c.name, upper(c.type) AS type, c.\"notnull\", c.pk, c.hidden, c.dflt_value\nFROM matched m LEFT JOIN pragma_table_xinfo(m.target,'main') c\nORDER BY c.cid[]",
+      "database",
+      "prepare SELECT id FROM main._bb_migrations ORDER BY id",
+      "all SELECT id FROM main._bb_migrations ORDER BY id[]",
+      "database"
+    ],
+    "result": {
+      "type": "Error",
+      "name": "Error",
+      "message": "database",
+      "code": "SQLITE_IOERR"
+    },
+    "open": false
+  },
+  "migrations:12": {
+    "calls": [
+      "database",
+      "prepare WITH journal_objects AS (\n  SELECT 'main' AS catalog, type AS object, name, tbl_name FROM main.sqlite_master\n  UNION ALL\n  SELECT 'temp', type, name, tbl_name FROM temp.sqlite_master\n), matched AS (\n  SELECT o.catalog, o.object, t.type AS kind, t.wr, t.strict,\n         CASE WHEN o.catalog='main' AND o.object='table' AND t.type='table' THEN o.name END AS target\n  FROM journal_objects o LEFT JOIN pragma_table_list t ON t.schema=o.catalog AND t.name=o.name COLLATE NOCASE\n  WHERE o.name='_bb_migrations' COLLATE NOCASE\n     OR (o.object IN ('index','trigger') AND o.tbl_name='_bb_migrations' COLLATE NOCASE)\n)\nSELECT m.catalog, m.object, m.kind, m.wr, m.strict,\n       EXISTS(SELECT 1 FROM pragma_foreign_key_list(m.target,'main')) AS fk,\n       c.cid, c.name, upper(c.type) AS type, c.\"notnull\", c.pk, c.hidden, c.dflt_value\nFROM matched m LEFT JOIN pragma_table_xinfo(m.target,'main') c\nORDER BY c.cid",
+      "all WITH journal_objects AS (\n  SELECT 'main' AS catalog, type AS object, name, tbl_name FROM main.sqlite_master\n  UNION ALL\n  SELECT 'temp', type, name, tbl_name FROM temp.sqlite_master\n), matched AS (\n  SELECT o.catalog, o.object, t.type AS kind, t.wr, t.strict,\n         CASE WHEN o.catalog='main' AND o.object='table' AND t.type='table' THEN o.name END AS target\n  FROM journal_objects o LEFT JOIN pragma_table_list t ON t.schema=o.catalog AND t.name=o.name COLLATE NOCASE\n  WHERE o.name='_bb_migrations' COLLATE NOCASE\n     OR (o.object IN ('index','trigger') AND o.tbl_name='_bb_migrations' COLLATE NOCASE)\n)\nSELECT m.catalog, m.object, m.kind, m.wr, m.strict,\n       EXISTS(SELECT 1 FROM pragma_foreign_key_list(m.target,'main')) AS fk,\n       c.cid, c.name, upper(c.type) AS type, c.\"notnull\", c.pk, c.hidden, c.dflt_value\nFROM matched m LEFT JOIN pragma_table_xinfo(m.target,'main') c\nORDER BY c.cid[]",
+      "database",
+      "migrate true[]",
+      "database",
+      "all WITH journal_objects AS (\n  SELECT 'main' AS catalog, type AS object, name, tbl_name FROM main.sqlite_master\n  UNION ALL\n  SELECT 'temp', type, name, tbl_name FROM temp.sqlite_master\n), matched AS (\n  SELECT o.catalog, o.object, t.type AS kind, t.wr, t.strict,\n         CASE WHEN o.catalog='main' AND o.object='table' AND t.type='table' THEN o.name END AS target\n  FROM journal_objects o LEFT JOIN pragma_table_list t ON t.schema=o.catalog AND t.name=o.name COLLATE NOCASE\n  WHERE o.name='_bb_migrations' COLLATE NOCASE\n     OR (o.object IN ('index','trigger') AND o.tbl_name='_bb_migrations' COLLATE NOCASE)\n)\nSELECT m.catalog, m.object, m.kind, m.wr, m.strict,\n       EXISTS(SELECT 1 FROM pragma_foreign_key_list(m.target,'main')) AS fk,\n       c.cid, c.name, upper(c.type) AS type, c.\"notnull\", c.pk, c.hidden, c.dflt_value\nFROM matched m LEFT JOIN pragma_table_xinfo(m.target,'main') c\nORDER BY c.cid[]",
+      "database",
+      "prepare SELECT id FROM main._bb_migrations ORDER BY id",
+      "all SELECT id FROM main._bb_migrations ORDER BY id[]",
+      "database",
+      "migrate true[\"A\"]"
+    ],
+    "result": {
+      "type": "Error",
+      "name": "Error",
+      "message": "migrate true[\"A\"]",
+      "code": "SQLITE_IOERR"
+    },
+    "open": false
+  },
+  "migrations:13": {
+    "calls": [
+      "database",
+      "prepare WITH journal_objects AS (\n  SELECT 'main' AS catalog, type AS object, name, tbl_name FROM main.sqlite_master\n  UNION ALL\n  SELECT 'temp', type, name, tbl_name FROM temp.sqlite_master\n), matched AS (\n  SELECT o.catalog, o.object, t.type AS kind, t.wr, t.strict,\n         CASE WHEN o.catalog='main' AND o.object='table' AND t.type='table' THEN o.name END AS target\n  FROM journal_objects o LEFT JOIN pragma_table_list t ON t.schema=o.catalog AND t.name=o.name COLLATE NOCASE\n  WHERE o.name='_bb_migrations' COLLATE NOCASE\n     OR (o.object IN ('index','trigger') AND o.tbl_name='_bb_migrations' COLLATE NOCASE)\n)\nSELECT m.catalog, m.object, m.kind, m.wr, m.strict,\n       EXISTS(SELECT 1 FROM pragma_foreign_key_list(m.target,'main')) AS fk,\n       c.cid, c.name, upper(c.type) AS type, c.\"notnull\", c.pk, c.hidden, c.dflt_value\nFROM matched m LEFT JOIN pragma_table_xinfo(m.target,'main') c\nORDER BY c.cid",
+      "all WITH journal_objects AS (\n  SELECT 'main' AS catalog, type AS object, name, tbl_name FROM main.sqlite_master\n  UNION ALL\n  SELECT 'temp', type, name, tbl_name FROM temp.sqlite_master\n), matched AS (\n  SELECT o.catalog, o.object, t.type AS kind, t.wr, t.strict,\n         CASE WHEN o.catalog='main' AND o.object='table' AND t.type='table' THEN o.name END AS target\n  FROM journal_objects o LEFT JOIN pragma_table_list t ON t.schema=o.catalog AND t.name=o.name COLLATE NOCASE\n  WHERE o.name='_bb_migrations' COLLATE NOCASE\n     OR (o.object IN ('index','trigger') AND o.tbl_name='_bb_migrations' COLLATE NOCASE)\n)\nSELECT m.catalog, m.object, m.kind, m.wr, m.strict,\n       EXISTS(SELECT 1 FROM pragma_foreign_key_list(m.target,'main')) AS fk,\n       c.cid, c.name, upper(c.type) AS type, c.\"notnull\", c.pk, c.hidden, c.dflt_value\nFROM matched m LEFT JOIN pragma_table_xinfo(m.target,'main') c\nORDER BY c.cid[]",
+      "database",
+      "migrate true[]",
+      "database",
+      "all WITH journal_objects AS (\n  SELECT 'main' AS catalog, type AS object, name, tbl_name FROM main.sqlite_master\n  UNION ALL\n  SELECT 'temp', type, name, tbl_name FROM temp.sqlite_master\n), matched AS (\n  SELECT o.catalog, o.object, t.type AS kind, t.wr, t.strict,\n         CASE WHEN o.catalog='main' AND o.object='table' AND t.type='table' THEN o.name END AS target\n  FROM journal_objects o LEFT JOIN pragma_table_list t ON t.schema=o.catalog AND t.name=o.name COLLATE NOCASE\n  WHERE o.name='_bb_migrations' COLLATE NOCASE\n     OR (o.object IN ('index','trigger') AND o.tbl_name='_bb_migrations' COLLATE NOCASE)\n)\nSELECT m.catalog, m.object, m.kind, m.wr, m.strict,\n       EXISTS(SELECT 1 FROM pragma_foreign_key_list(m.target,'main')) AS fk,\n       c.cid, c.name, upper(c.type) AS type, c.\"notnull\", c.pk, c.hidden, c.dflt_value\nFROM matched m LEFT JOIN pragma_table_xinfo(m.target,'main') c\nORDER BY c.cid[]",
+      "database",
+      "prepare SELECT id FROM main._bb_migrations ORDER BY id",
+      "all SELECT id FROM main._bb_migrations ORDER BY id[]",
+      "database",
+      "migrate true[\"A\"]",
+      "database"
+    ],
+    "result": {
+      "type": "Error",
+      "name": "Error",
+      "message": "database",
+      "code": "SQLITE_IOERR"
+    },
+    "open": false
+  },
+  "migrations:14": {
+    "calls": [
+      "database",
+      "prepare WITH journal_objects AS (\n  SELECT 'main' AS catalog, type AS object, name, tbl_name FROM main.sqlite_master\n  UNION ALL\n  SELECT 'temp', type, name, tbl_name FROM temp.sqlite_master\n), matched AS (\n  SELECT o.catalog, o.object, t.type AS kind, t.wr, t.strict,\n         CASE WHEN o.catalog='main' AND o.object='table' AND t.type='table' THEN o.name END AS target\n  FROM journal_objects o LEFT JOIN pragma_table_list t ON t.schema=o.catalog AND t.name=o.name COLLATE NOCASE\n  WHERE o.name='_bb_migrations' COLLATE NOCASE\n     OR (o.object IN ('index','trigger') AND o.tbl_name='_bb_migrations' COLLATE NOCASE)\n)\nSELECT m.catalog, m.object, m.kind, m.wr, m.strict,\n       EXISTS(SELECT 1 FROM pragma_foreign_key_list(m.target,'main')) AS fk,\n       c.cid, c.name, upper(c.type) AS type, c.\"notnull\", c.pk, c.hidden, c.dflt_value\nFROM matched m LEFT JOIN pragma_table_xinfo(m.target,'main') c\nORDER BY c.cid",
+      "all WITH journal_objects AS (\n  SELECT 'main' AS catalog, type AS object, name, tbl_name FROM main.sqlite_master\n  UNION ALL\n  SELECT 'temp', type, name, tbl_name FROM temp.sqlite_master\n), matched AS (\n  SELECT o.catalog, o.object, t.type AS kind, t.wr, t.strict,\n         CASE WHEN o.catalog='main' AND o.object='table' AND t.type='table' THEN o.name END AS target\n  FROM journal_objects o LEFT JOIN pragma_table_list t ON t.schema=o.catalog AND t.name=o.name COLLATE NOCASE\n  WHERE o.name='_bb_migrations' COLLATE NOCASE\n     OR (o.object IN ('index','trigger') AND o.tbl_name='_bb_migrations' COLLATE NOCASE)\n)\nSELECT m.catalog, m.object, m.kind, m.wr, m.strict,\n       EXISTS(SELECT 1 FROM pragma_foreign_key_list(m.target,'main')) AS fk,\n       c.cid, c.name, upper(c.type) AS type, c.\"notnull\", c.pk, c.hidden, c.dflt_value\nFROM matched m LEFT JOIN pragma_table_xinfo(m.target,'main') c\nORDER BY c.cid[]",
+      "database",
+      "migrate true[]",
+      "database",
+      "all WITH journal_objects AS (\n  SELECT 'main' AS catalog, type AS object, name, tbl_name FROM main.sqlite_master\n  UNION ALL\n  SELECT 'temp', type, name, tbl_name FROM temp.sqlite_master\n), matched AS (\n  SELECT o.catalog, o.object, t.type AS kind, t.wr, t.strict,\n         CASE WHEN o.catalog='main' AND o.object='table' AND t.type='table' THEN o.name END AS target\n  FROM journal_objects o LEFT JOIN pragma_table_list t ON t.schema=o.catalog AND t.name=o.name COLLATE NOCASE\n  WHERE o.name='_bb_migrations' COLLATE NOCASE\n     OR (o.object IN ('index','trigger') AND o.tbl_name='_bb_migrations' COLLATE NOCASE)\n)\nSELECT m.catalog, m.object, m.kind, m.wr, m.strict,\n       EXISTS(SELECT 1 FROM pragma_foreign_key_list(m.target,'main')) AS fk,\n       c.cid, c.name, upper(c.type) AS type, c.\"notnull\", c.pk, c.hidden, c.dflt_value\nFROM matched m LEFT JOIN pragma_table_xinfo(m.target,'main') c\nORDER BY c.cid[]",
+      "database",
+      "prepare SELECT id FROM main._bb_migrations ORDER BY id",
+      "all SELECT id FROM main._bb_migrations ORDER BY id[]",
+      "database",
+      "migrate true[\"A\"]",
+      "database",
+      "all WITH journal_objects AS (\n  SELECT 'main' AS catalog, type AS object, name, tbl_name FROM main.sqlite_master\n  UNION ALL\n  SELECT 'temp', type, name, tbl_name FROM temp.sqlite_master\n), matched AS (\n  SELECT o.catalog, o.object, t.type AS kind, t.wr, t.strict,\n         CASE WHEN o.catalog='main' AND o.object='table' AND t.type='table' THEN o.name END AS target\n  FROM journal_objects o LEFT JOIN pragma_table_list t ON t.schema=o.catalog AND t.name=o.name COLLATE NOCASE\n  WHERE o.name='_bb_migrations' COLLATE NOCASE\n     OR (o.object IN ('index','trigger') AND o.tbl_name='_bb_migrations' COLLATE NOCASE)\n)\nSELECT m.catalog, m.object, m.kind, m.wr, m.strict,\n       EXISTS(SELECT 1 FROM pragma_foreign_key_list(m.target,'main')) AS fk,\n       c.cid, c.name, upper(c.type) AS type, c.\"notnull\", c.pk, c.hidden, c.dflt_value\nFROM matched m LEFT JOIN pragma_table_xinfo(m.target,'main') c\nORDER BY c.cid[]"
+    ],
+    "result": {
+      "type": "Error",
+      "name": "Error",
+      "message": "all WITH journal_objects AS (\n  SELECT 'main' AS catalog, type AS object, name, tbl_name FROM main.sqlite_master\n  UNION ALL\n  SELECT 'temp', type, name, tbl_name FROM temp.sqlite_master\n), matched AS (\n  SELECT o.catalog, o.object, t.type AS kind, t.wr, t.strict,\n         CASE WHEN o.catalog='main' AND o.object='table' AND t.type='table' THEN o.name END AS target\n  FROM journal_objects o LEFT JOIN pragma_table_list t ON t.schema=o.catalog AND t.name=o.name COLLATE NOCASE\n  WHERE o.name='_bb_migrations' COLLATE NOCASE\n     OR (o.object IN ('index','trigger') AND o.tbl_name='_bb_migrations' COLLATE NOCASE)\n)\nSELECT m.catalog, m.object, m.kind, m.wr, m.strict,\n       EXISTS(SELECT 1 FROM pragma_foreign_key_list(m.target,'main')) AS fk,\n       c.cid, c.name, upper(c.type) AS type, c.\"notnull\", c.pk, c.hidden, c.dflt_value\nFROM matched m LEFT JOIN pragma_table_xinfo(m.target,'main') c\nORDER BY c.cid[]",
+      "code": "SQLITE_IOERR"
+    },
+    "open": false
+  },
+  "migrations:15": {
+    "calls": [
+      "database",
+      "prepare WITH journal_objects AS (\n  SELECT 'main' AS catalog, type AS object, name, tbl_name FROM main.sqlite_master\n  UNION ALL\n  SELECT 'temp', type, name, tbl_name FROM temp.sqlite_master\n), matched AS (\n  SELECT o.catalog, o.object, t.type AS kind, t.wr, t.strict,\n         CASE WHEN o.catalog='main' AND o.object='table' AND t.type='table' THEN o.name END AS target\n  FROM journal_objects o LEFT JOIN pragma_table_list t ON t.schema=o.catalog AND t.name=o.name COLLATE NOCASE\n  WHERE o.name='_bb_migrations' COLLATE NOCASE\n     OR (o.object IN ('index','trigger') AND o.tbl_name='_bb_migrations' COLLATE NOCASE)\n)\nSELECT m.catalog, m.object, m.kind, m.wr, m.strict,\n       EXISTS(SELECT 1 FROM pragma_foreign_key_list(m.target,'main')) AS fk,\n       c.cid, c.name, upper(c.type) AS type, c.\"notnull\", c.pk, c.hidden, c.dflt_value\nFROM matched m LEFT JOIN pragma_table_xinfo(m.target,'main') c\nORDER BY c.cid",
+      "all WITH journal_objects AS (\n  SELECT 'main' AS catalog, type AS object, name, tbl_name FROM main.sqlite_master\n  UNION ALL\n  SELECT 'temp', type, name, tbl_name FROM temp.sqlite_master\n), matched AS (\n  SELECT o.catalog, o.object, t.type AS kind, t.wr, t.strict,\n         CASE WHEN o.catalog='main' AND o.object='table' AND t.type='table' THEN o.name END AS target\n  FROM journal_objects o LEFT JOIN pragma_table_list t ON t.schema=o.catalog AND t.name=o.name COLLATE NOCASE\n  WHERE o.name='_bb_migrations' COLLATE NOCASE\n     OR (o.object IN ('index','trigger') AND o.tbl_name='_bb_migrations' COLLATE NOCASE)\n)\nSELECT m.catalog, m.object, m.kind, m.wr, m.strict,\n       EXISTS(SELECT 1 FROM pragma_foreign_key_list(m.target,'main')) AS fk,\n       c.cid, c.name, upper(c.type) AS type, c.\"notnull\", c.pk, c.hidden, c.dflt_value\nFROM matched m LEFT JOIN pragma_table_xinfo(m.target,'main') c\nORDER BY c.cid[]",
+      "database",
+      "migrate true[]",
+      "database",
+      "all WITH journal_objects AS (\n  SELECT 'main' AS catalog, type AS object, name, tbl_name FROM main.sqlite_master\n  UNION ALL\n  SELECT 'temp', type, name, tbl_name FROM temp.sqlite_master\n), matched AS (\n  SELECT o.catalog, o.object, t.type AS kind, t.wr, t.strict,\n         CASE WHEN o.catalog='main' AND o.object='table' AND t.type='table' THEN o.name END AS target\n  FROM journal_objects o LEFT JOIN pragma_table_list t ON t.schema=o.catalog AND t.name=o.name COLLATE NOCASE\n  WHERE o.name='_bb_migrations' COLLATE NOCASE\n     OR (o.object IN ('index','trigger') AND o.tbl_name='_bb_migrations' COLLATE NOCASE)\n)\nSELECT m.catalog, m.object, m.kind, m.wr, m.strict,\n       EXISTS(SELECT 1 FROM pragma_foreign_key_list(m.target,'main')) AS fk,\n       c.cid, c.name, upper(c.type) AS type, c.\"notnull\", c.pk, c.hidden, c.dflt_value\nFROM matched m LEFT JOIN pragma_table_xinfo(m.target,'main') c\nORDER BY c.cid[]",
+      "database",
+      "prepare SELECT id FROM main._bb_migrations ORDER BY id",
+      "all SELECT id FROM main._bb_migrations ORDER BY id[]",
+      "database",
+      "migrate true[\"A\"]",
+      "database",
+      "all WITH journal_objects AS (\n  SELECT 'main' AS catalog, type AS object, name, tbl_name FROM main.sqlite_master\n  UNION ALL\n  SELECT 'temp', type, name, tbl_name FROM temp.sqlite_master\n), matched AS (\n  SELECT o.catalog, o.object, t.type AS kind, t.wr, t.strict,\n         CASE WHEN o.catalog='main' AND o.object='table' AND t.type='table' THEN o.name END AS target\n  FROM journal_objects o LEFT JOIN pragma_table_list t ON t.schema=o.catalog AND t.name=o.name COLLATE NOCASE\n  WHERE o.name='_bb_migrations' COLLATE NOCASE\n     OR (o.object IN ('index','trigger') AND o.tbl_name='_bb_migrations' COLLATE NOCASE)\n)\nSELECT m.catalog, m.object, m.kind, m.wr, m.strict,\n       EXISTS(SELECT 1 FROM pragma_foreign_key_list(m.target,'main')) AS fk,\n       c.cid, c.name, upper(c.type) AS type, c.\"notnull\", c.pk, c.hidden, c.dflt_value\nFROM matched m LEFT JOIN pragma_table_xinfo(m.target,'main') c\nORDER BY c.cid[]",
+      "database"
+    ],
+    "result": {
+      "type": "Error",
+      "name": "Error",
+      "message": "database",
+      "code": "SQLITE_IOERR"
+    },
+    "open": false
+  },
+  "migrations:16": {
+    "calls": [
+      "database",
+      "prepare WITH journal_objects AS (\n  SELECT 'main' AS catalog, type AS object, name, tbl_name FROM main.sqlite_master\n  UNION ALL\n  SELECT 'temp', type, name, tbl_name FROM temp.sqlite_master\n), matched AS (\n  SELECT o.catalog, o.object, t.type AS kind, t.wr, t.strict,\n         CASE WHEN o.catalog='main' AND o.object='table' AND t.type='table' THEN o.name END AS target\n  FROM journal_objects o LEFT JOIN pragma_table_list t ON t.schema=o.catalog AND t.name=o.name COLLATE NOCASE\n  WHERE o.name='_bb_migrations' COLLATE NOCASE\n     OR (o.object IN ('index','trigger') AND o.tbl_name='_bb_migrations' COLLATE NOCASE)\n)\nSELECT m.catalog, m.object, m.kind, m.wr, m.strict,\n       EXISTS(SELECT 1 FROM pragma_foreign_key_list(m.target,'main')) AS fk,\n       c.cid, c.name, upper(c.type) AS type, c.\"notnull\", c.pk, c.hidden, c.dflt_value\nFROM matched m LEFT JOIN pragma_table_xinfo(m.target,'main') c\nORDER BY c.cid",
+      "all WITH journal_objects AS (\n  SELECT 'main' AS catalog, type AS object, name, tbl_name FROM main.sqlite_master\n  UNION ALL\n  SELECT 'temp', type, name, tbl_name FROM temp.sqlite_master\n), matched AS (\n  SELECT o.catalog, o.object, t.type AS kind, t.wr, t.strict,\n         CASE WHEN o.catalog='main' AND o.object='table' AND t.type='table' THEN o.name END AS target\n  FROM journal_objects o LEFT JOIN pragma_table_list t ON t.schema=o.catalog AND t.name=o.name COLLATE NOCASE\n  WHERE o.name='_bb_migrations' COLLATE NOCASE\n     OR (o.object IN ('index','trigger') AND o.tbl_name='_bb_migrations' COLLATE NOCASE)\n)\nSELECT m.catalog, m.object, m.kind, m.wr, m.strict,\n       EXISTS(SELECT 1 FROM pragma_foreign_key_list(m.target,'main')) AS fk,\n       c.cid, c.name, upper(c.type) AS type, c.\"notnull\", c.pk, c.hidden, c.dflt_value\nFROM matched m LEFT JOIN pragma_table_xinfo(m.target,'main') c\nORDER BY c.cid[]",
+      "database",
+      "migrate true[]",
+      "database",
+      "all WITH journal_objects AS (\n  SELECT 'main' AS catalog, type AS object, name, tbl_name FROM main.sqlite_master\n  UNION ALL\n  SELECT 'temp', type, name, tbl_name FROM temp.sqlite_master\n), matched AS (\n  SELECT o.catalog, o.object, t.type AS kind, t.wr, t.strict,\n         CASE WHEN o.catalog='main' AND o.object='table' AND t.type='table' THEN o.name END AS target\n  FROM journal_objects o LEFT JOIN pragma_table_list t ON t.schema=o.catalog AND t.name=o.name COLLATE NOCASE\n  WHERE o.name='_bb_migrations' COLLATE NOCASE\n     OR (o.object IN ('index','trigger') AND o.tbl_name='_bb_migrations' COLLATE NOCASE)\n)\nSELECT m.catalog, m.object, m.kind, m.wr, m.strict,\n       EXISTS(SELECT 1 FROM pragma_foreign_key_list(m.target,'main')) AS fk,\n       c.cid, c.name, upper(c.type) AS type, c.\"notnull\", c.pk, c.hidden, c.dflt_value\nFROM matched m LEFT JOIN pragma_table_xinfo(m.target,'main') c\nORDER BY c.cid[]",
+      "database",
+      "prepare SELECT id FROM main._bb_migrations ORDER BY id",
+      "all SELECT id FROM main._bb_migrations ORDER BY id[]",
+      "database",
+      "migrate true[\"A\"]",
+      "database",
+      "all WITH journal_objects AS (\n  SELECT 'main' AS catalog, type AS object, name, tbl_name FROM main.sqlite_master\n  UNION ALL\n  SELECT 'temp', type, name, tbl_name FROM temp.sqlite_master\n), matched AS (\n  SELECT o.catalog, o.object, t.type AS kind, t.wr, t.strict,\n         CASE WHEN o.catalog='main' AND o.object='table' AND t.type='table' THEN o.name END AS target\n  FROM journal_objects o LEFT JOIN pragma_table_list t ON t.schema=o.catalog AND t.name=o.name COLLATE NOCASE\n  WHERE o.name='_bb_migrations' COLLATE NOCASE\n     OR (o.object IN ('index','trigger') AND o.tbl_name='_bb_migrations' COLLATE NOCASE)\n)\nSELECT m.catalog, m.object, m.kind, m.wr, m.strict,\n       EXISTS(SELECT 1 FROM pragma_foreign_key_list(m.target,'main')) AS fk,\n       c.cid, c.name, upper(c.type) AS type, c.\"notnull\", c.pk, c.hidden, c.dflt_value\nFROM matched m LEFT JOIN pragma_table_xinfo(m.target,'main') c\nORDER BY c.cid[]",
+      "database",
+      "all SELECT id FROM main._bb_migrations ORDER BY id[]"
+    ],
+    "result": {
+      "type": "Error",
+      "name": "Error",
+      "message": "all SELECT id FROM main._bb_migrations ORDER BY id[]",
+      "code": "SQLITE_IOERR"
+    },
+    "open": false
+  },
+  "close": {
+    "calls": [
+      "database",
+      "prepare BEGIN",
+      "run BEGIN[]",
+      "database",
+      "inTransaction true",
+      "database",
+      "prepare ROLLBACK",
+      "run ROLLBACK[]"
+    ],
+    "result": {
+      "type": "Error",
+      "name": "Error",
+      "message": "Адаптер хранилища отключён во время транзакции: изменения не сохранены."
+    },
+    "open": false
+  },
+  "close:1": {
+    "calls": [
+      "database"
+    ],
+    "result": {
+      "type": "Error",
+      "name": "Error",
+      "message": "database",
+      "code": "SQLITE_IOERR"
+    },
+    "open": false
+  },
+  "close:2": {
+    "calls": [
+      "database",
+      "prepare BEGIN"
+    ],
+    "result": {
+      "type": "Error",
+      "name": "Error",
+      "message": "prepare BEGIN",
+      "code": "SQLITE_IOERR"
+    },
+    "open": false
+  },
+  "close:3": {
+    "calls": [
+      "database",
+      "prepare BEGIN",
+      "run BEGIN[]"
+    ],
+    "result": {
+      "type": "Error",
+      "name": "Error",
+      "message": "run BEGIN[]",
+      "code": "SQLITE_IOERR"
+    },
+    "open": false
+  },
+  "close:4": {
+    "calls": [
+      "database",
+      "prepare BEGIN",
+      "run BEGIN[]",
+      "database",
+      "database",
+      "inTransaction true",
+      "database",
+      "prepare ROLLBACK",
+      "run ROLLBACK[]"
+    ],
+    "result": {
+      "type": "Error",
+      "name": "Error",
+      "message": "database",
+      "code": "SQLITE_IOERR"
+    },
+    "open": false
+  },
+  "close:5": {
+    "calls": [
+      "database",
+      "prepare BEGIN",
+      "run BEGIN[]",
+      "database",
+      "inTransaction true",
+      "database",
+      "inTransaction true",
+      "database",
+      "prepare ROLLBACK",
+      "run ROLLBACK[]"
+    ],
+    "result": {
+      "type": "Error",
+      "name": "Error",
+      "message": "inTransaction true",
+      "code": "SQLITE_IOERR"
+    },
+    "open": false
+  },
+  "close:6": {
+    "calls": [
+      "database",
+      "prepare BEGIN",
+      "run BEGIN[]",
+      "database",
+      "inTransaction true",
+      "database",
+      "database",
+      "inTransaction true",
+      "database",
+      "prepare ROLLBACK",
+      "run ROLLBACK[]"
+    ],
+    "result": {
+      "type": "Error",
+      "name": "Error",
+      "message": "database",
+      "code": "SQLITE_IOERR"
+    },
+    "open": false
+  },
+  "close:7": {
+    "calls": [
+      "database",
+      "prepare BEGIN",
+      "run BEGIN[]",
+      "database",
+      "inTransaction true",
+      "database",
+      "prepare ROLLBACK",
+      "database",
+      "inTransaction true",
+      "database",
+      "prepare ROLLBACK",
+      "run ROLLBACK[]"
+    ],
+    "result": {
+      "type": "Error",
+      "name": "Error",
+      "message": "prepare ROLLBACK",
+      "code": "SQLITE_IOERR"
+    },
+    "open": false
+  },
+  "close:8": {
+    "calls": [
+      "database",
+      "prepare BEGIN",
+      "run BEGIN[]",
+      "database",
+      "inTransaction true",
+      "database",
+      "prepare ROLLBACK",
+      "run ROLLBACK[]",
+      "database",
+      "inTransaction true",
+      "database",
+      "run ROLLBACK[]"
+    ],
+    "result": {
+      "type": "Error",
+      "name": "Error",
+      "message": "run ROLLBACK[]",
+      "code": "SQLITE_IOERR"
+    },
+    "open": false
+  },
+  "idle": {
+    "calls": [
+      "database",
+      "inTransaction false"
+    ],
+    "result": {
+      "value": [
+        {
+          "rolledBack": false
+        },
+        {
+          "rolledBack": false
+        }
+      ]
+    },
+    "open": false
+  },
+  "idle:1": {
+    "calls": [
+      "database"
+    ],
+    "result": {
+      "type": "Error",
+      "name": "Error",
+      "message": "database",
+      "code": "SQLITE_IOERR"
+    },
+    "open": false
+  },
+  "idle:2": {
+    "calls": [
+      "database",
+      "inTransaction false"
+    ],
+    "result": {
+      "type": "Error",
+      "name": "Error",
+      "message": "inTransaction false",
+      "code": "SQLITE_IOERR"
+    },
+    "open": false
+  },
+  "autoRollback": {
+    "calls": [
+      "database",
+      "prepare BEGIN",
+      "run BEGIN[]",
+      "database",
+      "inTransaction true",
+      "database",
+      "prepare COMMIT",
+      "run COMMIT[]",
+      "database",
+      "inTransaction false"
+    ],
+    "result": {
+      "type": "TxAbortedError",
+      "name": "TxAbortedError",
+      "message": "Транзакция снята базой данных: продолжать работу внутри неё нельзя, изменения не сохранены.",
+      "code": "transaction_aborted"
+    },
+    "open": false
+  },
+  "autoRollback:1": {
+    "calls": [
+      "database"
+    ],
+    "result": {
+      "type": "Error",
+      "name": "Error",
+      "message": "database",
+      "code": "SQLITE_IOERR"
+    },
+    "open": false
+  },
+  "autoRollback:2": {
+    "calls": [
+      "database",
+      "prepare BEGIN"
+    ],
+    "result": {
+      "type": "Error",
+      "name": "Error",
+      "message": "prepare BEGIN",
+      "code": "SQLITE_IOERR"
+    },
+    "open": false
+  },
+  "autoRollback:3": {
+    "calls": [
+      "database",
+      "prepare BEGIN",
+      "run BEGIN[]"
+    ],
+    "result": {
+      "type": "Error",
+      "name": "Error",
+      "message": "run BEGIN[]",
+      "code": "SQLITE_IOERR"
+    },
+    "open": false
+  },
+  "autoRollback:4": {
+    "calls": [
+      "database",
+      "prepare BEGIN",
+      "run BEGIN[]",
+      "database"
+    ],
+    "result": {
+      "type": "Error",
+      "name": "Error",
+      "message": "database",
+      "code": "SQLITE_IOERR"
+    },
+    "open": true
+  },
+  "autoRollback:5": {
+    "calls": [
+      "database",
+      "prepare BEGIN",
+      "run BEGIN[]",
+      "database",
+      "inTransaction true"
+    ],
+    "result": {
+      "type": "Error",
+      "name": "Error",
+      "message": "inTransaction true",
+      "code": "SQLITE_IOERR"
+    },
+    "open": true
+  },
+  "autoRollback:6": {
+    "calls": [
+      "database",
+      "prepare BEGIN",
+      "run BEGIN[]",
+      "database",
+      "inTransaction true",
+      "database",
+      "database",
+      "inTransaction true",
+      "database",
+      "prepare ROLLBACK",
+      "run ROLLBACK[]"
+    ],
+    "result": {
+      "type": "TxAbortedError",
+      "name": "TxAbortedError",
+      "message": "Транзакция снята базой данных: продолжать работу внутри неё нельзя, изменения не сохранены.",
+      "code": "transaction_aborted"
+    },
+    "open": false
+  },
+  "autoRollback:7": {
+    "calls": [
+      "database",
+      "prepare BEGIN",
+      "run BEGIN[]",
+      "database",
+      "inTransaction true",
+      "database",
+      "prepare COMMIT",
+      "database",
+      "inTransaction true",
+      "database",
+      "prepare ROLLBACK",
+      "run ROLLBACK[]"
+    ],
+    "result": {
+      "type": "TxAbortedError",
+      "name": "TxAbortedError",
+      "message": "Транзакция снята базой данных: продолжать работу внутри неё нельзя, изменения не сохранены.",
+      "code": "transaction_aborted"
+    },
+    "open": false
+  },
+  "autoRollback:8": {
+    "calls": [
+      "database",
+      "prepare BEGIN",
+      "run BEGIN[]",
+      "database",
+      "inTransaction true",
+      "database",
+      "prepare COMMIT",
+      "run COMMIT[]",
+      "database",
+      "inTransaction false"
+    ],
+    "result": {
+      "type": "TxAbortedError",
+      "name": "TxAbortedError",
+      "message": "Транзакция снята базой данных: продолжать работу внутри неё нельзя, изменения не сохранены.",
+      "code": "transaction_aborted"
+    },
+    "open": false
+  },
+  "autoRollback:9": {
+    "calls": [
+      "database",
+      "prepare BEGIN",
+      "run BEGIN[]",
+      "database",
+      "inTransaction true",
+      "database",
+      "prepare COMMIT",
+      "run COMMIT[]",
+      "database"
+    ],
+    "result": {
+      "type": "Error",
+      "name": "Error",
+      "message": "database",
+      "code": "SQLITE_IOERR"
+    },
+    "open": false
+  },
+  "autoRollback:10": {
+    "calls": [
+      "database",
+      "prepare BEGIN",
+      "run BEGIN[]",
+      "database",
+      "inTransaction true",
+      "database",
+      "prepare COMMIT",
+      "run COMMIT[]",
+      "database",
+      "inTransaction false"
+    ],
+    "result": {
+      "type": "Error",
+      "name": "Error",
+      "message": "inTransaction false",
+      "code": "SQLITE_IOERR"
+    },
+    "open": false
+  },
+  "nonError": {
+    "calls": [
+      "database",
+      "migrate"
+    ],
+    "result": {
+      "type": "MigrationHostRejected",
+      "name": "MigrationHostRejected",
+      "message": "does not match the recorded statement",
+      "kind": "modified"
+    },
+    "open": false
+  },
+  "nonError:1": {
+    "calls": [
+      "database"
+    ],
+    "result": {
+      "type": "Error",
+      "name": "Error",
+      "message": "database",
+      "code": "SQLITE_IOERR"
+    },
+    "open": false
+  },
+  "nonError:2": {
+    "calls": [
+      "database",
+      "migrate"
+    ],
+    "result": {
+      "type": "Error",
+      "name": "Error",
+      "message": "migrate",
+      "code": "SQLITE_IOERR"
+    },
+    "open": false
+  },
+  "released": {
+    "calls": [
+      "database",
+      "inTransaction false"
+    ],
+    "result": {
+      "value": [
+        {
+          "type": "Error",
+          "name": "Error",
+          "message": "Адаптер хранилища отключён: хэндл базы больше не используется."
+        },
+        {
+          "type": "Error",
+          "name": "Error",
+          "message": "Адаптер хранилища отключён: хэндл базы больше не используется."
+        },
+        {
+          "type": "Error",
+          "name": "Error",
+          "message": "Адаптер хранилища отключён: хэндл базы больше не используется."
+        }
+      ]
+    },
+    "open": false
+  },
+  "released:1": {
+    "calls": [
+      "database"
+    ],
+    "result": {
+      "type": "Error",
+      "name": "Error",
+      "message": "database",
+      "code": "SQLITE_IOERR"
+    },
+    "open": false
+  },
+  "released:2": {
+    "calls": [
+      "database",
+      "inTransaction false"
+    ],
+    "result": {
+      "type": "Error",
+      "name": "Error",
+      "message": "inTransaction false",
+      "code": "SQLITE_IOERR"
+    },
+    "open": false
+  },
+  "commitFailure": {
+    "calls": [
+      "database",
+      "prepare BEGIN",
+      "run BEGIN[]",
+      "database",
+      "inTransaction true",
+      "database",
+      "prepare COMMIT",
+      "run COMMIT[]"
+    ],
+    "result": {
+      "value": 1
+    },
+    "open": false
+  },
+  "commitFailure:1": {
+    "calls": [
+      "database"
+    ],
+    "result": {
+      "type": "Error",
+      "name": "Error",
+      "message": "database",
+      "code": "SQLITE_IOERR"
+    },
+    "open": false
+  },
+  "commitFailure:2": {
+    "calls": [
+      "database",
+      "prepare BEGIN"
+    ],
+    "result": {
+      "type": "Error",
+      "name": "Error",
+      "message": "prepare BEGIN",
+      "code": "SQLITE_IOERR"
+    },
+    "open": false
+  },
+  "commitFailure:3": {
+    "calls": [
+      "database",
+      "prepare BEGIN",
+      "run BEGIN[]"
+    ],
+    "result": {
+      "type": "Error",
+      "name": "Error",
+      "message": "run BEGIN[]",
+      "code": "SQLITE_IOERR"
+    },
+    "open": false
+  },
+  "commitFailure:4": {
+    "calls": [
+      "database",
+      "prepare BEGIN",
+      "run BEGIN[]",
+      "database"
+    ],
+    "result": {
+      "type": "Error",
+      "name": "Error",
+      "message": "database",
+      "code": "SQLITE_IOERR"
+    },
+    "open": true
+  },
+  "commitFailure:5": {
+    "calls": [
+      "database",
+      "prepare BEGIN",
+      "run BEGIN[]",
+      "database",
+      "inTransaction true"
+    ],
+    "result": {
+      "type": "Error",
+      "name": "Error",
+      "message": "inTransaction true",
+      "code": "SQLITE_IOERR"
+    },
+    "open": true
+  },
+  "commitFailure:6": {
+    "calls": [
+      "database",
+      "prepare BEGIN",
+      "run BEGIN[]",
+      "database",
+      "inTransaction true",
+      "database",
+      "database",
+      "inTransaction true",
+      "database",
+      "prepare ROLLBACK",
+      "run ROLLBACK[]"
+    ],
+    "result": {
+      "type": "TxAbortedError",
+      "name": "TxAbortedError",
+      "message": "Транзакция снята базой данных: продолжать работу внутри неё нельзя, изменения не сохранены.",
+      "code": "transaction_aborted"
+    },
+    "open": false
+  },
+  "commitFailure:7": {
+    "calls": [
+      "database",
+      "prepare BEGIN",
+      "run BEGIN[]",
+      "database",
+      "inTransaction true",
+      "database",
+      "prepare COMMIT",
+      "database",
+      "inTransaction true",
+      "database",
+      "prepare ROLLBACK",
+      "run ROLLBACK[]"
+    ],
+    "result": {
+      "type": "TxAbortedError",
+      "name": "TxAbortedError",
+      "message": "Транзакция снята базой данных: продолжать работу внутри неё нельзя, изменения не сохранены.",
+      "code": "transaction_aborted"
+    },
+    "open": false
+  },
+  "commitFailure:8": {
+    "calls": [
+      "database",
+      "prepare BEGIN",
+      "run BEGIN[]",
+      "database",
+      "inTransaction true",
+      "database",
+      "prepare COMMIT",
+      "run COMMIT[]",
+      "database",
+      "inTransaction true",
+      "database",
+      "prepare ROLLBACK",
+      "run ROLLBACK[]"
+    ],
+    "result": {
+      "type": "TxAbortedError",
+      "name": "TxAbortedError",
+      "message": "Транзакция снята базой данных: продолжать работу внутри неё нельзя, изменения не сохранены.",
+      "code": "transaction_aborted"
+    },
+    "open": false
+  },
+  "interrupt:0": {
+    "calls": [
+      "database",
+      "prepare BEGIN",
+      "run BEGIN[]",
+      "database",
+      "inTransaction true",
+      "database",
+      "prepare INSERT INTO t VALUES (?)",
+      "reader INSERT INTO t VALUES (?)",
+      "run INSERT INTO t VALUES (?)[]",
+      "{\"value\":{\"changes\":1,\"lastInsertRowid\":42}}",
+      "database",
+      "inTransaction true",
+      "database",
+      "prepare SELECT ? AS n",
+      "get SELECT ? AS n[]",
+      "{\"value\":{\"n\":0}}",
+      "database",
+      "inTransaction true",
+      "database",
+      "all SELECT ? AS n[]",
+      "{\"value\":[{\"n\":1}]}",
+      "database",
+      "inTransaction true",
+      "database",
+      "prepare SAVEPOINT sp1",
+      "run SAVEPOINT sp1[]",
+      "database",
+      "inTransaction true",
+      "database",
+      "prepare RELEASE sp1",
+      "run RELEASE sp1[]",
+      "{\"value\":1}",
+      "database",
+      "inTransaction true",
+      "database",
+      "prepare COMMIT",
+      "run COMMIT[]"
+    ],
+    "result": {
+      "value": 0
+    },
+    "open": false
+  },
+  "interrupt:1": {
+    "calls": [
+      "database",
+      "prepare BEGIN",
+      "run BEGIN[]",
+      "database",
+      "inTransaction false",
+      "{\"type\":\"TxAbortedError\",\"name\":\"TxAbortedError\",\"message\":\"Транзакция снята базой данных: продолжать работу внутри неё нельзя, изменения не сохранены.\",\"code\":\"transaction_aborted\"}",
+      "database",
+      "inTransaction false",
+      "{\"type\":\"TxAbortedError\",\"name\":\"TxAbortedError\",\"message\":\"Транзакция снята базой данных: продолжать работу внутри неё нельзя, изменения не сохранены.\",\"code\":\"transaction_aborted\"}",
+      "database",
+      "inTransaction false",
+      "{\"type\":\"TxAbortedError\",\"name\":\"TxAbortedError\",\"message\":\"Транзакция снята базой данных: продолжать работу внутри неё нельзя, изменения не сохранены.\",\"code\":\"transaction_aborted\"}",
+      "database",
+      "inTransaction false",
+      "{\"type\":\"TxAbortedError\",\"name\":\"TxAbortedError\",\"message\":\"Транзакция снята базой данных: продолжать работу внутри неё нельзя, изменения не сохранены.\",\"code\":\"transaction_aborted\"}",
+      "database",
+      "inTransaction false"
+    ],
+    "result": {
+      "type": "TxAbortedError",
+      "name": "TxAbortedError",
+      "message": "Транзакция снята базой данных: продолжать работу внутри неё нельзя, изменения не сохранены.",
+      "code": "transaction_aborted"
+    },
+    "open": false
+  },
+  "interrupt:2": {
+    "calls": [
+      "database",
+      "prepare BEGIN",
+      "run BEGIN[]",
+      "database",
+      "inTransaction true",
+      "database",
+      "prepare ROLLBACK",
+      "run ROLLBACK[]",
+      "{\"type\":\"Error\",\"name\":\"Error\",\"message\":\"Адаптер хранилища отключён: хэндл базы больше не используется.\"}",
+      "{\"type\":\"Error\",\"name\":\"Error\",\"message\":\"Адаптер хранилища отключён: хэндл базы больше не используется.\"}",
+      "{\"type\":\"Error\",\"name\":\"Error\",\"message\":\"Адаптер хранилища отключён: хэндл базы больше не используется.\"}",
+      "{\"type\":\"Error\",\"name\":\"Error\",\"message\":\"Адаптер хранилища отключён: хэндл базы больше не используется.\"}"
+    ],
+    "result": {
+      "type": "Error",
+      "name": "Error",
+      "message": "Адаптер хранилища отключён во время транзакции: изменения не сохранены."
+    },
+    "open": false
+  },
+  "interrupt:3": {
+    "calls": [
+      "database",
+      "prepare BEGIN",
+      "run BEGIN[]",
+      "database",
+      "inTransaction false",
+      "{\"type\":\"Error\",\"name\":\"Error\",\"message\":\"Адаптер хранилища отключён: хэндл базы больше не используется.\"}",
+      "{\"type\":\"Error\",\"name\":\"Error\",\"message\":\"Адаптер хранилища отключён: хэндл базы больше не используется.\"}",
+      "{\"type\":\"Error\",\"name\":\"Error\",\"message\":\"Адаптер хранилища отключён: хэндл базы больше не используется.\"}",
+      "{\"type\":\"Error\",\"name\":\"Error\",\"message\":\"Адаптер хранилища отключён: хэндл базы больше не используется.\"}"
+    ],
+    "result": {
+      "type": "Error",
+      "name": "Error",
+      "message": "Адаптер хранилища отключён во время транзакции: изменения не сохранены."
+    },
+    "open": false
+  },
+  "interrupt:4": {
+    "calls": [
+      "database",
+      "prepare BEGIN",
+      "run BEGIN[]",
+      "database",
+      "inTransaction true",
+      "database",
+      "prepare ROLLBACK",
+      "run ROLLBACK[]"
+    ],
+    "result": {
+      "type": "Error",
+      "name": "Error",
+      "message": "body"
+    },
+    "open": false
+  },
+  "interrupt:5": {
+    "calls": [
+      "database",
+      "prepare BEGIN",
+      "run BEGIN[]",
+      "database",
+      "inTransaction false"
+    ],
+    "result": {
+      "type": "Error",
+      "name": "Error",
+      "message": "body"
+    },
+    "open": false
+  },
+  "interrupt:6": {
+    "calls": [
+      "database",
+      "prepare BEGIN",
+      "run BEGIN[]",
+      "database",
+      "inTransaction true",
+      "database",
+      "prepare ROLLBACK",
+      "run ROLLBACK[]"
+    ],
+    "result": {
+      "type": "Error",
+      "name": "Error",
+      "message": "body"
+    },
+    "open": false
+  },
+  "interrupt:7": {
+    "calls": [
+      "database",
+      "prepare BEGIN",
+      "run BEGIN[]",
+      "database",
+      "inTransaction false"
+    ],
+    "result": {
+      "type": "Error",
+      "name": "Error",
+      "message": "body"
+    },
+    "open": false
+  },
+  "modified:SQLITE_ERROR": {
+    "calls": [
+      "database",
+      "migrate"
+    ],
+    "result": {
+      "type": "MigrationHostRejected",
+      "name": "MigrationHostRejected",
+      "message": "does not match the recorded statement",
+      "kind": "modified"
+    }
+  },
+  "failed:SQLITE_ERROR": {
+    "calls": [
+      "database",
+      "migrate"
+    ],
+    "result": {
+      "type": "MigrationHostRejected",
+      "name": "MigrationHostRejected",
+      "message": "failure",
+      "kind": "failed"
+    }
+  },
+  "modified:SQLITE_CONSTRAINT_UNIQUE": {
+    "calls": [
+      "database",
+      "migrate"
+    ],
+    "result": {
+      "type": "MigrationHostRejected",
+      "name": "MigrationHostRejected",
+      "message": "does not match the recorded statement",
+      "kind": "modified"
+    }
+  },
+  "failed:SQLITE_CONSTRAINT_UNIQUE": {
+    "calls": [
+      "database",
+      "migrate"
+    ],
+    "result": {
+      "type": "MigrationHostRejected",
+      "name": "MigrationHostRejected",
+      "message": "failure",
+      "kind": "failed"
+    }
+  },
+  "modified:SQLITE_IOERR": {
+    "calls": [
+      "database",
+      "migrate"
+    ],
+    "result": {
+      "type": "MigrationHostRejected",
+      "name": "MigrationHostRejected",
+      "message": "does not match the recorded statement",
+      "kind": "modified"
+    }
+  },
+  "failed:SQLITE_IOERR": {
+    "calls": [
+      "database",
+      "migrate"
+    ],
+    "result": {
+      "type": "Error",
+      "name": "Error",
+      "message": "failure",
+      "code": "SQLITE_IOERR"
+    }
+  },
+  "modified:0": {
+    "calls": [
+      "database",
+      "migrate"
+    ],
+    "result": {
+      "type": "MigrationHostRejected",
+      "name": "MigrationHostRejected",
+      "message": "does not match the recorded statement",
+      "kind": "modified"
+    }
+  },
+  "failed:0": {
+    "calls": [
+      "database",
+      "migrate"
+    ],
+    "result": {
+      "type": "Error",
+      "name": "Error",
+      "message": "failure",
+      "code": 0
+    }
+  },
+  "commitRollback:9": {
+    "calls": [
+      "database",
+      "prepare BEGIN",
+      "run BEGIN[]",
+      "database",
+      "inTransaction true",
+      "database",
+      "prepare COMMIT",
+      "run COMMIT[]",
+      "database"
+    ],
+    "result": {
+      "type": "Error",
+      "name": "Error",
+      "message": "database",
+      "code": "SQLITE_IOERR"
+    },
+    "open": true
+  },
+  "commitRollback:10": {
+    "calls": [
+      "database",
+      "prepare BEGIN",
+      "run BEGIN[]",
+      "database",
+      "inTransaction true",
+      "database",
+      "prepare COMMIT",
+      "run COMMIT[]",
+      "database",
+      "inTransaction true"
+    ],
+    "result": {
+      "type": "Error",
+      "name": "Error",
+      "message": "inTransaction true",
+      "code": "SQLITE_IOERR"
+    },
+    "open": true
+  },
+  "commitRollback:11": {
+    "calls": [
+      "database",
+      "prepare BEGIN",
+      "run BEGIN[]",
+      "database",
+      "inTransaction true",
+      "database",
+      "prepare COMMIT",
+      "run COMMIT[]",
+      "database",
+      "inTransaction true",
+      "database"
+    ],
+    "result": {
+      "type": "Error",
+      "name": "Error",
+      "message": "database",
+      "code": "SQLITE_IOERR"
+    },
+    "open": true
+  },
+  "commitRollback:12": {
+    "calls": [
+      "database",
+      "prepare BEGIN",
+      "run BEGIN[]",
+      "database",
+      "inTransaction true",
+      "database",
+      "prepare COMMIT",
+      "run COMMIT[]",
+      "database",
+      "inTransaction true",
+      "database",
+      "prepare ROLLBACK"
+    ],
+    "result": {
+      "type": "Error",
+      "name": "Error",
+      "message": "prepare ROLLBACK",
+      "code": "SQLITE_IOERR"
+    },
+    "open": true
+  },
+  "commitRollback:13": {
+    "calls": [
+      "database",
+      "prepare BEGIN",
+      "run BEGIN[]",
+      "database",
+      "inTransaction true",
+      "database",
+      "prepare COMMIT",
+      "run COMMIT[]",
+      "database",
+      "inTransaction true",
+      "database",
+      "prepare ROLLBACK",
+      "run ROLLBACK[]"
+    ],
+    "result": {
+      "type": "Error",
+      "name": "Error",
+      "message": "run ROLLBACK[]",
+      "code": "SQLITE_IOERR"
+    },
+    "open": true
+  }
+}

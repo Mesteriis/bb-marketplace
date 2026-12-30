@@ -1,0 +1,6 @@
+# Закреплённая версия Rust (ADR-0013 §7, решение владельца D294). Действует только внутри rust/.
+[toolchain]
+channel = "1.98.0"
+components = ["rustfmt", "clippy"]
+targets = ["wasm32-unknown-unknown"]
+profile = "minimal"

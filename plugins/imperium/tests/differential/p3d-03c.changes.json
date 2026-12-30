@@ -1,0 +1,1466 @@
+{
+  "denied": [
+    {
+      "start": 25,
+      "remove": 0,
+      "insert": [
+        [
+          "get",
+          "PRAGMA query_only"
+        ],
+        [
+          "run",
+          "PRAGMA query_only = 1"
+        ],
+        [
+          "get",
+          "SELECT value FROM meta WHERE key = ?",
+          [
+            "dispatch_read_fail:d1"
+          ]
+        ],
+        [
+          "run",
+          "PRAGMA query_only = 0"
+        ]
+      ]
+    },
+    {
+      "start": 57,
+      "remove": 1,
+      "insert": [
+        [
+          "get",
+          "SELECT 1 FROM question WHERE status='open' AND id IN (?,?,?,?)",
+          [
+            "question:attempt.host_mismatch:at1",
+            "question:dispatch.forged_thread_blocks_retry:at1",
+            "question:attempt.thread_gone:at1",
+            "question:dispatch.reconcile_stuck:d1"
+          ]
+        ]
+      ]
+    },
+    {
+      "start": 83,
+      "remove": 0,
+      "insert": [
+        [
+          "get",
+          "PRAGMA query_only"
+        ],
+        [
+          "run",
+          "PRAGMA query_only = 1"
+        ],
+        [
+          "get",
+          "SELECT value FROM meta WHERE key = ?",
+          [
+            "dispatch_read_fail:d1"
+          ]
+        ],
+        [
+          "run",
+          "PRAGMA query_only = 0"
+        ]
+      ]
+    },
+    {
+      "start": 56,
+      "remove": 0,
+      "insert": [
+        [
+          "all",
+          "SELECT entity_refs_json FROM event WHERE correlation_id = ? AND action = 'dispatch.thread_candidate' ORDER BY seq",
+          [
+            "cr1"
+          ]
+        ]
+      ]
+    },
+    {
+      "start": 14,
+      "remove": 1,
+      "insert": [
+        [
+          "all",
+          "SELECT entity_refs_json FROM event WHERE correlation_id = ? AND action IN ('dispatch.thread_candidate', 'dispatch.binding_conflict', 'dispatch.metadata_anomaly', 'attempt.host_mismatch') ORDER BY seq",
+          [
+            "cr1"
+          ]
+        ]
+      ]
+    },
+    {
+      "start": 23,
+      "remove": 0,
+      "insert": [
+        [
+          "get",
+          "SELECT dispatch_id, cluster_id, assignment_id, attempt_id, epoch, fence_epoch, fence_attempt, correlation_id, payload_hash, side, state, thread_node_id, thread_id, rev FROM remote_dispatch WHERE dispatch_id = ?",
+          [
+            "d1"
+          ]
+        ]
+      ]
+    },
+    {
+      "start": 39,
+      "remove": 1,
+      "insert": [
+        [
+          "all",
+          "SELECT entity_refs_json FROM event WHERE correlation_id = ? AND action IN ('dispatch.thread_candidate', 'dispatch.binding_conflict', 'dispatch.metadata_anomaly', 'attempt.host_mismatch') ORDER BY seq",
+          [
+            "cr1"
+          ]
+        ]
+      ]
+    },
+    {
+      "start": 49,
+      "remove": 5,
+      "insert": [
+        [
+          "get",
+          "SELECT status FROM question WHERE id=?",
+          [
+            "question:dispatch.forged_thread_blocks_retry:at1"
+          ]
+        ],
+        [
+          "all",
+          "SELECT DISTINCT json_extract(ref.value,'$.id') AS id\n      FROM event e JOIN json_each(e.entity_refs_json) ref\n      WHERE e.correlation_id=? AND e.action='dispatch.metadata_anomaly' AND e.result='forged_or_invalid'\n      AND json_extract(ref.value,'$.type')='thread' AND EXISTS (SELECT 1 FROM json_each(e.entity_refs_json) r\n        WHERE json_extract(r.value,'$.type')='remote_dispatch' AND json_extract(r.value,'$.id')=?)",
+          [
+            "cr1",
+            "d1"
+          ]
+        ]
+      ]
+    },
+    {
+      "start": 56,
+      "remove": 0,
+      "insert": [
+        [
+          "get",
+          "SELECT dispatch_id, cluster_id, assignment_id, attempt_id, epoch, fence_epoch, fence_attempt, correlation_id, payload_hash, side, state, thread_node_id, thread_id, rev FROM remote_dispatch WHERE dispatch_id = ?",
+          [
+            "d1"
+          ]
+        ],
+        [
+          "get",
+          "SELECT a.host_id AS host_id, s.side_effecting AS side_effecting, s.retry_on_absence AS retry_on_absence FROM execution_attempt a LEFT JOIN assignment s ON s.id = a.assignment_id WHERE a.id = ?",
+          [
+            "at1"
+          ]
+        ],
+        [
+          "get",
+          "SELECT 1 FROM question WHERE status='open' AND id IN (?,?)",
+          [
+            "question:attempt.host_mismatch:at1",
+            "question:dispatch.forged_thread_blocks_retry:at1"
+          ]
+        ],
+        [
+          "get",
+          "SELECT id,state,attempts FROM outbox WHERE dedupe_key=?",
+          [
+            "dispatch:spawn:d1"
+          ]
+        ]
+      ]
+    },
+    {
+      "start": 59,
+      "remove": 3,
+      "insert": [
+        [
+          "get",
+          "SELECT dispatch_id, cluster_id, assignment_id, attempt_id, epoch, fence_epoch, fence_attempt, correlation_id, payload_hash, side, state, thread_node_id, thread_id, rev FROM remote_dispatch WHERE dispatch_id = ?",
+          [
+            "d1"
+          ]
+        ],
+        [
+          "get",
+          "SELECT id, execution_state, assignment_id, fence_epoch, fence_attempt, task_id FROM execution_attempt WHERE id = ?",
+          [
+            "at1"
+          ]
+        ],
+        [
+          "get",
+          "SELECT id, rev, phase, current_attempt_id, current_assignment_id, availability, block_reason FROM task WHERE id = ?",
+          [
+            "t1"
+          ]
+        ],
+        [
+          "get",
+          "SELECT id, state, epoch FROM assignment WHERE id = ?",
+          [
+            "as1"
+          ]
+        ],
+        [
+          "get",
+          "SELECT id, execution_state, assignment_id, fence_epoch, fence_attempt, task_id FROM execution_attempt WHERE id = ?",
+          [
+            "at1"
+          ]
+        ],
+        [
+          "get",
+          "SELECT id, rev, phase, current_attempt_id, current_assignment_id, availability, block_reason FROM task WHERE id = ?",
+          [
+            "t1"
+          ]
+        ],
+        [
+          "get",
+          "SELECT id, state, epoch FROM assignment WHERE id = ?",
+          [
+            "as1"
+          ]
+        ],
+        [
+          "all",
+          "SELECT key,value FROM meta WHERE key = ? OR (substr(key,1,11) = 'send_block:' AND json_extract(value,'$.attemptId') = ?)",
+          [
+            "dispatch_block:at1",
+            "at1"
+          ]
+        ],
+        [
+          "run",
+          "INSERT INTO meta (key,value,created_at,updated_at,created_by) VALUES (?,?,?,?,?) ON CONFLICT(key) DO NOTHING",
+          [
+            "dispatch_block:at1",
+            "{\"availability\":\"runnable\",\"block_reason\":null,\"attemptId\":\"at1\"}",
+            130000,
+            130000,
+            "orchestration"
+          ]
+        ],
+        [
+          "get",
+          "SELECT id, execution_state, assignment_id, fence_epoch, fence_attempt, task_id FROM execution_attempt WHERE id = ?",
+          [
+            "at1"
+          ]
+        ],
+        [
+          "get",
+          "SELECT id, rev, phase, current_attempt_id, current_assignment_id, availability, block_reason FROM task WHERE id = ?",
+          [
+            "t1"
+          ]
+        ],
+        [
+          "get",
+          "SELECT id, state, epoch FROM assignment WHERE id = ?",
+          [
+            "as1"
+          ]
+        ]
+      ]
+    },
+    {
+      "start": 65,
+      "remove": 0,
+      "insert": [
+        [
+          "get",
+          "SELECT id, payload_json FROM outbox WHERE dedupe_key = ?",
+          [
+            "dispatch:spawn:d1"
+          ]
+        ],
+        [
+          "get",
+          "SELECT payload_json FROM event WHERE correlation_id = ? AND action = 'reconcile.opened' AND origin_node_id = ? AND json_extract(payload_json, '$.intent_id') = ? ORDER BY seq DESC LIMIT 1",
+          [
+            "cr1",
+            "n1",
+            "id-2"
+          ]
+        ],
+        [
+          "get",
+          "SELECT dispatch_id, cluster_id, assignment_id, attempt_id, epoch, fence_epoch, fence_attempt, correlation_id, payload_hash, side, state, thread_node_id, thread_id, rev FROM remote_dispatch WHERE dispatch_id = ?",
+          [
+            "d1"
+          ]
+        ],
+        [
+          "get",
+          "SELECT t.project_id FROM execution_attempt a JOIN task t ON t.id = a.task_id WHERE a.id = ?",
+          [
+            "at1"
+          ]
+        ],
+        [
+          "get",
+          "SELECT origin_seq, hash FROM event WHERE origin_node_id = ? ORDER BY origin_seq DESC LIMIT 1",
+          [
+            "n1"
+          ]
+        ],
+        [
+          "run",
+          "INSERT INTO event (id, origin_node_id, origin_seq, source_ts, received_ts, confidence, prev_hash, hash, actor_json, action, reason, permission_json, command_id, correlation_id, causation_id, entity_refs_json, result, payload_json, created_at, updated_at, created_by, hash_format) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 2)",
+          [
+            "id-6",
+            "n1",
+            5,
+            130000,
+            130000,
+            "reconciled",
+            "a1f43814fd62156e0b123bf645874fa3701136ceadd22e5583d7cec37f917886",
+            "fab0ba9e6e25979d62a025f93e922c5279505fa5749a3cfea59c98fbc7ed83b9",
+            "{\"id\":\"orchestration\",\"kind\":\"system\"}",
+            "reconcile.opened",
+            null,
+            null,
+            null,
+            "cr1",
+            null,
+            "[{\"id\":\"id-2\",\"rev\":0,\"type\":\"outbox\"}]",
+            "opened",
+            "{\"attempt_id\":\"at1\",\"candidates\":[],\"dispatch_id\":\"d1\",\"dispatch_rev\":3,\"intent_id\":\"id-2\",\"kind\":\"spawn\",\"question_id\":\"question:dispatch.unknown_attempt_state:at1\",\"scope\":{\"project_id\":\"p1\"}}",
+            130000,
+            130000,
+            "orchestration"
+          ]
+        ]
+      ]
+    }
+  ],
+  "present": [
+    {
+      "start": 103,
+      "remove": 0,
+      "insert": [
+        [
+          "get",
+          "SELECT payload_json FROM outbox WHERE dedupe_key = ?",
+          [
+            "dispatch:spawn:d1"
+          ]
+        ],
+        [
+          "get",
+          "SELECT 1 FROM execution_attempt a WHERE a.id=? AND a.execution_state='unknown'\n  AND EXISTS (SELECT 1 FROM event WHERE correlation_id=? AND action='dispatch.unknown')\n  AND NOT EXISTS (SELECT 1 FROM event WHERE action='stop.requested' AND CASE WHEN json_valid(payload_json) THEN json_extract(payload_json,'$.attempt_id') END=a.id)\n  AND NOT EXISTS (SELECT 1 FROM event WHERE correlation_id=? AND action IN ('attempt.host_mismatch','dispatch.model_mismatch'))\n  AND (NOT EXISTS (SELECT 1 FROM event WHERE correlation_id=? AND action IN ('dispatch.rivals_seen','dispatch.binding_conflict')\n      UNION ALL SELECT 1 FROM question WHERE id IN ('question:duplicate_thread_needs_owner:'||?,'question:binding_conflict:'||?))\n    OR (SELECT action FROM event WHERE correlation_id=? AND action IN ('dispatch.rivals_seen','dispatch.rivals_gone') ORDER BY seq DESC LIMIT 1)='dispatch.rivals_gone')\n  AND NOT EXISTS (SELECT 1 FROM question WHERE (status='open' AND id IN ('question:duplicate_thread_needs_owner:'||?,'question:binding_conflict:'||?))\n    OR id='question:attempt.thread_gone:'||a.id)\n  AND NOT EXISTS (SELECT 1 FROM event e JOIN json_each(e.entity_refs_json) t WHERE e.action IN ('send.reconciliation_required','dispatch.metadata_anomaly')\n    AND json_extract(t.value,'$.type')='thread' AND json_extract(t.value,'$.id')=?)",
+          [
+            "at1",
+            "cr1",
+            "cr1",
+            "cr1",
+            "d1",
+            "d1",
+            "cr1",
+            "d1",
+            "d1",
+            "n1:thr_fake_1"
+          ]
+        ]
+      ]
+    },
+    {
+      "start": 79,
+      "remove": 0,
+      "insert": [
+        [
+          "get",
+          "SELECT 1 FROM event WHERE correlation_id = ? AND action IN ('dispatch.rivals_seen','dispatch.binding_conflict')\n   UNION ALL SELECT 1 FROM question WHERE id IN ('question:duplicate_thread_needs_owner:' || ?, 'question:binding_conflict:' || ?) LIMIT 1",
+          [
+            "cr1",
+            "d1",
+            "d1"
+          ]
+        ]
+      ]
+    },
+    {
+      "start": 38,
+      "remove": 0,
+      "insert": [
+        [
+          "get",
+          "SELECT 1 FROM execution_attempt a WHERE a.id=? AND a.execution_state='unknown'\n  AND EXISTS (SELECT 1 FROM event WHERE correlation_id=? AND action='dispatch.unknown')\n  AND NOT EXISTS (SELECT 1 FROM event WHERE action='stop.requested' AND CASE WHEN json_valid(payload_json) THEN json_extract(payload_json,'$.attempt_id') END=a.id)\n  AND NOT EXISTS (SELECT 1 FROM event WHERE correlation_id=? AND action IN ('attempt.host_mismatch','dispatch.model_mismatch'))\n  AND (NOT EXISTS (SELECT 1 FROM event WHERE correlation_id=? AND action IN ('dispatch.rivals_seen','dispatch.binding_conflict')\n      UNION ALL SELECT 1 FROM question WHERE id IN ('question:duplicate_thread_needs_owner:'||?,'question:binding_conflict:'||?))\n    OR (SELECT action FROM event WHERE correlation_id=? AND action IN ('dispatch.rivals_seen','dispatch.rivals_gone') ORDER BY seq DESC LIMIT 1)='dispatch.rivals_gone')\n  AND NOT EXISTS (SELECT 1 FROM question WHERE (status='open' AND id IN ('question:duplicate_thread_needs_owner:'||?,'question:binding_conflict:'||?))\n    OR id='question:attempt.thread_gone:'||a.id)\n  AND NOT EXISTS (SELECT 1 FROM event e JOIN json_each(e.entity_refs_json) t WHERE e.action IN ('send.reconciliation_required','dispatch.metadata_anomaly')\n    AND json_extract(t.value,'$.type')='thread' AND json_extract(t.value,'$.id')=?)",
+          [
+            "at1",
+            "cr1",
+            "cr1",
+            "cr1",
+            "d1",
+            "d1",
+            "cr1",
+            "d1",
+            "d1",
+            "n1:thr_fake_1"
+          ]
+        ],
+        [
+          "get",
+          "SELECT id, execution_state, assignment_id, fence_epoch, fence_attempt, task_id FROM execution_attempt WHERE id = ?",
+          [
+            "at1"
+          ]
+        ],
+        [
+          "get",
+          "SELECT id, rev, phase, current_attempt_id, current_assignment_id, availability, block_reason FROM task WHERE id = ?",
+          [
+            "t1"
+          ]
+        ],
+        [
+          "get",
+          "SELECT id, state, epoch FROM assignment WHERE id = ?",
+          [
+            "as1"
+          ]
+        ],
+        [
+          "get",
+          "SELECT rev FROM execution_attempt WHERE id = ?",
+          [
+            "at1"
+          ]
+        ],
+        [
+          "run",
+          "UPDATE execution_attempt SET execution_state = ?, updated_at = ?, rev = rev + 1 WHERE id = ? AND rev = ?",
+          [
+            "dispatching",
+            100000,
+            "at1",
+            3
+          ]
+        ],
+        [
+          "get",
+          "SELECT payload_json FROM outbox WHERE dedupe_key = ?",
+          [
+            "dispatch:spawn:d1"
+          ]
+        ]
+      ]
+    },
+    {
+      "start": 39,
+      "remove": 0,
+      "insert": [
+        [
+          "get",
+          "SELECT 1 FROM event e JOIN json_each(e.entity_refs_json) d\n    WHERE e.correlation_id=? AND e.action=? AND json_extract(d.value,'$.type')='remote_dispatch'\n      AND json_extract(d.value,'$.id')=? AND (\n        EXISTS (SELECT 1 FROM json_each(e.entity_refs_json) t WHERE json_extract(t.value,'$.type')='thread' AND json_extract(t.value,'$.id')=?)\n        OR NOT EXISTS (SELECT 1 FROM json_each(e.entity_refs_json) t WHERE json_extract(t.value,'$.type')='thread')\n      ) LIMIT 1",
+          [
+            "cr1",
+            "dispatch.model_verified",
+            "d1",
+            "n1:thr_fake_1"
+          ]
+        ]
+      ]
+    },
+    {
+      "start": 40,
+      "remove": 0,
+      "insert": [
+        [
+          "get",
+          "SELECT origin_seq, hash FROM event WHERE origin_node_id = ? ORDER BY origin_seq DESC LIMIT 1",
+          [
+            "n1"
+          ]
+        ],
+        [
+          "run",
+          "INSERT INTO event (id, origin_node_id, origin_seq, source_ts, received_ts, confidence, prev_hash, hash, actor_json, action, reason, permission_json, command_id, correlation_id, causation_id, entity_refs_json, result, payload_json, created_at, updated_at, created_by, hash_format) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 2)",
+          [
+            "id-7",
+            "n1",
+            6,
+            100000,
+            100000,
+            "observed",
+            "cde7177e044440910589613d659cf8ea287512ace41f2db9bf74e5eec8c83c17",
+            "879e480a8eb77e6b6100f308c76652aacd1744c67412df96219c7443ea1e2732",
+            "{\"id\":\"orchestration\",\"kind\":\"system\"}",
+            "dispatch.model_verified",
+            null,
+            null,
+            null,
+            "cr1",
+            null,
+            "[{\"id\":\"d1\",\"rev\":4,\"type\":\"remote_dispatch\"},{\"id\":\"n1:thr_fake_1\",\"rev\":0,\"type\":\"thread\"}]",
+            "ok",
+            "{\"requested\":\"claude-sonnet-5-5\",\"source\":\"host_execution_options\"}",
+            100000,
+            100000,
+            "orchestration"
+          ]
+        ]
+      ]
+    },
+    {
+      "start": 27,
+      "remove": 0,
+      "insert": [
+        [
+          "get",
+          "SELECT value FROM meta WHERE key = ?",
+          [
+            "attempt-role:at1"
+          ]
+        ],
+        [
+          "run",
+          "UPDATE assignment SET state = 'active', updated_at = ?, rev = rev + 1 WHERE id = ? AND state = 'accepted'",
+          [
+            100000,
+            "as1"
+          ]
+        ]
+      ]
+    },
+    {
+      "start": 68,
+      "remove": 0,
+      "insert": [
+        [
+          "get",
+          "PRAGMA query_only"
+        ],
+        [
+          "run",
+          "PRAGMA query_only = 1"
+        ],
+        [
+          "get",
+          "SELECT value FROM meta WHERE key = ?",
+          [
+            "dispatch_read_fail:d1"
+          ]
+        ],
+        [
+          "run",
+          "PRAGMA query_only = 0"
+        ]
+      ]
+    },
+    {
+      "start": 73,
+      "remove": 0,
+      "insert": [
+        [
+          "get",
+          "PRAGMA query_only"
+        ],
+        [
+          "run",
+          "PRAGMA query_only = 1"
+        ],
+        [
+          "get",
+          "SELECT execution_state, thread_id, task_id FROM execution_attempt WHERE id = ?",
+          [
+            "at1"
+          ]
+        ],
+        [
+          "get",
+          "SELECT 1 FROM question WHERE id = ?",
+          [
+            "question:attempt.thread_gone:at1"
+          ]
+        ],
+        [
+          "run",
+          "PRAGMA query_only = 0"
+        ],
+        [
+          "getThread",
+          {
+            "threadId": "thr_fake_1"
+          }
+        ],
+        [
+          "transaction"
+        ],
+        [
+          "get",
+          "SELECT dispatch_id, cluster_id, assignment_id, attempt_id, epoch, fence_epoch, fence_attempt, correlation_id, payload_hash, side, state, thread_node_id, thread_id, rev FROM remote_dispatch WHERE dispatch_id = ?",
+          [
+            "d1"
+          ]
+        ],
+        [
+          "get",
+          "SELECT execution_state, thread_id, task_id FROM execution_attempt WHERE id = ?",
+          [
+            "at1"
+          ]
+        ],
+        [
+          "get",
+          "SELECT id, execution_state, assignment_id, fence_epoch, fence_attempt, task_id FROM execution_attempt WHERE id = ?",
+          [
+            "at1"
+          ]
+        ],
+        [
+          "get",
+          "SELECT id, rev, phase, current_attempt_id, current_assignment_id, availability, block_reason FROM task WHERE id = ?",
+          [
+            "t1"
+          ]
+        ],
+        [
+          "get",
+          "SELECT id, state, epoch FROM assignment WHERE id = ?",
+          [
+            "as1"
+          ]
+        ],
+        [
+          "get",
+          "SELECT 1 FROM question WHERE id = ?",
+          [
+            "question:attempt.thread_gone:at1"
+          ]
+        ],
+        [
+          "get",
+          "SELECT 1 FROM outbox WHERE kind = 'thread.stop' AND json_extract(payload_json, '$.threadId') = ? AND state NOT IN ('failed', 'cancelled')",
+          [
+            "thr_fake_1"
+          ]
+        ]
+      ]
+    },
+    {
+      "start": 84,
+      "remove": 0,
+      "insert": [
+        [
+          "get",
+          "PRAGMA query_only"
+        ],
+        [
+          "run",
+          "PRAGMA query_only = 1"
+        ],
+        [
+          "get",
+          "SELECT value FROM meta WHERE key = ?",
+          [
+            "dispatch_read_fail:d1"
+          ]
+        ],
+        [
+          "run",
+          "PRAGMA query_only = 0"
+        ]
+      ]
+    },
+    {
+      "start": 18,
+      "remove": 0,
+      "insert": [
+        [
+          "get",
+          "SELECT 1 AS x FROM event WHERE correlation_id = ? AND action = ? AND result = ? AND instr(entity_refs_json, ?) > 0 LIMIT 1",
+          [
+            "cr1",
+            "dispatch.thread_candidate",
+            "observed",
+            "\"id\":\"n1:thr_fake_1\""
+          ]
+        ],
+        [
+          "get",
+          "SELECT origin_seq, hash FROM event WHERE origin_node_id = ? ORDER BY origin_seq DESC LIMIT 1",
+          [
+            "n1"
+          ]
+        ],
+        [
+          "run",
+          "INSERT INTO event (id, origin_node_id, origin_seq, source_ts, received_ts, confidence, prev_hash, hash, actor_json, action, reason, permission_json, command_id, correlation_id, causation_id, entity_refs_json, result, payload_json, created_at, updated_at, created_by, hash_format) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 2)",
+          [
+            "id-5",
+            "n1",
+            4,
+            100000,
+            100000,
+            "observed",
+            "2b049a99744549588c86e1094f0c0caea594e6e5817ef91a7435f7849bdebd31",
+            "6079112db9c677e398ff26e256ac4584c47c77c163f2703a239f5eba0457e18e",
+            "{\"id\":\"orchestration\",\"kind\":\"system\"}",
+            "dispatch.thread_candidate",
+            null,
+            null,
+            null,
+            "cr1",
+            null,
+            "[{\"id\":\"d1\",\"rev\":3,\"type\":\"remote_dispatch\"},{\"id\":\"n1:thr_fake_1\",\"rev\":0,\"type\":\"thread\"}]",
+            "observed",
+            null,
+            100000,
+            100000,
+            "orchestration"
+          ]
+        ]
+      ]
+    },
+    {
+      "start": 25,
+      "remove": 1,
+      "insert": [
+        [
+          "run",
+          "INSERT INTO event (id, origin_node_id, origin_seq, source_ts, received_ts, confidence, prev_hash, hash, actor_json, action, reason, permission_json, command_id, correlation_id, causation_id, entity_refs_json, result, payload_json, created_at, updated_at, created_by, hash_format) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 2)",
+          [
+            "id-6",
+            "n1",
+            5,
+            100000,
+            100000,
+            "reconciled",
+            "6079112db9c677e398ff26e256ac4584c47c77c163f2703a239f5eba0457e18e",
+            "cde7177e044440910589613d659cf8ea287512ace41f2db9bf74e5eec8c83c17",
+            "{\"id\":\"orchestration\",\"kind\":\"system\"}",
+            "dispatch.bound",
+            null,
+            null,
+            null,
+            "cr1",
+            null,
+            "[{\"id\":\"d1\",\"rev\":4,\"type\":\"remote_dispatch\"},{\"id\":\"n1:thr_fake_1\",\"rev\":0,\"type\":\"thread\"}]",
+            "ok",
+            null,
+            100000,
+            100000,
+            "orchestration"
+          ]
+        ]
+      ]
+    },
+    {
+      "start": 53,
+      "remove": 0,
+      "insert": [
+        [
+          "get",
+          "PRAGMA query_only"
+        ],
+        [
+          "run",
+          "PRAGMA query_only = 1"
+        ],
+        [
+          "all",
+          "SELECT entity_refs_json FROM event WHERE correlation_id = ? AND action IN ('dispatch.thread_candidate', 'dispatch.binding_conflict', 'dispatch.metadata_anomaly', 'attempt.host_mismatch') ORDER BY seq",
+          [
+            "cr1"
+          ]
+        ],
+        [
+          "run",
+          "PRAGMA query_only = 0"
+        ]
+      ]
+    },
+    {
+      "start": 54,
+      "remove": 0,
+      "insert": [
+        [
+          "transaction"
+        ],
+        [
+          "get",
+          "SELECT 1 AS x FROM event WHERE correlation_id = ? AND action = ? AND result = ? AND instr(entity_refs_json, ?) > 0 LIMIT 1",
+          [
+            "cr1",
+            "dispatch.thread_candidate",
+            "observed",
+            "\"id\":\"n1:thr_fake_1\""
+          ]
+        ]
+      ]
+    },
+    {
+      "start": 14,
+      "remove": 1,
+      "insert": [
+        [
+          "all",
+          "SELECT entity_refs_json FROM event WHERE correlation_id = ? AND action IN ('dispatch.thread_candidate', 'dispatch.binding_conflict', 'dispatch.metadata_anomaly', 'attempt.host_mismatch') ORDER BY seq",
+          [
+            "cr1"
+          ]
+        ]
+      ]
+    },
+    {
+      "start": 29,
+      "remove": 1,
+      "insert": [
+        [
+          "all",
+          "SELECT key,value FROM meta WHERE key = ? OR (substr(key,1,11) = 'send_block:' AND json_extract(value,'$.attemptId') = ?)",
+          [
+            "dispatch_block:at1",
+            "at1"
+          ]
+        ]
+      ]
+    },
+    {
+      "start": 35,
+      "remove": 1,
+      "insert": [
+        [
+          "get",
+          "SELECT 1 FROM event e JOIN json_each(e.entity_refs_json) d\n    WHERE e.correlation_id=? AND e.action=? AND json_extract(d.value,'$.type')='remote_dispatch'\n      AND json_extract(d.value,'$.id')=? AND (\n        EXISTS (SELECT 1 FROM json_each(e.entity_refs_json) t WHERE json_extract(t.value,'$.type')='thread' AND json_extract(t.value,'$.id')=?)\n        OR NOT EXISTS (SELECT 1 FROM json_each(e.entity_refs_json) t WHERE json_extract(t.value,'$.type')='thread')\n      ) LIMIT 1",
+          [
+            "cr1",
+            "dispatch.model_unverified",
+            "d1",
+            "n1:thr_fake_1"
+          ]
+        ]
+      ]
+    },
+    {
+      "start": 55,
+      "remove": 1,
+      "insert": [
+        [
+          "get",
+          "SELECT dispatch_id, cluster_id, assignment_id, attempt_id, epoch, fence_epoch, fence_attempt, correlation_id, payload_hash, side, state, thread_node_id, thread_id, rev FROM remote_dispatch WHERE dispatch_id = ?",
+          [
+            "d1"
+          ]
+        ],
+        [
+          "get",
+          "SELECT attempts FROM outbox WHERE dedupe_key=?",
+          [
+            "dispatch:spawn:d1"
+          ]
+        ],
+        [
+          "all",
+          "SELECT entity_refs_json FROM event WHERE correlation_id = ? AND action = 'dispatch.binding_conflict' AND result = 'other_thread_bound' AND EXISTS (SELECT 1 FROM json_each(entity_refs_json) ref WHERE json_extract(ref.value,'$.type')='remote_dispatch' AND json_extract(ref.value,'$.id')=?)",
+          [
+            "cr1",
+            "d1"
+          ]
+        ],
+        [
+          "get",
+          "SELECT options_json FROM question WHERE id=?",
+          [
+            "question:duplicate_thread_needs_owner:d1"
+          ]
+        ]
+      ]
+    },
+    {
+      "start": 63,
+      "remove": 1,
+      "insert": [
+        [
+          "get",
+          "SELECT 1 FROM event e JOIN json_each(e.entity_refs_json) d\n    WHERE e.correlation_id=? AND e.action=? AND json_extract(d.value,'$.type')='remote_dispatch'\n      AND json_extract(d.value,'$.id')=? AND (\n        EXISTS (SELECT 1 FROM json_each(e.entity_refs_json) t WHERE json_extract(t.value,'$.type')='thread' AND json_extract(t.value,'$.id')=?)\n        OR NOT EXISTS (SELECT 1 FROM json_each(e.entity_refs_json) t WHERE json_extract(t.value,'$.type')='thread')\n      ) LIMIT 1",
+          [
+            "cr1",
+            "dispatch.model_unverified",
+            "d1",
+            "n1:thr_fake_1"
+          ]
+        ]
+      ]
+    }
+  ],
+  "registry": [
+    {
+      "start": 23,
+      "remove": 0,
+      "insert": [
+        [
+          "get",
+          "SELECT 1 FROM execution_attempt a WHERE a.id=? AND a.execution_state='unknown'\n  AND EXISTS (SELECT 1 FROM event WHERE correlation_id=? AND action='dispatch.unknown')\n  AND NOT EXISTS (SELECT 1 FROM event WHERE action='stop.requested' AND CASE WHEN json_valid(payload_json) THEN json_extract(payload_json,'$.attempt_id') END=a.id)\n  AND NOT EXISTS (SELECT 1 FROM event WHERE correlation_id=? AND action IN ('attempt.host_mismatch','dispatch.model_mismatch'))\n  AND (NOT EXISTS (SELECT 1 FROM event WHERE correlation_id=? AND action IN ('dispatch.rivals_seen','dispatch.binding_conflict')\n      UNION ALL SELECT 1 FROM question WHERE id IN ('question:duplicate_thread_needs_owner:'||?,'question:binding_conflict:'||?))\n    OR (SELECT action FROM event WHERE correlation_id=? AND action IN ('dispatch.rivals_seen','dispatch.rivals_gone') ORDER BY seq DESC LIMIT 1)='dispatch.rivals_gone')\n  AND NOT EXISTS (SELECT 1 FROM question WHERE (status='open' AND id IN ('question:duplicate_thread_needs_owner:'||?,'question:binding_conflict:'||?))\n    OR id='question:attempt.thread_gone:'||a.id)\n  AND NOT EXISTS (SELECT 1 FROM event e JOIN json_each(e.entity_refs_json) t WHERE e.action IN ('send.reconciliation_required','dispatch.metadata_anomaly')\n    AND json_extract(t.value,'$.type')='thread' AND json_extract(t.value,'$.id')=?)",
+          [
+            "at1",
+            "cr1",
+            "cr1",
+            "cr1",
+            "d1",
+            "d1",
+            "cr1",
+            "d1",
+            "d1",
+            "n1:thr_fake_1"
+          ]
+        ],
+        [
+          "get",
+          "SELECT id, execution_state, assignment_id, fence_epoch, fence_attempt, task_id FROM execution_attempt WHERE id = ?",
+          [
+            "at1"
+          ]
+        ],
+        [
+          "get",
+          "SELECT id, rev, phase, current_attempt_id, current_assignment_id, availability, block_reason FROM task WHERE id = ?",
+          [
+            "t1"
+          ]
+        ],
+        [
+          "get",
+          "SELECT id, state, epoch FROM assignment WHERE id = ?",
+          [
+            "as1"
+          ]
+        ],
+        [
+          "get",
+          "SELECT rev FROM execution_attempt WHERE id = ?",
+          [
+            "at1"
+          ]
+        ],
+        [
+          "run",
+          "UPDATE execution_attempt SET execution_state = ?, updated_at = ?, rev = rev + 1 WHERE id = ? AND rev = ?",
+          [
+            "dispatching",
+            100000,
+            "at1",
+            3
+          ]
+        ]
+      ]
+    },
+    {
+      "start": 13,
+      "remove": 0,
+      "insert": [
+        [
+          "get",
+          "SELECT value FROM meta WHERE key = ?",
+          [
+            "attempt-role:at1"
+          ]
+        ],
+        [
+          "run",
+          "UPDATE assignment SET state = 'active', updated_at = ?, rev = rev + 1 WHERE id = ? AND state = 'accepted'",
+          [
+            100000,
+            "as1"
+          ]
+        ]
+      ]
+    },
+    {
+      "start": 18,
+      "remove": 1,
+      "insert": [
+        [
+          "all",
+          "SELECT key,value FROM meta WHERE key = ? OR (substr(key,1,11) = 'send_block:' AND json_extract(value,'$.attemptId') = ?)",
+          [
+            "dispatch_block:at1",
+            "at1"
+          ]
+        ]
+      ]
+    }
+  ],
+  "release": [
+    {
+      "start": 6,
+      "remove": 2,
+      "insert": [
+        [
+          "transaction"
+        ],
+        [
+          "get",
+          "SELECT dedupe_key FROM outbox WHERE id = ? AND state = 'unknown'",
+          [
+            "A"
+          ]
+        ]
+      ]
+    },
+    {
+      "start": 9,
+      "remove": 2,
+      "insert": []
+    },
+    {
+      "start": 19,
+      "remove": 2,
+      "insert": [
+        [
+          "transaction"
+        ],
+        [
+          "get",
+          "SELECT dedupe_key FROM outbox WHERE id = ? AND state = 'unknown'",
+          [
+            "A"
+          ]
+        ]
+      ]
+    },
+    {
+      "start": 22,
+      "remove": 7,
+      "insert": [
+        [
+          "get",
+          "SELECT d.dispatch_id FROM remote_dispatch d\n    WHERE d.side='executor' AND (d.attempt_id=(SELECT json_extract(value,'$.attemptId') FROM meta WHERE key=?)\n      OR (d.thread_node_id=? AND d.thread_id=?)\n      OR EXISTS (SELECT 1 FROM event e JOIN json_each(e.entity_refs_json) t JOIN json_each(e.entity_refs_json) r\n        WHERE e.correlation_id=d.correlation_id AND e.action='dispatch.bound'\n        AND json_extract(t.value,'$.type')='thread' AND json_extract(t.value,'$.id')=?\n        AND json_extract(r.value,'$.type')='remote_dispatch' AND json_extract(r.value,'$.id')=d.dispatch_id))",
+          [
+            "send_block:A",
+            "n1",
+            "thr_fake_1",
+            "n1:thr_fake_1"
+          ]
+        ],
+        [
+          "get",
+          "SELECT dispatch_id, cluster_id, assignment_id, attempt_id, epoch, fence_epoch, fence_attempt, correlation_id, payload_hash, side, state, thread_node_id, thread_id, rev FROM remote_dispatch WHERE dispatch_id = ?",
+          [
+            "d1"
+          ]
+        ]
+      ]
+    },
+    {
+      "start": 30,
+      "remove": 3,
+      "insert": []
+    },
+    {
+      "start": 34,
+      "remove": 0,
+      "insert": [
+        [
+          "get",
+          "SELECT json_extract(value,'$.attemptId') AS id FROM meta WHERE key=?",
+          [
+            "send_block:A"
+          ]
+        ],
+        [
+          "all",
+          "SELECT id FROM execution_attempt WHERE thread_node_id=? AND thread_id=?\n    UNION SELECT attempt_id FROM remote_dispatch WHERE thread_node_id=? AND thread_id=?\n    UNION SELECT d.attempt_id FROM event e JOIN json_each(e.entity_refs_json) t JOIN json_each(e.entity_refs_json) r\n      JOIN remote_dispatch d ON d.dispatch_id=json_extract(r.value,'$.id') AND d.correlation_id=e.correlation_id\n      WHERE e.action='dispatch.bound' AND json_extract(t.value,'$.type')='thread' AND json_extract(t.value,'$.id')=?\n        AND json_extract(r.value,'$.type')='remote_dispatch'",
+          [
+            "n1",
+            "thr_fake_1",
+            "n1",
+            "thr_fake_1",
+            "n1:thr_fake_1"
+          ]
+        ],
+        [
+          "get",
+          "SELECT a.execution_state AS state, t.phase, t.current_attempt_id IS a.id AS live FROM execution_attempt a JOIN task t ON t.id=a.task_id WHERE a.id=?",
+          [
+            "at1"
+          ]
+        ],
+        [
+          "get",
+          "SELECT 1 FROM event WHERE action='stop.requested' AND CASE WHEN json_valid(payload_json) THEN json_extract(payload_json,'$.attempt_id') END=?",
+          [
+            "at1"
+          ]
+        ]
+      ]
+    },
+    {
+      "start": 34,
+      "remove": 2,
+      "insert": []
+    },
+    {
+      "start": 43,
+      "remove": 0,
+      "insert": [
+        [
+          "throw",
+          "transaction",
+          "SqlConstraintError: release failed"
+        ]
+      ]
+    }
+  ],
+  "retry": [
+    {
+      "start": 25,
+      "remove": 0,
+      "insert": [
+        [
+          "get",
+          "PRAGMA query_only"
+        ],
+        [
+          "run",
+          "PRAGMA query_only = 1"
+        ],
+        [
+          "get",
+          "SELECT value FROM meta WHERE key = ?",
+          [
+            "dispatch_read_fail:d1"
+          ]
+        ],
+        [
+          "run",
+          "PRAGMA query_only = 0"
+        ]
+      ]
+    },
+    {
+      "start": 57,
+      "remove": 1,
+      "insert": [
+        [
+          "get",
+          "SELECT 1 FROM question WHERE status='open' AND id IN (?,?,?,?)",
+          [
+            "question:attempt.host_mismatch:at1",
+            "question:dispatch.forged_thread_blocks_retry:at1",
+            "question:attempt.thread_gone:at1",
+            "question:dispatch.reconcile_stuck:d1"
+          ]
+        ]
+      ]
+    },
+    {
+      "start": 80,
+      "remove": 0,
+      "insert": [
+        [
+          "get",
+          "PRAGMA query_only"
+        ],
+        [
+          "run",
+          "PRAGMA query_only = 1"
+        ],
+        [
+          "get",
+          "SELECT value FROM meta WHERE key = ?",
+          [
+            "dispatch_read_fail:d1"
+          ]
+        ],
+        [
+          "run",
+          "PRAGMA query_only = 0"
+        ]
+      ]
+    },
+    {
+      "start": 56,
+      "remove": 0,
+      "insert": [
+        [
+          "all",
+          "SELECT entity_refs_json FROM event WHERE correlation_id = ? AND action = 'dispatch.thread_candidate' ORDER BY seq",
+          [
+            "cr1"
+          ]
+        ]
+      ]
+    },
+    {
+      "start": 14,
+      "remove": 1,
+      "insert": [
+        [
+          "all",
+          "SELECT entity_refs_json FROM event WHERE correlation_id = ? AND action IN ('dispatch.thread_candidate', 'dispatch.binding_conflict', 'dispatch.metadata_anomaly', 'attempt.host_mismatch') ORDER BY seq",
+          [
+            "cr1"
+          ]
+        ]
+      ]
+    },
+    {
+      "start": 23,
+      "remove": 0,
+      "insert": [
+        [
+          "get",
+          "SELECT dispatch_id, cluster_id, assignment_id, attempt_id, epoch, fence_epoch, fence_attempt, correlation_id, payload_hash, side, state, thread_node_id, thread_id, rev FROM remote_dispatch WHERE dispatch_id = ?",
+          [
+            "d1"
+          ]
+        ]
+      ]
+    },
+    {
+      "start": 39,
+      "remove": 1,
+      "insert": [
+        [
+          "all",
+          "SELECT entity_refs_json FROM event WHERE correlation_id = ? AND action IN ('dispatch.thread_candidate', 'dispatch.binding_conflict', 'dispatch.metadata_anomaly', 'attempt.host_mismatch') ORDER BY seq",
+          [
+            "cr1"
+          ]
+        ]
+      ]
+    },
+    {
+      "start": 49,
+      "remove": 5,
+      "insert": [
+        [
+          "get",
+          "SELECT status FROM question WHERE id=?",
+          [
+            "question:dispatch.forged_thread_blocks_retry:at1"
+          ]
+        ],
+        [
+          "all",
+          "SELECT DISTINCT json_extract(ref.value,'$.id') AS id\n      FROM event e JOIN json_each(e.entity_refs_json) ref\n      WHERE e.correlation_id=? AND e.action='dispatch.metadata_anomaly' AND e.result='forged_or_invalid'\n      AND json_extract(ref.value,'$.type')='thread' AND EXISTS (SELECT 1 FROM json_each(e.entity_refs_json) r\n        WHERE json_extract(r.value,'$.type')='remote_dispatch' AND json_extract(r.value,'$.id')=?)",
+          [
+            "cr1",
+            "d1"
+          ]
+        ]
+      ]
+    },
+    {
+      "start": 57,
+      "remove": 0,
+      "insert": [
+        [
+          "get",
+          "SELECT a.host_id AS host_id, s.side_effecting AS side_effecting, s.retry_on_absence AS retry_on_absence FROM execution_attempt a LEFT JOIN assignment s ON s.id = a.assignment_id WHERE a.id = ?",
+          [
+            "at1"
+          ]
+        ],
+        [
+          "get",
+          "SELECT 1 FROM question WHERE status='open' AND id IN (?,?)",
+          [
+            "question:attempt.host_mismatch:at1",
+            "question:dispatch.forged_thread_blocks_retry:at1"
+          ]
+        ],
+        [
+          "get",
+          "SELECT id,state,attempts FROM outbox WHERE dedupe_key=?",
+          [
+            "dispatch:spawn:d1"
+          ]
+        ],
+        [
+          "get",
+          "SELECT value FROM meta WHERE key = ?",
+          [
+            "dispatch_retried:d1"
+          ]
+        ],
+        [
+          "get",
+          "SELECT id, execution_state, assignment_id, fence_epoch, fence_attempt, task_id FROM execution_attempt WHERE id = ?",
+          [
+            "at1"
+          ]
+        ],
+        [
+          "get",
+          "SELECT id, rev, phase, current_attempt_id, current_assignment_id, availability, block_reason FROM task WHERE id = ?",
+          [
+            "t1"
+          ]
+        ],
+        [
+          "get",
+          "SELECT id, state, epoch FROM assignment WHERE id = ?",
+          [
+            "as1"
+          ]
+        ]
+      ]
+    },
+    {
+      "start": 62,
+      "remove": 1,
+      "insert": [
+        [
+          "get",
+          "SELECT id, execution_state, assignment_id, fence_epoch, fence_attempt, task_id FROM execution_attempt WHERE id = ?",
+          [
+            "at1"
+          ]
+        ],
+        [
+          "get",
+          "SELECT id, rev, phase, current_attempt_id, current_assignment_id, availability, block_reason FROM task WHERE id = ?",
+          [
+            "t1"
+          ]
+        ],
+        [
+          "get",
+          "SELECT id, state, epoch FROM assignment WHERE id = ?",
+          [
+            "as1"
+          ]
+        ],
+        [
+          "get",
+          "SELECT rev FROM execution_attempt WHERE id = ?",
+          [
+            "at1"
+          ]
+        ]
+      ]
+    }
+  ],
+  "send": [
+    {
+      "start": 6,
+      "remove": 2,
+      "insert": [
+        [
+          "transaction"
+        ],
+        [
+          "get",
+          "SELECT dedupe_key FROM outbox WHERE id = ? AND state = 'unknown'",
+          [
+            "A"
+          ]
+        ]
+      ]
+    },
+    {
+      "start": 9,
+      "remove": 2,
+      "insert": []
+    },
+    {
+      "start": 19,
+      "remove": 2,
+      "insert": [
+        [
+          "transaction"
+        ],
+        [
+          "get",
+          "SELECT dedupe_key FROM outbox WHERE id = ? AND state = 'unknown'",
+          [
+            "A"
+          ]
+        ]
+      ]
+    },
+    {
+      "start": 22,
+      "remove": 7,
+      "insert": [
+        [
+          "get",
+          "SELECT d.dispatch_id FROM remote_dispatch d\n    WHERE d.side='executor' AND (d.attempt_id=(SELECT json_extract(value,'$.attemptId') FROM meta WHERE key=?)\n      OR (d.thread_node_id=? AND d.thread_id=?)\n      OR EXISTS (SELECT 1 FROM event e JOIN json_each(e.entity_refs_json) t JOIN json_each(e.entity_refs_json) r\n        WHERE e.correlation_id=d.correlation_id AND e.action='dispatch.bound'\n        AND json_extract(t.value,'$.type')='thread' AND json_extract(t.value,'$.id')=?\n        AND json_extract(r.value,'$.type')='remote_dispatch' AND json_extract(r.value,'$.id')=d.dispatch_id))",
+          [
+            "send_block:A",
+            "n1",
+            "thr_fake_1",
+            "n1:thr_fake_1"
+          ]
+        ],
+        [
+          "get",
+          "SELECT dispatch_id, cluster_id, assignment_id, attempt_id, epoch, fence_epoch, fence_attempt, correlation_id, payload_hash, side, state, thread_node_id, thread_id, rev FROM remote_dispatch WHERE dispatch_id = ?",
+          [
+            "d1"
+          ]
+        ]
+      ]
+    },
+    {
+      "start": 30,
+      "remove": 3,
+      "insert": []
+    },
+    {
+      "start": 34,
+      "remove": 0,
+      "insert": [
+        [
+          "get",
+          "SELECT json_extract(value,'$.attemptId') AS id FROM meta WHERE key=?",
+          [
+            "send_block:A"
+          ]
+        ],
+        [
+          "all",
+          "SELECT id FROM execution_attempt WHERE thread_node_id=? AND thread_id=?\n    UNION SELECT attempt_id FROM remote_dispatch WHERE thread_node_id=? AND thread_id=?\n    UNION SELECT d.attempt_id FROM event e JOIN json_each(e.entity_refs_json) t JOIN json_each(e.entity_refs_json) r\n      JOIN remote_dispatch d ON d.dispatch_id=json_extract(r.value,'$.id') AND d.correlation_id=e.correlation_id\n      WHERE e.action='dispatch.bound' AND json_extract(t.value,'$.type')='thread' AND json_extract(t.value,'$.id')=?\n        AND json_extract(r.value,'$.type')='remote_dispatch'",
+          [
+            "n1",
+            "thr_fake_1",
+            "n1",
+            "thr_fake_1",
+            "n1:thr_fake_1"
+          ]
+        ],
+        [
+          "get",
+          "SELECT a.execution_state AS state, t.phase, t.current_attempt_id IS a.id AS live FROM execution_attempt a JOIN task t ON t.id=a.task_id WHERE a.id=?",
+          [
+            "at1"
+          ]
+        ],
+        [
+          "get",
+          "SELECT 1 FROM event WHERE action='stop.requested' AND CASE WHEN json_valid(payload_json) THEN json_extract(payload_json,'$.attempt_id') END=?",
+          [
+            "at1"
+          ]
+        ]
+      ]
+    },
+    {
+      "start": 34,
+      "remove": 2,
+      "insert": []
+    },
+    {
+      "start": 41,
+      "remove": 0,
+      "insert": [
+        [
+          "get",
+          "SELECT value FROM meta WHERE key = ?",
+          [
+            "send_block:A"
+          ]
+        ]
+      ]
+    }
+  ]
+}

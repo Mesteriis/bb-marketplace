@@ -168,6 +168,10 @@
       "source": "./plugins/image-preview"
     },
     {
+      "name": "imperium",
+      "source": "./plugins/imperium"
+    },
+    {
       "name": "inline-review",
       "source": "./plugins/inline-review"
     },

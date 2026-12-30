@@ -1,0 +1,1934 @@
+{
+  "denied": [
+    [
+      "get",
+      "PRAGMA query_only"
+    ],
+    [
+      "run",
+      "PRAGMA query_only = 1"
+    ],
+    [
+      "get",
+      "SELECT dispatch_id, cluster_id, assignment_id, attempt_id, epoch, fence_epoch, fence_attempt, correlation_id, payload_hash, side, state, thread_node_id, thread_id, rev FROM remote_dispatch WHERE dispatch_id = ?",
+      [
+        "d1"
+      ]
+    ],
+    [
+      "run",
+      "PRAGMA query_only = 0"
+    ],
+    [
+      "get",
+      "PRAGMA query_only"
+    ],
+    [
+      "run",
+      "PRAGMA query_only = 1"
+    ],
+    [
+      "get",
+      "SELECT payload_json FROM outbox WHERE dedupe_key = ?",
+      [
+        "dispatch:spawn:d1"
+      ]
+    ],
+    [
+      "run",
+      "PRAGMA query_only = 0"
+    ],
+    [
+      "get",
+      "PRAGMA query_only"
+    ],
+    [
+      "run",
+      "PRAGMA query_only = 1"
+    ],
+    [
+      "get",
+      "SELECT a.host_id AS host_id, s.side_effecting AS side_effecting, s.retry_on_absence AS retry_on_absence FROM execution_attempt a LEFT JOIN assignment s ON s.id = a.assignment_id WHERE a.id = ?",
+      [
+        "at1"
+      ]
+    ],
+    [
+      "run",
+      "PRAGMA query_only = 0"
+    ],
+    [
+      "get",
+      "PRAGMA query_only"
+    ],
+    [
+      "run",
+      "PRAGMA query_only = 1"
+    ],
+    [
+      "all",
+      "SELECT entity_refs_json FROM event WHERE correlation_id = ? AND action IN ('dispatch.thread_candidate', 'dispatch.binding_conflict', 'dispatch.metadata_anomaly') ORDER BY seq",
+      [
+        "cr1"
+      ]
+    ],
+    [
+      "run",
+      "PRAGMA query_only = 0"
+    ],
+    [
+      "listThreads",
+      {
+        "originPluginId": "imperium",
+        "projectId": "p1",
+        "includeHidden": true
+      }
+    ],
+    [
+      "transaction"
+    ],
+    [
+      "get",
+      "PRAGMA query_only"
+    ],
+    [
+      "run",
+      "PRAGMA query_only = 1"
+    ],
+    [
+      "get",
+      "SELECT value FROM meta WHERE key = ?",
+      [
+        "dispatch_first_miss:d1"
+      ]
+    ],
+    [
+      "run",
+      "PRAGMA query_only = 0"
+    ],
+    [
+      "transaction"
+    ],
+    [
+      "run",
+      "INSERT INTO meta (key, value, created_at, updated_at, created_by) VALUES (?, ?, ?, ?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at",
+      [
+        "dispatch_first_miss:d1",
+        "100000",
+        100000,
+        100000,
+        "orchestration"
+      ]
+    ],
+    {
+      "ok": true,
+      "value": {
+        "result": "waiting",
+        "settleAt": 130000
+      }
+    },
+    [
+      "get",
+      "PRAGMA query_only"
+    ],
+    [
+      "run",
+      "PRAGMA query_only = 1"
+    ],
+    [
+      "get",
+      "SELECT dispatch_id, cluster_id, assignment_id, attempt_id, epoch, fence_epoch, fence_attempt, correlation_id, payload_hash, side, state, thread_node_id, thread_id, rev FROM remote_dispatch WHERE dispatch_id = ?",
+      [
+        "d1"
+      ]
+    ],
+    [
+      "run",
+      "PRAGMA query_only = 0"
+    ],
+    [
+      "get",
+      "PRAGMA query_only"
+    ],
+    [
+      "run",
+      "PRAGMA query_only = 1"
+    ],
+    [
+      "get",
+      "SELECT payload_json FROM outbox WHERE dedupe_key = ?",
+      [
+        "dispatch:spawn:d1"
+      ]
+    ],
+    [
+      "run",
+      "PRAGMA query_only = 0"
+    ],
+    [
+      "get",
+      "PRAGMA query_only"
+    ],
+    [
+      "run",
+      "PRAGMA query_only = 1"
+    ],
+    [
+      "get",
+      "SELECT a.host_id AS host_id, s.side_effecting AS side_effecting, s.retry_on_absence AS retry_on_absence FROM execution_attempt a LEFT JOIN assignment s ON s.id = a.assignment_id WHERE a.id = ?",
+      [
+        "at1"
+      ]
+    ],
+    [
+      "run",
+      "PRAGMA query_only = 0"
+    ],
+    [
+      "get",
+      "PRAGMA query_only"
+    ],
+    [
+      "run",
+      "PRAGMA query_only = 1"
+    ],
+    [
+      "all",
+      "SELECT entity_refs_json FROM event WHERE correlation_id = ? AND action IN ('dispatch.thread_candidate', 'dispatch.binding_conflict', 'dispatch.metadata_anomaly') ORDER BY seq",
+      [
+        "cr1"
+      ]
+    ],
+    [
+      "run",
+      "PRAGMA query_only = 0"
+    ],
+    [
+      "listThreads",
+      {
+        "originPluginId": "imperium",
+        "projectId": "p1",
+        "includeHidden": true
+      }
+    ],
+    [
+      "transaction"
+    ],
+    [
+      "get",
+      "PRAGMA query_only"
+    ],
+    [
+      "run",
+      "PRAGMA query_only = 1"
+    ],
+    [
+      "get",
+      "SELECT value FROM meta WHERE key = ?",
+      [
+        "dispatch_first_miss:d1"
+      ]
+    ],
+    [
+      "run",
+      "PRAGMA query_only = 0"
+    ],
+    [
+      "get",
+      "PRAGMA query_only"
+    ],
+    [
+      "run",
+      "PRAGMA query_only = 1"
+    ],
+    [
+      "get",
+      "SELECT id, state, attempts FROM outbox WHERE dedupe_key = ?",
+      [
+        "dispatch:spawn:d1"
+      ]
+    ],
+    [
+      "run",
+      "PRAGMA query_only = 0"
+    ],
+    [
+      "get",
+      "PRAGMA query_only"
+    ],
+    [
+      "run",
+      "PRAGMA query_only = 1"
+    ],
+    [
+      "get",
+      "SELECT value FROM meta WHERE key = ?",
+      [
+        "dispatch_retried:d1"
+      ]
+    ],
+    [
+      "run",
+      "PRAGMA query_only = 0"
+    ],
+    [
+      "transaction"
+    ],
+    [
+      "get",
+      "SELECT 1 AS x FROM event WHERE correlation_id = ? AND action = ? LIMIT 1",
+      [
+        "cr1",
+        "dispatch.absent_confirmed"
+      ]
+    ],
+    [
+      "get",
+      "SELECT origin_seq, hash FROM event WHERE origin_node_id = ? ORDER BY origin_seq DESC LIMIT 1",
+      [
+        "n1"
+      ]
+    ],
+    [
+      "run",
+      "INSERT INTO event (id, origin_node_id, origin_seq, source_ts, received_ts, confidence, prev_hash, hash, actor_json, action, reason, permission_json, command_id, correlation_id, causation_id, entity_refs_json, result, payload_json, created_at, updated_at, created_by, hash_format) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 2)",
+      [
+        "id-5",
+        "n1",
+        4,
+        130000,
+        130000,
+        "reconciled",
+        "2b049a99744549588c86e1094f0c0caea594e6e5817ef91a7435f7849bdebd31",
+        "a1f43814fd62156e0b123bf645874fa3701136ceadd22e5583d7cec37f917886",
+        "{\"id\":\"orchestration\",\"kind\":\"system\"}",
+        "dispatch.absent_confirmed",
+        null,
+        null,
+        null,
+        "cr1",
+        null,
+        "[{\"id\":\"d1\",\"rev\":3,\"type\":\"remote_dispatch\"}]",
+        "absent_confirmed",
+        "{\"retryDenied\":true}",
+        130000,
+        130000,
+        "orchestration"
+      ]
+    ],
+    [
+      "get",
+      "SELECT execution_state, rev, task_id FROM execution_attempt WHERE id = ?",
+      [
+        "at1"
+      ]
+    ],
+    [
+      "get",
+      "SELECT availability, block_reason, rev FROM task WHERE id = ?",
+      [
+        "t1"
+      ]
+    ],
+    [
+      "run",
+      "INSERT INTO meta (key, value, created_at, updated_at, created_by) VALUES (?, ?, ?, ?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at",
+      [
+        "dispatch_block:at1",
+        "{\"availability\":\"runnable\",\"block_reason\":null}",
+        130000,
+        130000,
+        "orchestration"
+      ]
+    ],
+    [
+      "run",
+      "UPDATE task SET availability = ?, block_reason = ?, updated_at = ?, rev = rev + 1 WHERE id = ? AND rev = ?",
+      [
+        "unknown",
+        "unknown_attempt_state",
+        130000,
+        "t1",
+        1
+      ]
+    ],
+    [
+      "get",
+      "SELECT campaign_id FROM task WHERE id = ?",
+      [
+        "t1"
+      ]
+    ],
+    [
+      "run",
+      "INSERT INTO question (id, campaign_id, addressee, text, options_json, blocks_json, status, created_at, updated_at, created_by) VALUES (?, ?, 'owner', ?, ?, ?, 'open', ?, ?, ?) ON CONFLICT(id) DO NOTHING",
+      [
+        "question:dispatch.unknown_attempt_state:at1",
+        "cm1",
+        "Исход запуска неизвестен: тред не найден после окна сверки, повтор запрещён. Определите результат вручную.",
+        "{\"code\":\"dispatch.unknown_attempt_state\",\"detail\":{\"dispatchId\":\"d1\",\"sideEffecting\":true}}",
+        "[\"t1\"]",
+        130000,
+        130000,
+        "orchestration"
+      ]
+    ],
+    {
+      "ok": true,
+      "value": {
+        "result": "unknown_attempt_state"
+      }
+    }
+  ],
+  "present": [
+    [
+      "get",
+      "PRAGMA query_only"
+    ],
+    [
+      "run",
+      "PRAGMA query_only = 1"
+    ],
+    [
+      "get",
+      "SELECT dispatch_id, cluster_id, assignment_id, attempt_id, epoch, fence_epoch, fence_attempt, correlation_id, payload_hash, side, state, thread_node_id, thread_id, rev FROM remote_dispatch WHERE dispatch_id = ?",
+      [
+        "d1"
+      ]
+    ],
+    [
+      "run",
+      "PRAGMA query_only = 0"
+    ],
+    [
+      "get",
+      "PRAGMA query_only"
+    ],
+    [
+      "run",
+      "PRAGMA query_only = 1"
+    ],
+    [
+      "get",
+      "SELECT payload_json FROM outbox WHERE dedupe_key = ?",
+      [
+        "dispatch:spawn:d1"
+      ]
+    ],
+    [
+      "run",
+      "PRAGMA query_only = 0"
+    ],
+    [
+      "get",
+      "PRAGMA query_only"
+    ],
+    [
+      "run",
+      "PRAGMA query_only = 1"
+    ],
+    [
+      "get",
+      "SELECT a.host_id AS host_id, s.side_effecting AS side_effecting, s.retry_on_absence AS retry_on_absence FROM execution_attempt a LEFT JOIN assignment s ON s.id = a.assignment_id WHERE a.id = ?",
+      [
+        "at1"
+      ]
+    ],
+    [
+      "run",
+      "PRAGMA query_only = 0"
+    ],
+    [
+      "get",
+      "PRAGMA query_only"
+    ],
+    [
+      "run",
+      "PRAGMA query_only = 1"
+    ],
+    [
+      "all",
+      "SELECT entity_refs_json FROM event WHERE correlation_id = ? AND action IN ('dispatch.thread_candidate', 'dispatch.binding_conflict', 'dispatch.metadata_anomaly') ORDER BY seq",
+      [
+        "cr1"
+      ]
+    ],
+    [
+      "run",
+      "PRAGMA query_only = 0"
+    ],
+    [
+      "listThreads",
+      {
+        "originPluginId": "imperium",
+        "projectId": "p1",
+        "includeHidden": true
+      }
+    ],
+    [
+      "transaction"
+    ],
+    [
+      "getThread",
+      {
+        "threadId": "thr_fake_1"
+      }
+    ],
+    [
+      "transaction"
+    ],
+    [
+      "get",
+      "SELECT dispatch_id, cluster_id, assignment_id, attempt_id, epoch, fence_epoch, fence_attempt, correlation_id, payload_hash, side, state, thread_node_id, thread_id, rev FROM remote_dispatch WHERE dispatch_id = ?",
+      [
+        "d1"
+      ]
+    ],
+    [
+      "get",
+      "SELECT payload_json FROM outbox WHERE dedupe_key = ?",
+      [
+        "dispatch:spawn:d1"
+      ]
+    ],
+    [
+      "run",
+      "UPDATE remote_dispatch SET state = 'bound', thread_node_id = ?, thread_id = ?, settled_at = ?, updated_at = ?, rev = rev + 1 WHERE dispatch_id = ? AND state IN ('spawning', 'unknown')",
+      [
+        "n1",
+        "thr_fake_1",
+        100000,
+        100000,
+        "d1"
+      ]
+    ],
+    [
+      "run",
+      "UPDATE execution_attempt SET thread_node_id = ?, thread_id = ?, updated_at = ?, rev = rev + 1 WHERE id = ? AND thread_id IS NULL",
+      [
+        "n1",
+        "thr_fake_1",
+        100000,
+        "at1"
+      ]
+    ],
+    [
+      "get",
+      "SELECT origin_seq, hash FROM event WHERE origin_node_id = ? ORDER BY origin_seq DESC LIMIT 1",
+      [
+        "n1"
+      ]
+    ],
+    [
+      "run",
+      "INSERT INTO event (id, origin_node_id, origin_seq, source_ts, received_ts, confidence, prev_hash, hash, actor_json, action, reason, permission_json, command_id, correlation_id, causation_id, entity_refs_json, result, payload_json, created_at, updated_at, created_by, hash_format) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 2)",
+      [
+        "id-5",
+        "n1",
+        4,
+        100000,
+        100000,
+        "reconciled",
+        "2b049a99744549588c86e1094f0c0caea594e6e5817ef91a7435f7849bdebd31",
+        "554b60087f5d490bacce8016df5ed4b7396e3477045cbbd6cf2ed67d9f2fa40d",
+        "{\"id\":\"orchestration\",\"kind\":\"system\"}",
+        "dispatch.bound",
+        null,
+        null,
+        null,
+        "cr1",
+        null,
+        "[{\"id\":\"d1\",\"rev\":4,\"type\":\"remote_dispatch\"},{\"id\":\"n1:thr_fake_1\",\"rev\":0,\"type\":\"thread\"}]",
+        "ok",
+        null,
+        100000,
+        100000,
+        "orchestration"
+      ]
+    ],
+    [
+      "get",
+      "SELECT id, state FROM outbox WHERE dedupe_key = ?",
+      [
+        "dispatch:spawn:d1"
+      ]
+    ],
+    [
+      "get",
+      "SELECT state, effect_class, kind, dedupe_key AS dedupeKey FROM outbox WHERE id = ?",
+      [
+        "id-2"
+      ]
+    ],
+    [
+      "run",
+      "UPDATE outbox SET state = ?, last_error = ?, completed_at = ?, updated_at = ? WHERE id = ? AND state = ?",
+      [
+        "done",
+        "present",
+        100000,
+        100000,
+        "id-2",
+        "unknown"
+      ]
+    ],
+    [
+      "get",
+      "SELECT value FROM meta WHERE key = ?",
+      [
+        "dispatch_block:at1"
+      ]
+    ],
+    [
+      "run",
+      "UPDATE question SET status = 'superseded', updated_at = ?, rev = rev + 1 WHERE id = ? AND status = 'open'",
+      [
+        100000,
+        "question:dispatch.unknown_attempt_state:at1"
+      ]
+    ],
+    [
+      "run",
+      "UPDATE question SET status = 'superseded', updated_at = ?, rev = rev + 1 WHERE id = ? AND status = 'open'",
+      [
+        100000,
+        "question:dispatch.forged_thread_blocks_retry:at1"
+      ]
+    ],
+    [
+      "run",
+      "UPDATE question SET status = 'superseded', updated_at = ?, rev = rev + 1 WHERE id = ? AND status = 'open'",
+      [
+        100000,
+        "question:attempt.host_mismatch:at1"
+      ]
+    ],
+    [
+      "get",
+      "SELECT payload_json FROM outbox WHERE dedupe_key = ?",
+      [
+        "dispatch:spawn:d1"
+      ]
+    ],
+    [
+      "get",
+      "SELECT dispatch_id, cluster_id, assignment_id, attempt_id, epoch, fence_epoch, fence_attempt, correlation_id, payload_hash, side, state, thread_node_id, thread_id, rev FROM remote_dispatch WHERE dispatch_id = ?",
+      [
+        "d1"
+      ]
+    ],
+    [
+      "get",
+      "SELECT 1 AS x FROM event WHERE correlation_id = ? AND action = ? LIMIT 1",
+      [
+        "cr1",
+        "dispatch.model_unverified"
+      ]
+    ],
+    [
+      "transaction"
+    ],
+    [
+      "get",
+      "SELECT dispatch_id, cluster_id, assignment_id, attempt_id, epoch, fence_epoch, fence_attempt, correlation_id, payload_hash, side, state, thread_node_id, thread_id, rev FROM remote_dispatch WHERE dispatch_id = ?",
+      [
+        "d1"
+      ]
+    ],
+    [
+      "get",
+      "PRAGMA query_only"
+    ],
+    [
+      "run",
+      "PRAGMA query_only = 1"
+    ],
+    [
+      "get",
+      "SELECT id, state FROM outbox WHERE dedupe_key = ?",
+      [
+        "dispatch:spawn:d1"
+      ]
+    ],
+    [
+      "run",
+      "PRAGMA query_only = 0"
+    ],
+    [
+      "transaction"
+    ],
+    [
+      "run",
+      "DELETE FROM meta WHERE key = ?",
+      [
+        "dispatch_first_miss:d1"
+      ]
+    ],
+    [
+      "run",
+      "DELETE FROM meta WHERE key = ?",
+      [
+        "dispatch_retried:d1"
+      ]
+    ],
+    [
+      "get",
+      "PRAGMA query_only"
+    ],
+    [
+      "run",
+      "PRAGMA query_only = 1"
+    ],
+    [
+      "get",
+      "SELECT dispatch_id, cluster_id, assignment_id, attempt_id, epoch, fence_epoch, fence_attempt, correlation_id, payload_hash, side, state, thread_node_id, thread_id, rev FROM remote_dispatch WHERE dispatch_id = ?",
+      [
+        "d1"
+      ]
+    ],
+    [
+      "run",
+      "PRAGMA query_only = 0"
+    ],
+    [
+      "get",
+      "PRAGMA query_only"
+    ],
+    [
+      "run",
+      "PRAGMA query_only = 1"
+    ],
+    [
+      "get",
+      "SELECT payload_json FROM outbox WHERE dedupe_key = ?",
+      [
+        "dispatch:spawn:d1"
+      ]
+    ],
+    [
+      "run",
+      "PRAGMA query_only = 0"
+    ],
+    [
+      "listThreads",
+      {
+        "originPluginId": "imperium",
+        "projectId": "p1",
+        "includeHidden": true
+      }
+    ],
+    [
+      "transaction"
+    ],
+    [
+      "all",
+      "SELECT entity_refs_json FROM event WHERE correlation_id = ? AND action = 'dispatch.binding_conflict' AND result = 'other_thread_bound'",
+      [
+        "cr1"
+      ]
+    ],
+    {
+      "ok": true,
+      "value": {
+        "result": "bound",
+        "thread": {
+          "nodeId": "n1",
+          "threadId": "thr_fake_1"
+        }
+      }
+    },
+    [
+      "get",
+      "PRAGMA query_only"
+    ],
+    [
+      "run",
+      "PRAGMA query_only = 1"
+    ],
+    [
+      "get",
+      "SELECT dispatch_id, cluster_id, assignment_id, attempt_id, epoch, fence_epoch, fence_attempt, correlation_id, payload_hash, side, state, thread_node_id, thread_id, rev FROM remote_dispatch WHERE dispatch_id = ?",
+      [
+        "d1"
+      ]
+    ],
+    [
+      "run",
+      "PRAGMA query_only = 0"
+    ],
+    [
+      "get",
+      "PRAGMA query_only"
+    ],
+    [
+      "run",
+      "PRAGMA query_only = 1"
+    ],
+    [
+      "get",
+      "SELECT 1 AS x FROM event WHERE correlation_id = ? AND action = 'dispatch.model_unverified' LIMIT 1",
+      [
+        "cr1"
+      ]
+    ],
+    [
+      "run",
+      "PRAGMA query_only = 0"
+    ],
+    [
+      "get",
+      "PRAGMA query_only"
+    ],
+    [
+      "run",
+      "PRAGMA query_only = 1"
+    ],
+    [
+      "get",
+      "SELECT id, state FROM outbox WHERE dedupe_key = ?",
+      [
+        "dispatch:spawn:d1"
+      ]
+    ],
+    [
+      "run",
+      "PRAGMA query_only = 0"
+    ],
+    [
+      "transaction"
+    ],
+    [
+      "run",
+      "DELETE FROM meta WHERE key = ?",
+      [
+        "dispatch_first_miss:d1"
+      ]
+    ],
+    [
+      "run",
+      "DELETE FROM meta WHERE key = ?",
+      [
+        "dispatch_retried:d1"
+      ]
+    ],
+    {
+      "ok": true,
+      "value": {
+        "result": "already_bound",
+        "thread": {
+          "nodeId": "n1",
+          "threadId": "thr_fake_1"
+        }
+      }
+    }
+  ],
+  "registry": [
+    {
+      "ok": false,
+      "error": {
+        "code": "invalid_request"
+      }
+    },
+    [
+      "transaction"
+    ],
+    [
+      "get",
+      "SELECT dispatch_id, cluster_id, assignment_id, attempt_id, epoch, fence_epoch, fence_attempt, correlation_id, payload_hash, side, state, thread_node_id, thread_id, rev FROM remote_dispatch WHERE dispatch_id = ?",
+      [
+        "d1"
+      ]
+    ],
+    {
+      "ok": true,
+      "value": {
+        "outcome": "thread_not_owned",
+        "changed": false,
+        "mismatch": "epoch"
+      }
+    },
+    [
+      "transaction"
+    ],
+    [
+      "get",
+      "SELECT dispatch_id, cluster_id, assignment_id, attempt_id, epoch, fence_epoch, fence_attempt, correlation_id, payload_hash, side, state, thread_node_id, thread_id, rev FROM remote_dispatch WHERE dispatch_id = ?",
+      [
+        "d1"
+      ]
+    ],
+    {
+      "ok": true,
+      "value": {
+        "created": false,
+        "state": "unknown",
+        "thread": null
+      }
+    },
+    [
+      "transaction"
+    ],
+    [
+      "get",
+      "SELECT dispatch_id, cluster_id, assignment_id, attempt_id, epoch, fence_epoch, fence_attempt, correlation_id, payload_hash, side, state, thread_node_id, thread_id, rev FROM remote_dispatch WHERE dispatch_id = ?",
+      [
+        "d1"
+      ]
+    ],
+    [
+      "get",
+      "SELECT payload_json FROM outbox WHERE dedupe_key = ?",
+      [
+        "dispatch:spawn:d1"
+      ]
+    ],
+    [
+      "run",
+      "INSERT INTO inbox (id, source, source_key, payload_json, received_ts, created_at, updated_at, created_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(source, source_key) DO NOTHING",
+      [
+        "inbox:bb:thread.created:thr_fake_1:0",
+        "bb",
+        "bb:thread.created:thr_fake_1:0",
+        "{\"dispatchId\":\"d1\",\"threadId\":\"thr_fake_1\"}",
+        100000,
+        100000,
+        100000,
+        "bb"
+      ]
+    ],
+    [
+      "run",
+      "UPDATE remote_dispatch SET state = 'bound', thread_node_id = ?, thread_id = ?, settled_at = ?, updated_at = ?, rev = rev + 1 WHERE dispatch_id = ? AND state IN ('spawning', 'unknown')",
+      [
+        "n1",
+        "thr_fake_1",
+        100000,
+        100000,
+        "d1"
+      ]
+    ],
+    [
+      "run",
+      "UPDATE execution_attempt SET thread_node_id = ?, thread_id = ?, updated_at = ?, rev = rev + 1 WHERE id = ? AND thread_id IS NULL",
+      [
+        "n1",
+        "thr_fake_1",
+        100000,
+        "at1"
+      ]
+    ],
+    [
+      "get",
+      "SELECT origin_seq, hash FROM event WHERE origin_node_id = ? ORDER BY origin_seq DESC LIMIT 1",
+      [
+        "n1"
+      ]
+    ],
+    [
+      "run",
+      "INSERT INTO event (id, origin_node_id, origin_seq, source_ts, received_ts, confidence, prev_hash, hash, actor_json, action, reason, permission_json, command_id, correlation_id, causation_id, entity_refs_json, result, payload_json, created_at, updated_at, created_by, hash_format) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 2)",
+      [
+        "id-5",
+        "n1",
+        4,
+        100000,
+        100000,
+        "observed",
+        "2b049a99744549588c86e1094f0c0caea594e6e5817ef91a7435f7849bdebd31",
+        "e69c237b2375e933eba4d7b0f2048551c98bc68922ee579c5fe399b197754a4e",
+        "{\"id\":\"orchestration\",\"kind\":\"system\"}",
+        "dispatch.bound",
+        null,
+        null,
+        null,
+        "cr1",
+        null,
+        "[{\"id\":\"d1\",\"rev\":4,\"type\":\"remote_dispatch\"},{\"id\":\"n1:thr_fake_1\",\"rev\":0,\"type\":\"thread\"}]",
+        "ok",
+        null,
+        100000,
+        100000,
+        "orchestration"
+      ]
+    ],
+    [
+      "get",
+      "SELECT id, state FROM outbox WHERE dedupe_key = ?",
+      [
+        "dispatch:spawn:d1"
+      ]
+    ],
+    [
+      "get",
+      "SELECT state, effect_class, kind, dedupe_key AS dedupeKey FROM outbox WHERE id = ?",
+      [
+        "id-2"
+      ]
+    ],
+    [
+      "run",
+      "UPDATE outbox SET state = ?, last_error = ?, completed_at = ?, updated_at = ? WHERE id = ? AND state = ?",
+      [
+        "done",
+        "present",
+        100000,
+        100000,
+        "id-2",
+        "unknown"
+      ]
+    ],
+    [
+      "get",
+      "SELECT value FROM meta WHERE key = ?",
+      [
+        "dispatch_block:at1"
+      ]
+    ],
+    [
+      "run",
+      "UPDATE question SET status = 'superseded', updated_at = ?, rev = rev + 1 WHERE id = ? AND status = 'open'",
+      [
+        100000,
+        "question:dispatch.unknown_attempt_state:at1"
+      ]
+    ],
+    [
+      "run",
+      "UPDATE question SET status = 'superseded', updated_at = ?, rev = rev + 1 WHERE id = ? AND status = 'open'",
+      [
+        100000,
+        "question:dispatch.forged_thread_blocks_retry:at1"
+      ]
+    ],
+    [
+      "run",
+      "UPDATE question SET status = 'superseded', updated_at = ?, rev = rev + 1 WHERE id = ? AND status = 'open'",
+      [
+        100000,
+        "question:attempt.host_mismatch:at1"
+      ]
+    ],
+    {
+      "ok": true,
+      "value": {
+        "outcome": "bound",
+        "changed": true
+      }
+    }
+  ],
+  "release": [
+    [
+      "get",
+      "PRAGMA query_only"
+    ],
+    [
+      "run",
+      "PRAGMA query_only = 1"
+    ],
+    [
+      "get",
+      "SELECT kind, state, payload_json FROM outbox WHERE id = ?",
+      [
+        "A"
+      ]
+    ],
+    [
+      "run",
+      "PRAGMA query_only = 0"
+    ],
+    [
+      "listThreadEvents",
+      {
+        "threadId": "thr_fake_1",
+        "limit": 100
+      }
+    ],
+    [
+      "listQueuedMessages",
+      {
+        "threadId": "thr_fake_1"
+      }
+    ],
+    [
+      "get",
+      "PRAGMA query_only"
+    ],
+    [
+      "run",
+      "PRAGMA query_only = 1"
+    ],
+    [
+      "get",
+      "SELECT value FROM meta WHERE key = ?",
+      [
+        "send_first_miss:A"
+      ]
+    ],
+    [
+      "run",
+      "PRAGMA query_only = 0"
+    ],
+    [
+      "transaction"
+    ],
+    [
+      "run",
+      "INSERT INTO meta (key, value, created_at, updated_at, created_by) VALUES (?, ?, ?, ?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at",
+      [
+        "send_first_miss:A",
+        "100000",
+        100000,
+        100000,
+        "orchestration"
+      ]
+    ],
+    {
+      "ok": true,
+      "value": {
+        "result": "waiting",
+        "settleAt": 130000
+      }
+    },
+    [
+      "get",
+      "PRAGMA query_only"
+    ],
+    [
+      "run",
+      "PRAGMA query_only = 1"
+    ],
+    [
+      "get",
+      "SELECT kind, state, payload_json FROM outbox WHERE id = ?",
+      [
+        "A"
+      ]
+    ],
+    [
+      "run",
+      "PRAGMA query_only = 0"
+    ],
+    [
+      "listThreadEvents",
+      {
+        "threadId": "thr_fake_1",
+        "limit": 100
+      }
+    ],
+    [
+      "listQueuedMessages",
+      {
+        "threadId": "thr_fake_1"
+      }
+    ],
+    [
+      "get",
+      "PRAGMA query_only"
+    ],
+    [
+      "run",
+      "PRAGMA query_only = 1"
+    ],
+    [
+      "get",
+      "SELECT value FROM meta WHERE key = ?",
+      [
+        "send_first_miss:A"
+      ]
+    ],
+    [
+      "run",
+      "PRAGMA query_only = 0"
+    ],
+    [
+      "get",
+      "PRAGMA query_only"
+    ],
+    [
+      "run",
+      "PRAGMA query_only = 1"
+    ],
+    [
+      "get",
+      "SELECT id FROM execution_attempt WHERE thread_id = ? AND thread_node_id = ?",
+      [
+        "thr_fake_1",
+        "n1"
+      ]
+    ],
+    [
+      "run",
+      "PRAGMA query_only = 0"
+    ],
+    [
+      "get",
+      "PRAGMA query_only"
+    ],
+    [
+      "run",
+      "PRAGMA query_only = 1"
+    ],
+    [
+      "get",
+      "SELECT a.host_id AS host_id, s.side_effecting AS side_effecting, s.retry_on_absence AS retry_on_absence FROM execution_attempt a LEFT JOIN assignment s ON s.id = a.assignment_id WHERE a.id = ?",
+      [
+        "at1"
+      ]
+    ],
+    [
+      "run",
+      "PRAGMA query_only = 0"
+    ],
+    [
+      "get",
+      "PRAGMA query_only"
+    ],
+    [
+      "run",
+      "PRAGMA query_only = 1"
+    ],
+    [
+      "get",
+      "SELECT value FROM meta WHERE key = ?",
+      [
+        "send_retried:A"
+      ]
+    ],
+    [
+      "run",
+      "PRAGMA query_only = 0"
+    ],
+    [
+      "transaction"
+    ],
+    [
+      "run",
+      "INSERT INTO meta (key, value, created_at, updated_at, created_by) VALUES (?, ?, ?, ?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at",
+      [
+        "send_retried:A",
+        "130000",
+        130000,
+        130000,
+        "orchestration"
+      ]
+    ],
+    [
+      "run",
+      "DELETE FROM meta WHERE key = ?",
+      [
+        "send_first_miss:A"
+      ]
+    ],
+    [
+      "transaction"
+    ],
+    [
+      "get",
+      "SELECT state, effect_class, kind, dedupe_key AS dedupeKey FROM outbox WHERE id = ?",
+      [
+        "A"
+      ]
+    ],
+    [
+      "run",
+      "UPDATE outbox SET state = 'pending', next_at = ?, last_error = ?, updated_at = ? WHERE id = ? AND state = ?",
+      [
+        130000,
+        "absent_confirmed",
+        130000,
+        "A",
+        "unknown"
+      ]
+    ],
+    [
+      "throw",
+      "run",
+      "SqlConstraintError: release failed"
+    ],
+    [
+      "throw",
+      "transaction",
+      "SqlConstraintError: release failed"
+    ],
+    {
+      "ok": false,
+      "error": {
+        "code": "storage_constraint_violation",
+        "reason": "release failed"
+      }
+    }
+  ],
+  "retry": [
+    [
+      "get",
+      "PRAGMA query_only"
+    ],
+    [
+      "run",
+      "PRAGMA query_only = 1"
+    ],
+    [
+      "get",
+      "SELECT dispatch_id, cluster_id, assignment_id, attempt_id, epoch, fence_epoch, fence_attempt, correlation_id, payload_hash, side, state, thread_node_id, thread_id, rev FROM remote_dispatch WHERE dispatch_id = ?",
+      [
+        "d1"
+      ]
+    ],
+    [
+      "run",
+      "PRAGMA query_only = 0"
+    ],
+    [
+      "get",
+      "PRAGMA query_only"
+    ],
+    [
+      "run",
+      "PRAGMA query_only = 1"
+    ],
+    [
+      "get",
+      "SELECT payload_json FROM outbox WHERE dedupe_key = ?",
+      [
+        "dispatch:spawn:d1"
+      ]
+    ],
+    [
+      "run",
+      "PRAGMA query_only = 0"
+    ],
+    [
+      "get",
+      "PRAGMA query_only"
+    ],
+    [
+      "run",
+      "PRAGMA query_only = 1"
+    ],
+    [
+      "get",
+      "SELECT a.host_id AS host_id, s.side_effecting AS side_effecting, s.retry_on_absence AS retry_on_absence FROM execution_attempt a LEFT JOIN assignment s ON s.id = a.assignment_id WHERE a.id = ?",
+      [
+        "at1"
+      ]
+    ],
+    [
+      "run",
+      "PRAGMA query_only = 0"
+    ],
+    [
+      "get",
+      "PRAGMA query_only"
+    ],
+    [
+      "run",
+      "PRAGMA query_only = 1"
+    ],
+    [
+      "all",
+      "SELECT entity_refs_json FROM event WHERE correlation_id = ? AND action IN ('dispatch.thread_candidate', 'dispatch.binding_conflict', 'dispatch.metadata_anomaly') ORDER BY seq",
+      [
+        "cr1"
+      ]
+    ],
+    [
+      "run",
+      "PRAGMA query_only = 0"
+    ],
+    [
+      "listThreads",
+      {
+        "originPluginId": "imperium",
+        "projectId": "p1",
+        "includeHidden": true
+      }
+    ],
+    [
+      "transaction"
+    ],
+    [
+      "get",
+      "PRAGMA query_only"
+    ],
+    [
+      "run",
+      "PRAGMA query_only = 1"
+    ],
+    [
+      "get",
+      "SELECT value FROM meta WHERE key = ?",
+      [
+        "dispatch_first_miss:d1"
+      ]
+    ],
+    [
+      "run",
+      "PRAGMA query_only = 0"
+    ],
+    [
+      "transaction"
+    ],
+    [
+      "run",
+      "INSERT INTO meta (key, value, created_at, updated_at, created_by) VALUES (?, ?, ?, ?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at",
+      [
+        "dispatch_first_miss:d1",
+        "100000",
+        100000,
+        100000,
+        "orchestration"
+      ]
+    ],
+    {
+      "ok": true,
+      "value": {
+        "result": "waiting",
+        "settleAt": 130000
+      }
+    },
+    [
+      "get",
+      "PRAGMA query_only"
+    ],
+    [
+      "run",
+      "PRAGMA query_only = 1"
+    ],
+    [
+      "get",
+      "SELECT dispatch_id, cluster_id, assignment_id, attempt_id, epoch, fence_epoch, fence_attempt, correlation_id, payload_hash, side, state, thread_node_id, thread_id, rev FROM remote_dispatch WHERE dispatch_id = ?",
+      [
+        "d1"
+      ]
+    ],
+    [
+      "run",
+      "PRAGMA query_only = 0"
+    ],
+    [
+      "get",
+      "PRAGMA query_only"
+    ],
+    [
+      "run",
+      "PRAGMA query_only = 1"
+    ],
+    [
+      "get",
+      "SELECT payload_json FROM outbox WHERE dedupe_key = ?",
+      [
+        "dispatch:spawn:d1"
+      ]
+    ],
+    [
+      "run",
+      "PRAGMA query_only = 0"
+    ],
+    [
+      "get",
+      "PRAGMA query_only"
+    ],
+    [
+      "run",
+      "PRAGMA query_only = 1"
+    ],
+    [
+      "get",
+      "SELECT a.host_id AS host_id, s.side_effecting AS side_effecting, s.retry_on_absence AS retry_on_absence FROM execution_attempt a LEFT JOIN assignment s ON s.id = a.assignment_id WHERE a.id = ?",
+      [
+        "at1"
+      ]
+    ],
+    [
+      "run",
+      "PRAGMA query_only = 0"
+    ],
+    [
+      "get",
+      "PRAGMA query_only"
+    ],
+    [
+      "run",
+      "PRAGMA query_only = 1"
+    ],
+    [
+      "all",
+      "SELECT entity_refs_json FROM event WHERE correlation_id = ? AND action IN ('dispatch.thread_candidate', 'dispatch.binding_conflict', 'dispatch.metadata_anomaly') ORDER BY seq",
+      [
+        "cr1"
+      ]
+    ],
+    [
+      "run",
+      "PRAGMA query_only = 0"
+    ],
+    [
+      "listThreads",
+      {
+        "originPluginId": "imperium",
+        "projectId": "p1",
+        "includeHidden": true
+      }
+    ],
+    [
+      "transaction"
+    ],
+    [
+      "get",
+      "PRAGMA query_only"
+    ],
+    [
+      "run",
+      "PRAGMA query_only = 1"
+    ],
+    [
+      "get",
+      "SELECT value FROM meta WHERE key = ?",
+      [
+        "dispatch_first_miss:d1"
+      ]
+    ],
+    [
+      "run",
+      "PRAGMA query_only = 0"
+    ],
+    [
+      "get",
+      "PRAGMA query_only"
+    ],
+    [
+      "run",
+      "PRAGMA query_only = 1"
+    ],
+    [
+      "get",
+      "SELECT id, state, attempts FROM outbox WHERE dedupe_key = ?",
+      [
+        "dispatch:spawn:d1"
+      ]
+    ],
+    [
+      "run",
+      "PRAGMA query_only = 0"
+    ],
+    [
+      "get",
+      "PRAGMA query_only"
+    ],
+    [
+      "run",
+      "PRAGMA query_only = 1"
+    ],
+    [
+      "get",
+      "SELECT value FROM meta WHERE key = ?",
+      [
+        "dispatch_retried:d1"
+      ]
+    ],
+    [
+      "run",
+      "PRAGMA query_only = 0"
+    ],
+    [
+      "transaction"
+    ],
+    [
+      "get",
+      "SELECT dispatch_id, cluster_id, assignment_id, attempt_id, epoch, fence_epoch, fence_attempt, correlation_id, payload_hash, side, state, thread_node_id, thread_id, rev FROM remote_dispatch WHERE dispatch_id = ?",
+      [
+        "d1"
+      ]
+    ],
+    [
+      "run",
+      "UPDATE remote_dispatch SET state = ?, updated_at = ?, rev = rev + 1 WHERE dispatch_id = ? AND rev = ?",
+      [
+        "absent_confirmed",
+        130000,
+        "d1",
+        3
+      ]
+    ],
+    [
+      "get",
+      "SELECT 1 AS x FROM event WHERE correlation_id = ? AND action = ? LIMIT 1",
+      [
+        "cr1",
+        "dispatch.absent_confirmed"
+      ]
+    ],
+    [
+      "get",
+      "SELECT origin_seq, hash FROM event WHERE origin_node_id = ? ORDER BY origin_seq DESC LIMIT 1",
+      [
+        "n1"
+      ]
+    ],
+    [
+      "run",
+      "INSERT INTO event (id, origin_node_id, origin_seq, source_ts, received_ts, confidence, prev_hash, hash, actor_json, action, reason, permission_json, command_id, correlation_id, causation_id, entity_refs_json, result, payload_json, created_at, updated_at, created_by, hash_format) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 2)",
+      [
+        "id-5",
+        "n1",
+        4,
+        130000,
+        130000,
+        "reconciled",
+        "2b049a99744549588c86e1094f0c0caea594e6e5817ef91a7435f7849bdebd31",
+        "35436b96cfdff3a0d78279252bc8797fc787753400a087c70bb57880f1bc5cbe",
+        "{\"id\":\"orchestration\",\"kind\":\"system\"}",
+        "dispatch.absent_confirmed",
+        null,
+        null,
+        null,
+        "cr1",
+        null,
+        "[{\"id\":\"d1\",\"rev\":4,\"type\":\"remote_dispatch\"}]",
+        "absent_confirmed",
+        "{\"retryDenied\":false}",
+        130000,
+        130000,
+        "orchestration"
+      ]
+    ],
+    [
+      "run",
+      "UPDATE remote_dispatch SET state = ?, last_error_code = ?, updated_at = ?, rev = rev + 1 WHERE dispatch_id = ? AND rev = ?",
+      [
+        "spawning",
+        null,
+        130000,
+        "d1",
+        4
+      ]
+    ],
+    [
+      "get",
+      "SELECT execution_state, rev, task_id FROM execution_attempt WHERE id = ?",
+      [
+        "at1"
+      ]
+    ],
+    [
+      "run",
+      "UPDATE execution_attempt SET execution_state = ?, updated_at = ?, rev = rev + 1 WHERE id = ? AND rev = ?",
+      [
+        "dispatching",
+        130000,
+        "at1",
+        2
+      ]
+    ],
+    [
+      "run",
+      "INSERT INTO meta (key, value, created_at, updated_at, created_by) VALUES (?, ?, ?, ?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at",
+      [
+        "dispatch_retried:d1",
+        "1",
+        130000,
+        130000,
+        "orchestration"
+      ]
+    ],
+    [
+      "run",
+      "DELETE FROM meta WHERE key = ?",
+      [
+        "dispatch_first_miss:d1"
+      ]
+    ],
+    [
+      "get",
+      "SELECT origin_seq, hash FROM event WHERE origin_node_id = ? ORDER BY origin_seq DESC LIMIT 1",
+      [
+        "n1"
+      ]
+    ],
+    [
+      "run",
+      "INSERT INTO event (id, origin_node_id, origin_seq, source_ts, received_ts, confidence, prev_hash, hash, actor_json, action, reason, permission_json, command_id, correlation_id, causation_id, entity_refs_json, result, payload_json, created_at, updated_at, created_by, hash_format) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 2)",
+      [
+        "id-6",
+        "n1",
+        5,
+        130000,
+        130000,
+        "reconciled",
+        "35436b96cfdff3a0d78279252bc8797fc787753400a087c70bb57880f1bc5cbe",
+        "b3c04bda7d6a62f5c0b19c9044b459f52f58f675647e5afe249195379c666a3f",
+        "{\"id\":\"orchestration\",\"kind\":\"system\"}",
+        "dispatch.spawn_retried",
+        null,
+        null,
+        null,
+        "cr1",
+        null,
+        "[{\"id\":\"d1\",\"rev\":5,\"type\":\"remote_dispatch\"}]",
+        "retry_scheduled",
+        null,
+        130000,
+        130000,
+        "orchestration"
+      ]
+    ],
+    [
+      "transaction"
+    ],
+    [
+      "get",
+      "SELECT state, effect_class, kind, dedupe_key AS dedupeKey FROM outbox WHERE id = ?",
+      [
+        "id-2"
+      ]
+    ],
+    [
+      "run",
+      "UPDATE outbox SET state = 'pending', next_at = ?, last_error = ?, updated_at = ? WHERE id = ? AND state = ?",
+      [
+        130000,
+        "absent_confirmed",
+        130000,
+        "id-2",
+        "unknown"
+      ]
+    ],
+    {
+      "ok": true,
+      "value": {
+        "result": "retry_scheduled"
+      }
+    }
+  ],
+  "send": [
+    [
+      "get",
+      "PRAGMA query_only"
+    ],
+    [
+      "run",
+      "PRAGMA query_only = 1"
+    ],
+    [
+      "get",
+      "SELECT kind, state, payload_json FROM outbox WHERE id = ?",
+      [
+        "A"
+      ]
+    ],
+    [
+      "run",
+      "PRAGMA query_only = 0"
+    ],
+    [
+      "listThreadEvents",
+      {
+        "threadId": "thr_fake_1",
+        "limit": 100
+      }
+    ],
+    [
+      "listQueuedMessages",
+      {
+        "threadId": "thr_fake_1"
+      }
+    ],
+    [
+      "get",
+      "PRAGMA query_only"
+    ],
+    [
+      "run",
+      "PRAGMA query_only = 1"
+    ],
+    [
+      "get",
+      "SELECT value FROM meta WHERE key = ?",
+      [
+        "send_first_miss:A"
+      ]
+    ],
+    [
+      "run",
+      "PRAGMA query_only = 0"
+    ],
+    [
+      "transaction"
+    ],
+    [
+      "run",
+      "INSERT INTO meta (key, value, created_at, updated_at, created_by) VALUES (?, ?, ?, ?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at",
+      [
+        "send_first_miss:A",
+        "100000",
+        100000,
+        100000,
+        "orchestration"
+      ]
+    ],
+    {
+      "ok": true,
+      "value": {
+        "result": "waiting",
+        "settleAt": 130000
+      }
+    },
+    [
+      "get",
+      "PRAGMA query_only"
+    ],
+    [
+      "run",
+      "PRAGMA query_only = 1"
+    ],
+    [
+      "get",
+      "SELECT kind, state, payload_json FROM outbox WHERE id = ?",
+      [
+        "A"
+      ]
+    ],
+    [
+      "run",
+      "PRAGMA query_only = 0"
+    ],
+    [
+      "listThreadEvents",
+      {
+        "threadId": "thr_fake_1",
+        "limit": 100
+      }
+    ],
+    [
+      "listQueuedMessages",
+      {
+        "threadId": "thr_fake_1"
+      }
+    ],
+    [
+      "get",
+      "PRAGMA query_only"
+    ],
+    [
+      "run",
+      "PRAGMA query_only = 1"
+    ],
+    [
+      "get",
+      "SELECT value FROM meta WHERE key = ?",
+      [
+        "send_first_miss:A"
+      ]
+    ],
+    [
+      "run",
+      "PRAGMA query_only = 0"
+    ],
+    [
+      "get",
+      "PRAGMA query_only"
+    ],
+    [
+      "run",
+      "PRAGMA query_only = 1"
+    ],
+    [
+      "get",
+      "SELECT id FROM execution_attempt WHERE thread_id = ? AND thread_node_id = ?",
+      [
+        "thr_fake_1",
+        "n1"
+      ]
+    ],
+    [
+      "run",
+      "PRAGMA query_only = 0"
+    ],
+    [
+      "get",
+      "PRAGMA query_only"
+    ],
+    [
+      "run",
+      "PRAGMA query_only = 1"
+    ],
+    [
+      "get",
+      "SELECT a.host_id AS host_id, s.side_effecting AS side_effecting, s.retry_on_absence AS retry_on_absence FROM execution_attempt a LEFT JOIN assignment s ON s.id = a.assignment_id WHERE a.id = ?",
+      [
+        "at1"
+      ]
+    ],
+    [
+      "run",
+      "PRAGMA query_only = 0"
+    ],
+    [
+      "get",
+      "PRAGMA query_only"
+    ],
+    [
+      "run",
+      "PRAGMA query_only = 1"
+    ],
+    [
+      "get",
+      "SELECT value FROM meta WHERE key = ?",
+      [
+        "send_retried:A"
+      ]
+    ],
+    [
+      "run",
+      "PRAGMA query_only = 0"
+    ],
+    [
+      "transaction"
+    ],
+    [
+      "run",
+      "INSERT INTO meta (key, value, created_at, updated_at, created_by) VALUES (?, ?, ?, ?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at",
+      [
+        "send_retried:A",
+        "130000",
+        130000,
+        130000,
+        "orchestration"
+      ]
+    ],
+    [
+      "run",
+      "DELETE FROM meta WHERE key = ?",
+      [
+        "send_first_miss:A"
+      ]
+    ],
+    [
+      "transaction"
+    ],
+    [
+      "get",
+      "SELECT state, effect_class, kind, dedupe_key AS dedupeKey FROM outbox WHERE id = ?",
+      [
+        "A"
+      ]
+    ],
+    [
+      "run",
+      "UPDATE outbox SET state = 'pending', next_at = ?, last_error = ?, updated_at = ? WHERE id = ? AND state = ?",
+      [
+        130000,
+        "absent_confirmed",
+        130000,
+        "A",
+        "unknown"
+      ]
+    ],
+    {
+      "ok": true,
+      "value": {
+        "result": "retry_scheduled"
+      }
+    }
+  ]
+}

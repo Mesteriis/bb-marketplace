@@ -1,0 +1,20 @@
+{
+  "base": "ac3efb1a54d0573bcab50f373efb7358ac9ce9f0",
+  "now": 1797675330123,
+  "uuid": "11111111-2222-4333-8444-555555555555",
+  "filename": "imperium-11111111-20261219T101530123Z-v1.db",
+  "record": {
+    "backup_last_file": "imperium-11111111-20261219T101530123Z-v1.db",
+    "backup_last_sha256": "<sha256>",
+    "backup_last_verified_at": "1797675330123",
+    "backup_verified_for_version": "2"
+  },
+  "cases": [
+    {"phase":"run", "fault":null, "outcome":"ok", "calls":["vacuumInto","restrictFile","attach","detach","sha256","scan","size"], "files":1, "recorded":true},
+    {"phase":"run", "fault":"vacuumInto", "outcome":"copy_failed", "calls":["vacuumInto","remove"], "files":0, "recorded":false},
+    {"phase":"run", "fault":"meta", "outcome":"record_failed", "calls":["vacuumInto","restrictFile","attach","detach","sha256","scan","size"], "files":1, "recorded":false},
+    {"phase":"run", "fault":"size", "stat":31, "outcome":"EIO", "calls":["vacuumInto","restrictFile","attach","detach","sha256","scan","size"], "files":1, "recorded":false},
+    {"phase":"verify", "fault":null, "outcome":"ok", "calls":["attach","detach","sha256","scan","size"], "files":1, "recorded":true},
+    {"phase":"verify", "fault":"size", "stat":26, "outcome":"EIO", "calls":["attach","detach","sha256","scan","size"], "files":1, "recorded":true}
+  ]
+}

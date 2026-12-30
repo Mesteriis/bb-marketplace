@@ -1,0 +1,155 @@
+{
+  "schemaVersion": 1,
+  "components": [
+    {
+      "id": "ultragoal",
+      "sourceUrl": "https://github.com/braedonsaunders/bb-plugin-ultragoal.git",
+      "subdir": ".",
+      "baselineCommit": "f44f4024489751cf1639343f146a2ea5789f0aad",
+      "license": {
+        "spdx": "MIT",
+        "fileHash": "dfd529b91ba1238c1ed9dfd2f5c9f4add43bd6d900ea507ffc47e452f6bb912b"
+      },
+      "importedPaths": [],
+      "variant": "mechanism",
+      "localPatchesRef": null,
+      "internalDependencies": [],
+      "patchsets": []
+    },
+    {
+      "id": "team",
+      "sourceUrl": "https://github.com/kirei4ik/bb-plugin-team.git",
+      "subdir": ".",
+      "baselineCommit": "8fd09ed4399cee4973e83a591f024e0720598063",
+      "license": {
+        "spdx": "MIT",
+        "fileHash": "6ece88e8ea5d11bed255c33270f46e92562eab56b9d17038913b59b1c7b8fd5e"
+      },
+      "importedPaths": [],
+      "variant": "mechanism",
+      "localPatchesRef": null,
+      "internalDependencies": [],
+      "patchsets": []
+    },
+    {
+      "id": "firstmate-crew",
+      "sourceUrl": "https://github.com/gpambrozio/bb-plugins.git",
+      "subdir": "firstmate-crew",
+      "baselineCommit": "9401038ebd62f4386d96ad8a80cdb89d6c73af64",
+      "license": null,
+      "importedPaths": [],
+      "variant": "clean_room",
+      "localPatchesRef": null,
+      "internalDependencies": [],
+      "patchsets": []
+    },
+    {
+      "id": "visual-workflows",
+      "sourceUrl": "https://github.com/dmitriikapustin/bb-plugins-by-kapustin.git",
+      "subdir": "plugins/visual-workflows",
+      "baselineCommit": "0413c6498f683eeb3d5161f1cc5956b5d7639499",
+      "license": {
+        "spdx": "MIT",
+        "fileHash": "e02add53f3a43de14841c3ea681fa3e3a5499c843454d95ee77eab78eb63d992"
+      },
+      "importedPaths": [],
+      "variant": "mechanism",
+      "localPatchesRef": null,
+      "internalDependencies": [],
+      "patchsets": []
+    },
+    {
+      "id": "specs",
+      "sourceUrl": "https://github.com/peteabu/bb-plugin-specs.git",
+      "subdir": ".",
+      "baselineCommit": "f47d25ce5d46745d6ce46d128a41f55834107892",
+      "license": {
+        "spdx": "MIT",
+        "fileHash": "0645acfc48e0263dc1a77992e9128a363b821b86498bd1de8cd08dbb07429b27"
+      },
+      "importedPaths": [],
+      "variant": "mechanism",
+      "localPatchesRef": null,
+      "internalDependencies": [],
+      "patchsets": []
+    },
+    {
+      "id": "handoff",
+      "sourceUrl": "https://github.com/vburojevic/bb-plugin-handoff.git",
+      "subdir": ".",
+      "baselineCommit": "184943a18c9b471027a790441559c315b9859512",
+      "license": {
+        "spdx": "MIT",
+        "fileHash": "7edb2ed942308a88eda6c927aaf8d075c9d67fc1ed5a62a7c49430ec9c6b08b7"
+      },
+      "importedPaths": [],
+      "variant": "mechanism",
+      "localPatchesRef": null,
+      "internalDependencies": [],
+      "patchsets": []
+    },
+    {
+      "id": "skills",
+      "sourceUrl": "https://github.com/gpambrozio/bb-plugins.git",
+      "subdir": "skills",
+      "baselineCommit": "85cae74ab60bd1598d99f70cff18207cea526287",
+      "license": null,
+      "importedPaths": [],
+      "variant": "clean_room",
+      "localPatchesRef": null,
+      "internalDependencies": [],
+      "patchsets": []
+    },
+    {
+      "id": "context-health",
+      "sourceUrl": "https://github.com/MacHatter1/bb-context-health.git",
+      "subdir": ".",
+      "baselineCommit": "28da500ae4565efdb8586001612ecfbfe457ef25",
+      "license": {
+        "spdx": "MIT",
+        "fileHash": "78668b4abb9af04de40ee5166fe8149ea0266881f9b6959865031bc78dfadf99"
+      },
+      "importedPaths": [],
+      "variant": "clean_room",
+      "localPatchesRef": null,
+      "internalDependencies": [],
+      "patchsets": []
+    },
+    {
+      "id": "agent-plugins",
+      "sourceUrl": "https://github.com/patleeman/bb-plugins.git",
+      "subdir": "packages/bb-plugin-agent-plugins",
+      "baselineCommit": "7c571582d2c94f557a99be391a5946e992ce546a",
+      "license": null,
+      "importedPaths": [],
+      "variant": "clean_room",
+      "localPatchesRef": null,
+      "internalDependencies": [],
+      "patchsets": []
+    },
+    {
+      "id": "skill-library",
+      "sourceUrl": "https://github.com/Ayan-M-Dev/bb-plugin-skill-library.git",
+      "subdir": ".",
+      "baselineCommit": "a99c584fe57719ee396c7a3bbda4f349795ca19d",
+      "license": null,
+      "importedPaths": [],
+      "variant": "clean_room",
+      "localPatchesRef": null,
+      "internalDependencies": [],
+      "patchsets": []
+    },
+    {
+      "id": "skills-sync",
+      "sourceUrl": "https://github.com/Hazihell/bb-plugin-skills-sync.git",
+      "subdir": ".",
+      "baselineCommit": "d20e5d9d22d9277f8d37c6d8ffd70f3753c6b9a7",
+      "license": null,
+      "importedPaths": [],
+      "variant": "clean_room",
+      "localPatchesRef": null,
+      "internalDependencies": [],
+      "patchsets": []
+    }
+  ]
+}
