@@ -1,4 +1,5 @@
 import { fill } from "./fill.tsx";
+import { shownName } from "./shown-name.ts";
 import { useTelegramLocale } from "./i18n/index.tsx";
 import { useEffect, useRef, useState } from "react";
 import { administratorRightLabels, chatMemberFilter, groupPermissionLabels, type AdministratorRight, type ChatMemberAction, type ChatMemberFilter, type CommunityBanChange, type CommunityUnbanPreview, type CommunityUnbanTarget, type CommunityBanImpact, type EditableMemberRestriction, type ChatMemberPage, type GroupPermission, type GroupPermissionsView, type MemberBanDuration } from "../core/contract.ts";
@@ -195,7 +196,7 @@ export function ChatMembers({ chatId, load, ban, unban, moderate, setTag, saveAd
       {page === null && !loading && !error && <p>{tr("Member list is unavailable.")}</p>}
       {page && !page.members.length && page.next === null && !loading && !error && <p>{tr("No matching members.")}</p>}
       {!!page?.members.length && <ul className="mtg-scheduled-list" aria-label={tr("Telegram members")}>
-        {page.members.map(({ id, name, role, tag, joinedAt, bannedUntil, restriction, canDemote, administratorRights, canEditTag }) => <li key={id}>
+        {page.members.map(({ id, name: ownName, unnamed, role, tag, joinedAt, bannedUntil, restriction, canDemote, administratorRights, canEditTag }) => { const name = shownName(tr, { name: ownName, unnamed }); return <li key={id}>
           <bdi>{name}</bdi> · {role === "banned" && id.startsWith("-") ? tr("Banned chat") : tr(roles[role])}{tag && <> · <bdi>{tag}</bdi></>}
           {bannedUntil !== undefined && (bannedUntil ? <>{tr(" until ")}<time dateTime={new Date(bannedUntil * 1000).toISOString()}>
             {new Date(bannedUntil * 1000).toLocaleString(uiLocale)}</time></> : tr(" indefinitely"))}
@@ -367,7 +368,7 @@ export function ChatMembers({ chatId, load, ban, unban, moderate, setTag, saveAd
             </div>
             : <button type="button" className="mtg-action" disabled={loading || savingModeration}
               onClick={() => reviewMember({ id, action: "unban" })}>{tr("Unban")}</button>)}
-        </li>)}
+        </li>; })}
       </ul>}
       {page?.next != null && !error && <button type="button" className="mtg-action" disabled={loading || savingModeration}
         onClick={() => setRequest({ ...request, offset: page.next! })}>{tr("Load more members")}</button>}

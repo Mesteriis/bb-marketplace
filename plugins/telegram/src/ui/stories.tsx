@@ -1,4 +1,5 @@
 import { fill } from "./fill.tsx";
+import { shownName } from "./shown-name.ts";
 import { useTelegramLocale } from "./i18n/index.tsx";
 import { CirclePlay } from "lucide-react";
 import { createContext, useContext, useCallback, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent } from "react";
@@ -876,8 +877,8 @@ export function StoryActivity({ load, personal, pause }: {
     {pending && <p role="status">{tr("Loading story activity…")}</p>}
     {failed && <p role="alert">{tr("Could not load story activity.")}</p>}
     {page && !page.rows.length && !pending && !page.next && <p>{tr("No story activity available.")}</p>}
-    {!!page?.rows.length && <ul aria-label={tr("Story interactions")}>{page.rows.map(({ key, name, date, kind, emoji, customEmoji }) => <li key={key}>
-      <bdi>{name}</bdi> · {tr({ view: "Viewed", reaction: "Reacted", forward: "Forwarded", repost: "Reposted" }[kind])} {emoji}
+    {!!page?.rows.length && <ul aria-label={tr("Story interactions")}>{page.rows.map(({ key, date, kind, emoji, customEmoji, ...actor }) => <li key={key}>
+      <bdi>{shownName(tr, actor)}</bdi> · {tr({ view: "Viewed", reaction: "Reacted", forward: "Forwarded", repost: "Reposted" }[kind])} {emoji}
       {customEmoji && (loadEmoji ? <InlineCustomEmoji id={customEmoji} label={tr("Custom emoji")} load={loadEmoji} /> : tr("Custom emoji"))}
       {" · "}<time dateTime={new Date(date * 1000).toISOString()}>{new Date(date * 1000).toLocaleString(uiLocale)}</time>
     </li>)}</ul>}

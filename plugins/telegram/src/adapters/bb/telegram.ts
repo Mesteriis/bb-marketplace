@@ -146,6 +146,11 @@ function sameDolbyVisionProfile(source: VideoColorSideData | undefined, output: 
     && source.bl_present_flag === output.bl_present_flag);
 }
 
+// Пустое имя заменяется здесь; признак unnamed говорит интерфейсу, что строку можно переводить.
+function substituteName(name: string): { name: string; unnamed?: true } {
+  return name ? { name } : { name: "Telegram user", unnamed: true };
+}
+
 function chatTitle(raw: TdObject): string {
   return typeof raw.title === "string" && raw.title.trim() ? raw.title.slice(0, 256) : "Chat";
 }
@@ -3803,7 +3808,8 @@ export function createTelegram(
   async function paidReactionPeople(chatId: string, messageId: string) {
     const rows = await readPaidReactionRows(chatId, messageId);
     const people = await Promise.all(rows.map(async ({ sender, ...row }) => ({
-      ...row, name: row.own ? "You" : row.anonymous ? "Anonymous" : sender ? (await namedSender(sender)).name : "Telegram reactor",
+      ...row, ...row.own ? { name: "You" } : row.anonymous ? { name: "Anonymous" }
+        : sender ? { name: (await namedSender(sender)).name } : { name: "Telegram reactor", unnamed: true as const },
     })));
     return state.state === "ready" ? people : [];
   }
@@ -5477,13 +5483,14 @@ export function createTelegram(
       const user = await request({ "@type": "getUser", user_id: id });
       const type = object(user.type)?.["@type"];
       if (user["@type"] !== "user" || user.id !== id || type === "userTypeDeleted") return;
-      return [user.first_name, user.last_name].filter((part): part is string => typeof part === "string").join(" ").trim().slice(0, 256) || "Telegram user";
+      const name = [user.first_name, user.last_name].filter((part): part is string => typeof part === "string").join(" ").trim().slice(0, 256);
+      return substituteName(name);
     }
     const chat = await request({ "@type": "getChat", chat_id: id });
     const type = object(chat.type);
     if (chat["@type"] !== "chat" || chat.id !== id
       || type?.["@type"] !== "chatTypeBasicGroup" && !(type?.["@type"] === "chatTypeSupergroup" && type.is_channel === false)) return;
-    return chatTitle(chat);
+    return { name: chatTitle(chat) };
   }
 
   async function defaultAutoDeleteDays(): Promise<number> {
@@ -18467,7 +18474,7 @@ export function createTelegram(
         const user = await request({ "@type": "getUser", user_id: id }).catch(() => undefined);
         const name = user?.id === id
           ? [user.first_name, user.last_name].filter((field) => typeof field === "string").join(" ").trim().slice(0, 256) : "";
-        return { userId: String(id), date, name: name || "Telegram user",
+        return { userId: String(id), date, ...substituteName(name),
           bio: typeof raw.bio === "string" ? raw.bio.slice(0, 512) : "" };
       }));
       const last = requests.at(-1);
@@ -18665,7 +18672,7 @@ export function createTelegram(
             || (tags.otherTags && role !== "owner" && (role !== "admin" || status?.can_be_edited === true || tags.creator)));
         const adminRights = role === "admin" && status?.can_be_edited === true && grantable.length ? object(status.rights) : undefined;
         const joinedAt = raw?.joined_chat_date;
-        return { id: String(userId), name: name || "Telegram user", role, ...(tag ? { tag } : {}),
+        return { id: String(userId), ...substituteName(name), role, ...(tag ? { tag } : {}),
           ...(currentMemberRole(status) && typeof joinedAt === "number" && Number.isInteger(joinedAt)
             && joinedAt >= 0 && joinedAt <= 2147483647 && ownUser?.id !== userId ? { joinedAt } : {}),
           ...(canEditTag ? { canEditTag: true } : {}),
@@ -19968,8 +19975,8 @@ export function createTelegram(
       const editable = current.view.audience !== null && key !== "findByPhone" && !current.view.requiresPremium;
       const rows = privacyExceptionEntries(editable ? current.prefix : current.rules).slice(0, 1020);
       const entries = await Promise.all(rows.slice(offset, offset + 30).map(async (row) => ({
-        ...row, name: await privacyExceptionName(row.target).catch(() => undefined)
-          ?? (row.target.kind === "person" ? "Unavailable user" : "Unavailable group"),
+        ...row, ...await privacyExceptionName(row.target).catch(() => undefined)
+          ?? { name: row.target.kind === "person" ? "Unavailable user" : "Unavailable group" },
       })));
       return state === initial ? { version: current.view.version, editable, entries, next: offset + 30 < rows.length ? offset + 30 : null,
         ...(key === "invites" && { premiumInvites: premiumInviteException(current) }) } : null;
@@ -19987,7 +19994,7 @@ export function createTelegram(
       const targets = await Promise.all(ids.flatMap((id) => {
         if (typeof id !== "number" || !Number.isSafeInteger(id) || !id) return [];
         const target: PrivacyExceptionTarget = { kind: id > 0 ? "person" : "group", id: String(id) };
-        return [privacyExceptionName(target).catch(() => undefined).then((name) => name ? { name, target } : undefined)];
+        return [privacyExceptionName(target).catch(() => undefined).then((named) => named ? { ...named, target } : undefined)];
       }));
       return state === initial ? targets.filter((row) => row !== undefined).slice(0, 30) : [];
     },
@@ -20533,7 +20540,7 @@ export function createTelegram(
       if (result["@type"] !== "storyInteractions" || !Array.isArray(result.interactions)) {
         throw new Error("Telegram story interactions are unavailable.");
       }
-      const profiles = new Map<string, Promise<string>>();
+      const profiles = new Map<string, Promise<{ name: string; unnamed?: true }>>();
       const rows = await Promise.all(result.interactions.slice(0, 50).map(async (entry) => {
         const item = object(entry);
         const actor = object(item?.actor_id);
@@ -20553,12 +20560,12 @@ export function createTelegram(
         let profile = profiles.get(actorKey);
         if (!profile) {
           profile = request(user ? { "@type": "getUser", user_id: actorId } : { "@type": "getChat", chat_id: actorId })
-            .then((row) => row.id === actorId && row["@type"] === (user ? "user" : "chat")
+            .then((row) => substituteName(row.id === actorId && row["@type"] === (user ? "user" : "chat")
               ? (user ? [row.first_name, row.last_name].filter((part) => typeof part === "string").join(" ").trim().slice(0, 256)
-                : chatTitle(row)) || "Telegram user" : "Telegram user").catch(() => "Telegram user");
+                : chatTitle(row)) : "")).catch(() => substituteName(""));
           profiles.set(actorKey, profile);
         }
-        return { key: `${actorKey}:${date}:${kind}`, name: await profile, date, kind,
+        return { key: `${actorKey}:${date}:${kind}`, ...await profile, date, kind,
           ...(selected?.kind === "emoji" && { emoji: selected.emoji }),
           ...(selected?.kind === "custom" && { customEmoji: selected.id }) };
       }));

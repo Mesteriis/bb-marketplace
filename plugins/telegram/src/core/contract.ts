@@ -2081,7 +2081,7 @@ const storyActivityFilter = z.object({ query: z.string().trim().max(128), contac
 export type StoryActivityFilter = z.infer<typeof storyActivityFilter>;
 export const defaultStoryActivityFilter: StoryActivityFilter = { query: "", contactsOnly: false, order: "recent" };
 const storyInteractionPage = z.object({
-  rows: z.array(z.object({ key: z.string(), name: z.string(), date: z.number().int().positive().max(2147483647),
+  rows: z.array(z.object({ key: z.string(), name: z.string(), unnamed: z.literal(true).optional(), date: z.number().int().positive().max(2147483647),
     kind: z.enum(["view", "reaction", "forward", "repost"]), emoji: reactionEmoji.optional(),
     customEmoji: customReaction.shape.id.optional() })).max(50),
   next: z.string().max(1024).nullable(),
@@ -2183,7 +2183,7 @@ export type InviteMembersPage = z.infer<typeof inviteMembersPage>;
 
 const joinRequestCursor = z.object({ userId: z.string().regex(/^[1-9]\d{0,15}$/), date: z.number().int().nonnegative().max(2147483647) });
 const joinRequestPage = z.object({
-  requests: z.array(joinRequestCursor.extend({ name: z.string().min(1).max(256), bio: z.string().max(512) })).max(30),
+  requests: z.array(joinRequestCursor.extend({ name: z.string().min(1).max(256), bio: z.string().max(512), unnamed: z.literal(true).optional() })).max(30),
   next: joinRequestCursor.nullable(),
 });
 export type JoinRequestPage = z.infer<typeof joinRequestPage>;
@@ -2282,7 +2282,7 @@ const chatMemberPage = z.object({
   canRemoveMembers: z.literal(true).optional(),
   canDeleteMemberMessages: z.literal(true).optional(),
   canLiftRestrictions: z.literal(true).optional(),
-  members: z.array(z.object({ id: chatId, name: z.string().min(1).max(256),
+  members: z.array(z.object({ id: chatId, name: z.string().min(1).max(256), unnamed: z.literal(true).optional(),
     role: z.enum(["owner", "admin", "member", "restricted", "banned"]), tag: z.string().max(64).optional(),
     joinedAt: z.number().int().nonnegative().max(2147483647).optional(),
     canDemote: z.literal(true).optional(),
@@ -2575,7 +2575,7 @@ const privacyExceptionTarget = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("person"), id: contactId }),
   z.object({ kind: z.literal("group"), id: z.string().regex(/^-[1-9]\d{0,15}$/) }),
 ]);
-const namedPrivacyException = z.object({ target: privacyExceptionTarget, name: z.string().min(1).max(256) });
+const namedPrivacyException = z.object({ target: privacyExceptionTarget, name: z.string().min(1).max(256), unnamed: z.literal(true).optional() });
 const privacyExceptionEntry = namedPrivacyException.extend({ decision: privacyExceptionDecision });
 const privacyExceptionPage = z.object({
   version: telegramPrivacyView.shape.version, editable: z.boolean(), entries: z.array(privacyExceptionEntry).max(30),
@@ -3941,7 +3941,7 @@ export const schemas = {
     output: reactionPeoplePage.nullable() },
   channelInboxReactionPerson: { input: channelInboxMessageReference.extend({ target: reactionPersonReference }), output: chatSchema.nullable() },
   paidReactionPeople: { input: messageReference, output: z.array(z.object({
-    name: z.string().min(1).max(256), stars: z.number().int().positive(), own: z.boolean(), anonymous: z.boolean(), top: z.boolean(),
+    name: z.string().min(1).max(256), unnamed: z.literal(true).optional(), stars: z.number().int().positive(), own: z.boolean(), anonymous: z.boolean(), top: z.boolean(),
   })).max(100) },
   paidReactionLimit: { input: messageReference, output: z.number().int().positive().nullable() },
   paidReactionSenders: { input: z.object({ id: chatId }), output: z.array(z.object({ id: chatId, name: z.string().min(1).max(256) })).max(100) },

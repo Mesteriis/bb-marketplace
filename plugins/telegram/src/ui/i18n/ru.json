@@ -6573,5 +6573,6 @@
   "Selected sticker {0}": "Выбран стикер: {0}",
   "Selected GIF {0}": "Выбран GIF: {0}",
   "Affected member {0}": "Участник: {0}",
-  "Original sender {0}": "Исходный отправитель: {0}"
+  "Original sender {0}": "Исходный отправитель: {0}",
+  "Telegram user": "Пользователь Telegram"
 }

@@ -1,4 +1,5 @@
 import { useTelegramLocale } from "./i18n/index.tsx";
+import { shownName } from "./shown-name.ts";
 import { useEffect, useState } from "react";
 import type { JoinRequestPage } from "../core/contract.ts";
 
@@ -76,7 +77,7 @@ export function ChatJoinRequests({ chatId, actions }: { chatId: string; actions:
         onClick={() => setRevision((value) => value + 1)}>{tr("Refresh")}</button></p>}
       {!!page?.requests.length && <ul className="mtg-scheduled-list" aria-label={tr("Pending join requests")}>
         {page.requests.map((row) => <li key={row.userId}>
-          <bdi>{row.name}</bdi>
+          <bdi>{shownName(tr, row)}</bdi>
           {row.bio && <p>{row.bio}</p>}
           {confirm?.userId === row.userId ? <>
             <button type="button" className="mtg-action" disabled={busy} onClick={() => void submit()}>

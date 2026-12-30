@@ -26205,3 +26205,55 @@ async function expectLocalSendFailure(request: ReturnType<typeof harness>["reque
   request.mockImplementation(answer);
   request.mock.calls.splice(sent);
 }
+
+// Признак unnamed ставится только там, где имя подставил сам плагин.
+test.each([["", { name: "Telegram user", unnamed: true }], ["Telegram user", { name: "Telegram user" }]] as const)(
+  "flags a substituted name, not a real one (first name %o)", async (first, expected) => {
+    const actor = { "@type": "messageSenderUser", user_id: 18 };
+    let rules: TdObject[] = [{ "@type": "userPrivacySettingRuleAllowUsers", user_ids: [18] }];
+    const { session } = harness((query) => {
+      switch (query["@type"]) {
+        case "getAuthorizationState": return { "@type": "authorizationStateReady" };
+        case "getMe": return { "@type": "user", id: 42 };
+        case "getUser": return { "@type": "user", id: query.user_id, first_name: first };
+        case "getChat": return { "@type": "chat", id: query.chat_id, type: { "@type": "chatTypeSupergroup", supergroup_id: 4 } };
+        case "getChatJoinRequests": return { "@type": "chatJoinRequests", total_count: 1, requests: [
+          { "@type": "chatJoinRequest", user_id: 18, date: 123, bio: "" }] };
+        case "getSupergroupMembers": return { "@type": "chatMembers", total_count: 1, members: [
+          { "@type": "chatMember", member_id: actor, status: { "@type": "chatMemberStatusMember" } }] };
+        case "getStory": return { "@type": "story", id: 8, poster_chat_id: 42, can_get_interactions: true };
+        case "getStoryInteractions": return { "@type": "storyInteractions", next_offset: "", interactions: [
+          { "@type": "storyInteraction", actor_id: actor, interaction_date: 1700000000, type: { "@type": "storyInteractionTypeView" } }] };
+        case "getUserPrivacySettingRules": return { "@type": "userPrivacySettingRules", rules };
+        default: throw new Error("Unexpected fixture query");
+      }
+    });
+    try {
+      await vi.waitFor(() => expect(session.status().state).toBe("ready"));
+      const rows = [
+        (await session.joinRequests("-42", ""))?.requests[0],
+        (await session.chatMembers("-42", ""))?.members[0],
+        (await session.storyInteractions("42", 8)).rows[0],
+        (await session.privacyExceptions("photo", 0))?.entries[0],
+      ];
+      for (const row of rows) {
+        expect(row).toMatchObject(expected);
+        expect(row && "unnamed" in row).toBe("unnamed" in expected);
+      }
+    } finally { await session.close(); }
+  });
+
+test("flags the stand-in name of a paid reactor Telegram did not identify", async () => {
+  const { session } = harness((query) => {
+    if (query["@type"] === "getAuthorizationState") return { "@type": "authorizationStateReady" };
+    if (query["@type"] === "getMessage") return { "@type": "message", chat_id: -42, id: 28, interaction_info: {
+      "@type": "messageInteractionInfo", reactions: { "@type": "messageReactions", reactions: [],
+        paid_reactors: [{ "@type": "paidReactor", star_count: 3, is_top: true, is_me: false, is_anonymous: false }] } } };
+    throw new Error("Unexpected test query");
+  });
+  try {
+    await vi.waitFor(() => expect(session.status().state).toBe("ready"));
+    await expect(session.paidReactionPeople("-42", "28")).resolves.toEqual([
+      { name: "Telegram reactor", unnamed: true, stars: 3, top: true, own: false, anonymous: false }]);
+  } finally { await session.close(); }
+});

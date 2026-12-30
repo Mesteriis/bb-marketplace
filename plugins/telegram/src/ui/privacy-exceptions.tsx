@@ -1,4 +1,5 @@
 import { useTelegramLocale } from "./i18n/index.tsx";
+import { shownName } from "./shown-name.ts";
 import { useEffect, useState } from "react";
 import type { NamedPrivacyException, PrivacyExceptionChange, PrivacyExceptionPage, TelegramPrivacyKey } from "../core/contract.ts";
 
@@ -95,14 +96,15 @@ export function PrivacyExceptions({ setting, actions, updated }: {
       </div>}
       {page?.entries.length === 0 && <p>{tr("No people or groups in the exception list.")}</p>}
       {!!page?.entries.length && <ul aria-label={tr("Privacy exception list")}>
-        {page.entries.map(({ target, name, decision }) => <li key={`${decision}:${target.kind}:${target.id}`}>
+        {page.entries.map(({ decision, ...choice }) => { const { target } = choice, name = shownName(tr, choice);
+          return <li key={`${decision}:${target.kind}:${target.id}`}>
           <bdi>{name}</bdi> · {tr(decisionLabel[decision])}{target.kind === "group" && tr(" · Group members")}
           {editable && <button type="button" className="mtg-action" aria-label={tr("Remove exception for {0}", [name])}
             disabled={busy || status === "changed" || !!review} onClick={() => {
               setStatus(undefined);
-              setReview({ choice: { target, name }, decision, action: "remove" });
+              setReview({ choice, decision, action: "remove" });
             }}>{tr("Remove")}</button>}
-        </li>)}
+        </li>; })}
       </ul>}
       {page?.next != null && status !== "changed" && <button type="button" className="mtg-action" disabled={busy || !!review}
         onClick={() => void loadMore()}>{tr("Load more exceptions")}</button>}
@@ -117,7 +119,7 @@ export function PrivacyExceptions({ setting, actions, updated }: {
         {matches?.length === 0 && <p>{tr("No matching people or groups.")}</p>}
         {!!matches?.length && <ul aria-label={tr("Privacy exception targets")}>{matches.map((choice) => <li key={`${choice.target.kind}:${choice.target.id}`}>
           <button type="button" className="mtg-action" onClick={() => { setStatus(undefined); setReview({ choice, decision, action: "add" }); }}>
-            <bdi>{choice.name}</bdi>{choice.target.kind === "group" && tr(" · Group members")}
+            <bdi>{shownName(tr, choice)}</bdi>{choice.target.kind === "group" && tr(" · Group members")}
           </button>
         </li>)}</ul>}
       </fieldset>}
@@ -126,7 +128,7 @@ export function PrivacyExceptions({ setting, actions, updated }: {
           ? <p>{review.allowPremiumInvites
             ? tr("Allow Telegram Premium users to invite you to groups and channels?")
             : tr("Remove the Premium exception for group and channel invitations?")}</p>
-          : <p>{review.action === "add" ? tr(decisionLabel[review.decision]) : tr("Remove the exception for")} <bdi>{review.choice.name}</bdi>
+          : <p>{review.action === "add" ? tr(decisionLabel[review.decision]) : tr("Remove the exception for")} <bdi>{shownName(tr, review.choice)}</bdi>
             {review.choice.target.kind === "group" && tr(" · Group members")}?</p>}
         <button type="button" className="mtg-action" disabled={busy} onClick={() => void confirm()}>{tr("Confirm privacy exception")}</button>
         <button type="button" className="mtg-action" disabled={busy} onClick={() => setReview(undefined)}>{tr("Cancel")}</button>
