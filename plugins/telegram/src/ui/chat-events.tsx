@@ -223,8 +223,9 @@ export function ChatEvents({ chatId, load, loadActors, openMessage, openTopic, r
           {event.approver && <p>{tr("Approved by ")}<bdi>{event.approver}</bdi></p>}
           {event.memberChange && <p>
             {event.memberChange.field === "tag" ? tr("Member tag") : tr("Member status")}{" "}
-            <del><bdi>{event.memberChange.before || tr("No tag")}</bdi></del>
-            {" → "}<ins><bdi>{event.memberChange.after || tr("No tag")}</bdi></ins>
+            {/* A status is the adapter's label; a tag is the member's own text. */}
+            <del><bdi>{!event.memberChange.before ? tr("No tag") : event.memberChange.field === "status" ? tr(event.memberChange.before) : event.memberChange.before}</bdi></del>
+            {" → "}<ins><bdi>{!event.memberChange.after ? tr("No tag") : event.memberChange.field === "status" ? tr(event.memberChange.after) : event.memberChange.after}</bdi></ins>
           </p>}
           {event.moderationPeriod && <p>
             {event.moderationPeriod.kind === "ban" ? tr("Ban expires") : tr("Restriction expires")}{" "}

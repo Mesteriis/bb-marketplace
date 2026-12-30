@@ -9,8 +9,13 @@ import { MessageReactions } from "../src/ui/message-reactions.tsx";
 
 afterEach(cleanup);
 const expected: Record<string, string> = {
-  "Content protection enabled": "Защита контента включена",
-  "Content protection disabled": "Защита контента выключена",
+  "Owner": "Владелец", "Administrator": "Администратор", "Member": "Участник", "Restricted": "С ограничениями", "Banned": "Заблокирован",
+  "Restricted non-member": "Ограничен, не участник", "Outside the chat": "Не в чате", "No tag": "Без метки",
+  "Could not confirm the Telegram member tag.": "Не удалось подтвердить метку участника Telegram.",
+  "Could not save content protection.": "Не удалось сохранить защиту содержимого.",
+  "Edit own member tag": "Изменение своей метки участника", "Manage member tags": "Управление метками участников",
+  "Content protection enabled": "Защита содержимого включена",
+  "Content protection disabled": "Защита содержимого отключена",
   "History shown to new members": "История открыта новым участникам",
   "History hidden from new members": "История скрыта от новых участников",
   "Aggressive anti-spam enabled": "Агрессивный антиспам включён",
@@ -26,9 +31,9 @@ const expected: Record<string, string> = {
   "Joined through a folder invite": "Вход по ссылке на папку",
   "Joined through an invite link": "Вход по ссылке-приглашению",
   "Ban duration changed": "Срок блокировки изменён",
-  "Chat sender banned": "Чат-отправитель заблокирован",
+  "Chat sender banned": "Отправитель заблокирован",
   "Member banned": "Участник заблокирован",
-  "Chat sender unbanned": "Чат-отправитель разблокирован",
+  "Chat sender unbanned": "Отправитель разблокирован",
   "Member unbanned": "Участник разблокирован",
   "Member removed": "Участник удалён",
   "Member restrictions lifted": "Ограничения участника сняты",
@@ -50,15 +55,15 @@ const expected: Record<string, string> = {
   "Member invited": "Участник приглашён",
   "Administrator status changed": "Права администратора изменены",
   "Member restrictions changed": "Ограничения участника изменены",
-  "Member tag changed": "Тег участника изменён",
+  "Member tag changed": "Метка участника изменена",
   "Join request approved": "Заявка на вступление одобрена",
   "Invite link edited": "Ссылка-приглашение изменена",
   "Invite link revoked": "Ссылка-приглашение отозвана",
   "Revoked invite link deleted": "Отозванная ссылка удалена",
-  "Default member permissions changed": "Разрешения участников изменены",
+  "Default member permissions changed": "Права участников по умолчанию изменены",
   "Auto-delete timer changed": "Таймер автоудаления изменён",
-  "Available reactions changed": "Список реакций изменён",
-  "Linked discussion changed": "Связанное обсуждение изменено",
+  "Available reactions changed": "Доступные реакции изменены",
+  "Linked discussion changed": "Группа обсуждения изменена",
   "Message Edited": "Сообщение изменено",
   "Message Deleted": "Сообщение удалено",
   "Message Pinned": "Сообщение закреплено",
@@ -66,21 +71,21 @@ const expected: Record<string, string> = {
   "Poll Stopped": "Опрос остановлен",
   "Member Joined By Invite Link": "Вход по ссылке-приглашению",
   "Member Subscription Extended": "Подписка участника продлена",
-  "Background Changed": "Фон изменён",
+  "Background Changed": "Фон чата изменён",
   "Description Changed": "Описание изменено",
   "Emoji Status Changed": "Эмодзи-статус изменён",
-  "Location Changed": "Адрес изменён",
+  "Location Changed": "Геопозиция изменена",
   "Photo Changed": "Фото изменено",
   "Slow Mode Delay Changed": "Интервал медленного режима изменён",
   "Sticker Set Changed": "Набор стикеров изменён",
   "Custom Emoji Sticker Set Changed": "Набор эмодзи изменён",
   "Title Changed": "Название изменено",
-  "Username Changed": "Имя пользователя изменено",
-  "Active Usernames Changed": "Активные имена пользователя изменены",
+  "Username Changed": "Публичное имя изменено",
+  "Active Usernames Changed": "Активные публичные имена изменены",
   "Accent Color Changed": "Цвет оформления изменён",
   "Profile Accent Color Changed": "Цвет профиля изменён",
-  "Automatic Translation Toggled": "Настройка автоперевода изменена",
-  "Has Protected Content Toggled": "Защита контента изменена",
+  "Automatic Translation Toggled": "Настройка автоматического перевода изменена",
+  "Has Protected Content Toggled": "Защита содержимого изменена",
   "Invites Toggled": "Право приглашать изменено",
   "Is All History Available Toggled": "Доступ новых участников к истории изменён",
   "Has Aggressive Anti Spam Enabled Toggled": "Агрессивный антиспам изменён",
@@ -135,4 +140,27 @@ test("names unnamed paid reactors in Russian and keeps real names", async () => 
   expect(await screen.findByText("Аноним")).toBeTruthy();
   expect(screen.getByText("Пользователь Telegram")).toBeTruthy();
   expect(screen.getByText("Fixture Person")).toBeTruthy();
+});
+
+test.each([["Member", "Banned", "Участник", "Заблокирован"], ["Restricted non-member", "Outside the chat", "Ограничен, не участник", "Не в чате"]])(
+  "shows the member status change %s → %s in Russian", async (before, after, from, to) => {
+  render(<TelegramLocaleProvider preference="ru"><ChatEvents chatId="-42" load={async () => ({
+    events: [{ id: "3", date: 123, actor: "Fixture", action: "Member banned", memberChange: { field: "status", before, after } }], next: null,
+  }) as never} /></TelegramLocaleProvider>);
+  const details = screen.getByText("Недавние действия").closest("details")!;
+  details.open = true;
+  fireEvent(details, new Event("toggle"));
+  expect(await screen.findByText(from)).toBeTruthy();
+  expect(screen.getByText(to)).toBeTruthy();
+});
+
+test("keeps a member tag as its owner wrote it", async () => {
+  render(<TelegramLocaleProvider preference="ru"><ChatEvents chatId="-42" load={async () => ({
+    events: [{ id: "3", date: 123, actor: "Fixture", action: "Member tag changed", memberChange: { field: "tag", before: "Member", after: "" } }], next: null,
+  }) as never} /></TelegramLocaleProvider>);
+  const details = screen.getByText("Недавние действия").closest("details")!;
+  details.open = true;
+  fireEvent(details, new Event("toggle"));
+  expect(await screen.findByText("Member")).toBeTruthy();
+  expect(screen.getByText("Без метки")).toBeTruthy();
 });
