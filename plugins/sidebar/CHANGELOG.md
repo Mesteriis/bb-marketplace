@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.4.9 - 2026-12-31
+
+- Инструменты и инструкции не добавляются в карточки Империума.
+
 ## 0.4.8 - 2026-12-08
 
 - Align the plan arrow and the actions button of a thread card to its right edge:

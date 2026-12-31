@@ -629,7 +629,16 @@ export default async function registerPlanning(bb: BbPluginApi) {
     };
   }
 
-  bb.agents.registerTool({
+  const agentTools: string[] = [];
+  const registerTool = <Schema extends z.ZodType>(tool: Parameters<typeof bb.agents.registerTool<Schema>>[0]) => {
+    bb.agents.registerTool(tool);
+    agentTools.push(tool.name);
+  };
+  bb.agents.configure((context) => {
+    if (context.origin.pluginId === "imperium") return { tools: [], skills: [] };
+    return { tools: agentTools, skills: ["plan-progress"] };
+  });
+  registerTool({
     name: "plan_progress",
     description:
       "BB progress in the Makosh Sidebar thread list (Claude: mcp__bb-bridge__plan_progress). " +
