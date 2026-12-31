@@ -16,10 +16,16 @@ export function registerAgentTools(args: {
   historyText: (options: { from: number; to: number; limit: number; culprits: number; summary: boolean }) => Promise<string>;
   limitText: () => Promise<string>;
   usageText: (refresh: boolean, maxRows: number) => Promise<string>;
-}): void {
+}): string[] {
   const { bb, historyText, limitText, usageText } = args;
 
-  bb.agents.registerTool({
+  const names: string[] = [];
+  const registerTool = <Schema extends z.ZodType>(tool: Parameters<typeof bb.agents.registerTool<Schema>>[0]) => {
+    bb.agents.registerTool(tool);
+    names.push(tool.name);
+  };
+
+  registerTool({
     name: "hotspot_history",
     description:
       "Why was the Mac hot or slow, and which BB thread caused it? Returns recorded hot episodes " +
@@ -48,7 +54,7 @@ export function registerAgentTools(args: {
     },
   });
 
-  bb.agents.registerTool({
+  registerTool({
     name: "pepel_limit_status",
     description:
       "The subthread limit of the machine BB's server runs on, and why it is what it is: the current limit " +
@@ -69,7 +75,7 @@ export function registerAgentTools(args: {
     },
   });
 
-  bb.agents.registerTool({
+  registerTool({
     name: "pepel_usage",
     description:
       "Who uses what in BB on the machine its server runs on: BB's own processes by role (window, server, host " +
@@ -90,4 +96,5 @@ export function registerAgentTools(args: {
       return clampText(await usageText(refresh, 15), TOOL_MAX_CHARS);
     },
   });
+  return names;
 }
