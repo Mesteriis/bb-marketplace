@@ -515,3 +515,34 @@ describe("BB upstream Plannotator bridge", () => {
     expect(JSON.stringify(result)).toContain("bundled");
   });
 });
+
+
+it("показывает зарегистрированные возможности вне карточек Империума", async () => {
+  const { harness } = await (async () => {
+    const host = createFakePluginHost({ pluginId: "plannotator", settings: { binaryPath: await fakePlannotatorBinary() } });
+    hosts.push(host);
+    await plugin(host.bb);
+    return host;
+  })();
+  try {
+    const resolve = (pluginId: string | null) => harness.behavior.resolveAgentConfiguration(
+      { ...{
+        thread: { id: "thread-1", title: null, parentThreadId: null, sourceThreadId: null },
+        project: { id: "project-1", kind: "standard" as const, name: "Test", gitRemoteUrl: null },
+        environment: { id: "env-1", name: null, path: null, workspaceProvisionType: "unmanaged" as const, branchName: null },
+        host: { id: "host-1", name: "Test" },
+        provider: { id: "codex", model: "test", capabilities: { supportsNativeUserQuestion: false } },
+      }, origin: { kind: pluginId === null ? null : "fork", pluginId } },
+    );
+    const registered = harness.inspection.registrations.agentTools.filter(({ name }) => true);
+    const ordinary = await resolve(null);
+    expect(ordinary.tools.map(tool => tool.name)).toEqual(registered.map(tool => tool.name));
+    expect(ordinary.skills).toEqual([]);
+    for (const origin of ["automations", "side-chat"]) {
+      expect(await resolve(origin)).toEqual(ordinary);
+    }
+    expect(await resolve("imperium")).toEqual({ tools: [], skills: [], instructions: null });
+  } finally {
+    await harness.lifecycle.dispose();
+  }
+});
