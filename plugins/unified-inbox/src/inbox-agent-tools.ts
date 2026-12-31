@@ -342,7 +342,10 @@ export function registerInboxAgentTools(bb: BbPluginApi, gateway: Gateway) {
       return JSON.stringify(result);
     },
   });
-  bb.agents.configure(() => ({ tools: ['inbox_list', 'inbox_search', 'inbox_refresh', 'inbox_read', 'inbox_view_attachment', 'inbox_react', 'inbox_reply'], skills: [] }));
+  bb.agents.configure((context) => {
+    if (context.origin.pluginId === "imperium") return { tools: [], skills: [] };
+    return { tools: ['inbox_list', 'inbox_search', 'inbox_refresh', 'inbox_read', 'inbox_view_attachment', 'inbox_react', 'inbox_reply'], skills: [] };
+  });
   return {
     async protectMention(context: string, account: string, id: string): Promise<string> {
       const safeAccount = await protect(account, 'account') as string;

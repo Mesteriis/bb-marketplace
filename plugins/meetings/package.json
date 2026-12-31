@@ -103,6 +103,7 @@
     "summary-templates"
   ],
   "scripts": {
+    "check": "npm run typecheck && npm test",
     "embed": "node scripts/embed-runtime.mjs",
     "typecheck": "tsc -p .",
     "test": "vitest run",

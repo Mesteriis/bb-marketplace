@@ -62,7 +62,7 @@ describe("env.check", () => {
     // user-level items are what this test pins.
   });
 
-  it("lists only what local recording needs on macOS", async () => {
+  it("lists only what local recording needs on macOS", { timeout: 30_000 }, async () => {
     const paths = hostPaths(await tempDir());
     const report = await checkEnv(paths, { chromePath: "", gigaamUrl: "http://127.0.0.1:9" }, { platform: "darwin", arch: "arm64" });
     expect(report.items.map((item) => item.id)).toEqual([

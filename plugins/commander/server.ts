@@ -245,6 +245,11 @@ export default function activate(
   bb.rpc.register(rpcContract, {
     ...createRpcHandlers(ops), ...createExtensionRpcHandlers(createExtensionRpc(extensions, extensionHost, () => { endpoints.refreshExtensionConnections(); publish("endpoints", "profiles"); })),
   });
-  registerAgentTools(bb.agents, ops);
+  const agentTools = registerAgentTools(bb.agents, ops);
+  bb.agents.configure((context) => {
+    if (context.origin.pluginId === "imperium") return { tools: [], skills: [] };
+    return { tools: agentTools, skills: ["commander"] };
+  });
+
   registerCli(bb.cli, ops);
 }

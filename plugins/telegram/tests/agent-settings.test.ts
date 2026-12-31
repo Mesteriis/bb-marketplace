@@ -327,3 +327,27 @@ test.runIf(process.platform === "darwin")("switches account databases and refuse
     await rm(directory, { recursive: true, force: true });
   }
 });
+
+
+test("показывает зарегистрированные возможности вне карточек Империума", async () => {
+  const { harness } = await (async () => {
+    const host = createFakePluginHost({ pluginId: "makosh-telegram", settings: { agentSend: true } });
+    await activate(host.bb);
+    return host;
+  })();
+  try {
+    const resolve = (pluginId: string | null) => harness.behavior.resolveAgentConfiguration(
+      { ...context, origin: { kind: pluginId === null ? null : "fork", pluginId } },
+    );
+    const registered = harness.inspection.registrations.agentTools.filter(({ name }) => name !== agentReadTool);
+    const ordinary = await resolve(null);
+    expect(ordinary.tools.map(tool => tool.name)).toEqual(registered.map(tool => tool.name));
+    expect(ordinary.skills).toEqual([]);
+    for (const origin of ["automations", "side-chat"]) {
+      expect(await resolve(origin)).toEqual(ordinary);
+    }
+    expect(await resolve("imperium")).toEqual({ tools: [], skills: [], instructions: null });
+  } finally {
+    await harness.lifecycle.dispose();
+  }
+});

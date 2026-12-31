@@ -46,7 +46,7 @@ test("agent without read on the right endpoint gets the same refusal text as pla
       cli: { register: () => {} },
       background: { service: () => {} },
       onDispose: (hook: () => Promise<void>) => dispose.push(hook),
-      agents: { registerTool: (tool: { name: string; execute: (input: unknown, ctx: PluginAgentToolContext) => unknown }) =>
+      agents: { configure() {}, registerTool: (tool: { name: string; execute: (input: unknown, ctx: PluginAgentToolContext) => unknown }) =>
         tools.set(tool.name, tool.execute) },
     } as unknown as BbPluginApi);
     const result = await tools.get("commander_compare")?.({

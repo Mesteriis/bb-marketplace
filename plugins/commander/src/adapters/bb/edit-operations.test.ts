@@ -114,7 +114,7 @@ async function start(remote = new RemoteHubMock(), primaryHostId: string | null 
       jobEvents = Promise.withResolvers<void>();
     } },
     rpc: { register: (_contract: unknown, registered: typeof handlers) => { handlers = registered; } },
-    agents: { registerTool: (item: { name: string; execute: (input: unknown, ctx: unknown) => Promise<{ content: { text: string }[] }> }) =>
+    agents: { configure() {}, registerTool: (item: { name: string; execute: (input: unknown, ctx: unknown) => Promise<{ content: { text: string }[] }> }) =>
       tools.set(item.name, item.execute) },
     cli: { register() {} },
   } as unknown as BbPluginApi);

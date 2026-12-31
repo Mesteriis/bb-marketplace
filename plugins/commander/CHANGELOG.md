@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Карточки Империума не получают инструменты и навык Commander.
+
 ## 0.3.0 — 2026-11-30
 
 - Added trusted extensions for viewers and read-only providers. Each extension version runs in a separate process on the Commander server.

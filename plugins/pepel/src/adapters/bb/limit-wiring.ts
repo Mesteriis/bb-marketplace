@@ -15,7 +15,7 @@ import { formatWhen } from "../../../lib/report";
 import { describeLimit } from "../../core/limit-text";
 import { waitCause } from "../../core/wait-cause";
 import { createAdmissionGate, DEFAULT_TIMEOUT_MS, guardWeights, withTimeout } from "./admission-gate";
-import { registerAgentInstructions } from "./agent-instructions";
+import { createAgentInstructions } from "./agent-instructions";
 import { createDispatchHandler, createRecheck, splitRunning } from "./dispatch-wiring";
 import { createFamilies } from "./families";
 import { createHeavyTracker } from "./heavy-tracker";
@@ -102,8 +102,7 @@ export function createLimitWiring(args: {
     // Switching the weights off (or the interval, which moves the expiry) can change who weighs two.
     heavyChanged();
   });
-  registerAgentInstructions({
-    contribute: (provider) => bb.agents.contributeInstructions(provider),
+  const agentInstructions = createAgentInstructions({
     enabled: () => mirror.agentInstructions,
     parentOf: (id) => parents.parentOf(id),
   });
@@ -349,7 +348,7 @@ export function createLimitWiring(args: {
     return describeLimit(status, limitStore.changes(0, Date.now(), 5), clockText, listed, queue, Date.now()).join("\n");
   }
 
-  return { parents, families, limiter, recheckQueue, runningThreads, observeLoad, limitView, limitCall, limitText };
+  return { parents, families, limiter, agentInstructions, recheckQueue, runningThreads, observeLoad, limitView, limitCall, limitText };
 }
 
 export type LimitWiring = ReturnType<typeof createLimitWiring>;

@@ -53,6 +53,7 @@ export default async function plugin(bb: BbPluginApi) {
   // The tools attach when a thread's session starts: threads the canvas started, and threads in a
   // workspace that already uses it. Elsewhere an agent works from design/README.md and the files.
   bb.agents.configure((context) => {
+    if (context.origin.pluginId === "imperium") return { tools: [], skills: [] };
     const folder = context.environment.path;
     const enabled =
       context.host.id === localHost &&

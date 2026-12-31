@@ -472,7 +472,12 @@ export async function createHotspot(bb: BbPluginApi, deps: HotspotDeps = {}): Pr
   });
 
   const historyText = createHistoryText({ store, directory, viewEpisodes });
-  registerAgentTools({ bb, historyText, limitText, usageText });
+  const agentTools = registerAgentTools({ bb, historyText, limitText, usageText });
+  bb.agents.configure((context) => {
+    if (context.origin.pluginId === "imperium") return { tools: [], skills: [] };
+    const instructions = limitWiring.agentInstructions(context.thread.id);
+    return { tools: agentTools, skills: ["makosh-pepel"], ...(instructions === null ? {} : { instructions }) };
+  });
   registerCli({
     bb,
     kill,

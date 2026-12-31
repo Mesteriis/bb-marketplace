@@ -78,7 +78,7 @@ export async function localStand(options?: Parameters<typeof createHostFs>[0], t
       onDispose: (hook: () => Promise<void>) => hooks.push(hook),
       realtime: { publish },
       log: { warn() {}, error() {} },
-      agents: { registerTool() {} },
+      agents: { configure() {}, registerTool() {} },
       cli: { register() {} },
     } as unknown as BbPluginApi);
     return {

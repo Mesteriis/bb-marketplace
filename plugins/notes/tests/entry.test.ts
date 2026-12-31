@@ -22,6 +22,7 @@ test("записи RPC и агента доступны после повтор�
         },
       },
       agents: {
+        configure() {},
         registerTool(t: { name: string; execute: Handler }) {
           tools[t.name] = t.execute;
         },

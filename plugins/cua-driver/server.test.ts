@@ -410,3 +410,23 @@ describe("cua-driver server", () => {
     expect(hostCalls.some((call) => call.method === "grantPermissions")).toBe(true);
   });
 });
+
+
+it("показывает зарегистрированные возможности вне карточек Империума", async () => {
+  const { harness } = await load({ settings: { mode: "cua-everywhere" } });
+  try {
+    const resolve = (pluginId: string | null) => harness.behavior.resolveAgentConfiguration(
+      { ...context("codex"), origin: { kind: pluginId === null ? null : "fork", pluginId } },
+    );
+    const registered = harness.inspection.registrations.agentTools.filter(({ name }) => true);
+    const ordinary = await resolve(null);
+    expect(ordinary.tools.map(tool => tool.name)).toEqual(registered.map(tool => tool.name));
+    expect(ordinary.skills).toEqual(["cua-computer-use"]);
+    for (const origin of ["automations", "side-chat"]) {
+      expect(await resolve(origin)).toEqual(ordinary);
+    }
+    expect(await resolve("imperium")).toEqual({ tools: [], skills: [], instructions: null });
+  } finally {
+    await harness.lifecycle.dispose();
+  }
+});

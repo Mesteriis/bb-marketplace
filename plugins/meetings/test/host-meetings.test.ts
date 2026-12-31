@@ -403,8 +403,10 @@ describe("meeting.ensureTranscriber", () => {
   });
 });
 
+const hasFfmpeg = spawnSync("ffmpeg", ["-version"]).status === 0;
+
 describe("meeting.import", () => {
-  it("converts an audio file to Opus, writes a terminal state and transcribes offline", { timeout: 60_000 }, async () => {
+  it.skipIf(!hasFfmpeg)("converts an audio file to Opus, writes a terminal state and transcribes offline", { timeout: 60_000 }, async () => {
     const { call, paths } = await setup();
     const sourceDir = await tempDir("meetings-import-");
     const wav = path.join(sourceDir, "call.wav");

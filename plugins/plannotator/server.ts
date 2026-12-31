@@ -706,10 +706,13 @@ export default async function plugin(bb: BbPluginApi) {
     },
   });
 
-  bb.agents.configure(() => ({
-    tools: ["plannotator_review_plan", "plannotator_review_status"],
-    skills: [],
-  }));
+  bb.agents.configure((context) => {
+    if (context.origin.pluginId === "imperium") return { tools: [], skills: [] };
+    return {
+      tools: ["plannotator_review_plan", "plannotator_review_status"],
+      skills: [],
+    };
+  });
 
   bb.events.on("thread.deleted", async ({ thread }) => {
     const active = activeReviews.get(thread.id);

@@ -1,8 +1,9 @@
 /** The rules text for threads, and the provider the plugin registers for them. */
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { createFakePluginHost } from "@get-bb/plugin-sdk/testing";
+import { createFakePluginHost, makePluginAgentConfigurationContext } from "@get-bb/plugin-sdk/testing";
 import { agentInstructions } from "../src/core/agent-instructions.ts";
+import { createAgentInstructions } from "../src/adapters/bb/agent-instructions.ts";
 import { createHotspot } from "../server.ts";
 
 const ARCHIVE_SENTENCE =
@@ -28,20 +29,21 @@ test("the subthread's text says so, keeps the sizing advice and stays short", ()
 });
 
 async function load({ settings, threads = [] } = {}) {
-  const { bb, harness } = createFakePluginHost({ pluginId: "makosh-pepel", settings });
+  const { bb, harness } = createFakePluginHost({ pluginId: "makosh-pepel", agentSkillIds: ["makosh-pepel"], settings });
   harness.sdk.stub("threads.list", async () => threads);
   await createHotspot(bb, { takeReading: async () => ({ live: null, stored: null }) });
   await tick();
   return harness;
 }
 
-const CTX = (threadId) => ({ threadId, projectId: "prj_1" });
+const configuredInstructions = async (harness, id) => {
+  const resolved = await harness.behavior.resolveAgentConfiguration(makePluginAgentConfigurationContext({ thread: { id } }));
+  return resolved.instructions;
+};
 
 test("the plugin registers one provider, main text by default", async () => {
   const harness = await load();
-  const provider = harness.registrations.instructionProvider;
-  assert.equal(typeof provider, "function");
-  assert.equal(provider(CTX("thr_unknown")), agentInstructions({ subthread: false }));
+  assert.equal(await configuredInstructions(harness, "thr_unknown"), agentInstructions({ subthread: false }));
 });
 
 test("a thread with a parent in the directory gets the subthread text", async () => {
@@ -51,31 +53,27 @@ test("a thread with a parent in the directory gets the subthread text", async ()
       { id: "thr_s", parentThreadId: "thr_m" },
     ],
   });
-  const provider = harness.registrations.instructionProvider;
-  assert.equal(provider(CTX("thr_s")), agentInstructions({ subthread: true }));
-  assert.equal(provider(CTX("thr_m")), agentInstructions({ subthread: false }));
+  assert.equal(await configuredInstructions(harness, "thr_s"), agentInstructions({ subthread: true }));
+  assert.equal(await configuredInstructions(harness, "thr_m"), agentInstructions({ subthread: false }));
 });
 
 test("with the setting off the provider returns null, and back on it returns text", async () => {
   const harness = await load({ settings: { agentInstructions: false } });
-  const provider = harness.registrations.instructionProvider;
-  assert.equal(provider(CTX("thr_m")), null);
+  assert.equal(await configuredInstructions(harness, "thr_m"), null);
   await harness.setSettings({ agentInstructions: true });
-  assert.equal(provider(CTX("thr_m")), agentInstructions({ subthread: false }));
+  assert.equal(await configuredInstructions(harness, "thr_m"), agentInstructions({ subthread: false }));
   await harness.setSettings({ agentInstructions: false });
-  assert.equal(provider(CTX("thr_m")), null);
+  assert.equal(await configuredInstructions(harness, "thr_m"), null);
 });
 
-test("the provider never throws", async () => {
-  const harness = await load();
-  const provider = harness.registrations.instructionProvider;
-  assert.doesNotThrow(() => provider(null));
-  assert.doesNotThrow(() => provider(undefined));
+test("the instructions tolerate unavailable thread metadata", () => {
+  const instructions = createAgentInstructions({ enabled: () => true, parentOf: () => { throw new Error("unavailable"); } });
+  assert.equal(instructions("thr_missing"), null);
 });
 
 /** The plugin with `settings.get()` replaced by `read` (its onChange handler is kept). */
 async function loadWithRead(read) {
-  const { bb, harness } = createFakePluginHost({ pluginId: "makosh-pepel" });
+  const { bb, harness } = createFakePluginHost({ pluginId: "makosh-pepel", agentSkillIds: ["makosh-pepel"] });
   harness.sdk.stub("threads.list", async () => []);
   const warnings = [];
   bb.log.warn = (message) => warnings.push(message);
@@ -99,7 +97,7 @@ test("an early settings change is not overwritten by the older initial read", as
   await harness.setSettings({ agentInstructions: false });
   release();
   await tick();
-  assert.equal(harness.registrations.instructionProvider(CTX("thr_m")), null);
+  assert.equal(await configuredInstructions(harness, "thr_m"), null);
 });
 
 test("a failed initial settings read warns once and leaves the default on", async () => {
@@ -108,7 +106,7 @@ test("a failed initial settings read warns once and leaves the default on", asyn
   });
   await tick();
   assert.equal(warnings.filter((m) => m.includes("settings down")).length, 1);
-  assert.equal(harness.registrations.instructionProvider(CTX("thr_m")), agentInstructions({ subthread: false }));
+  assert.equal(await configuredInstructions(harness, "thr_m"), agentInstructions({ subthread: false }));
 });
 
 test("both variants say the limit is shared between main threads by priority", () => {
@@ -116,5 +114,26 @@ test("both variants say the limit is shared between main threads by priority", (
     const text = agentInstructions({ subthread });
     assert.ok(text.includes("shared between main threads by the priority the user set"), `subthread ${subthread}`);
     assert.ok(text.length <= 1100, `length ${text.length}`);
+  }
+});
+
+test("карточка Империума пропускает вклад плагина, остальные треды сохраняют его", async () => {
+  const harness = await load();
+  try {
+    const resolve = (pluginId) => harness.behavior.resolveAgentConfiguration(makePluginAgentConfigurationContext({
+      origin: { kind: pluginId === null ? null : "fork", pluginId },
+    }));
+    const ordinary = await resolve(null);
+    const registered = harness.inspection.registrations.agentTools;
+    assert.deepEqual(ordinary.tools.map(tool => tool.name), registered.map(tool => tool.name));
+    assert.deepEqual(ordinary.skills, ["makosh-pepel"]);
+    for (const origin of ["automations", "side-chat"]) {
+      assert.deepEqual(await resolve(origin), ordinary);
+    }
+    assert.deepEqual(await resolve("imperium"), { tools: [], skills: [], instructions: null });
+    assert.equal(harness.registrations.instructionProvider, null);
+    assert.equal(ordinary.instructions, agentInstructions({ subthread: false }));
+  } finally {
+    await harness.lifecycle.dispose();
   }
 });

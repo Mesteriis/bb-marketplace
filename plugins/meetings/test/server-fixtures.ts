@@ -391,6 +391,7 @@ export async function load(options: LoadOptions = {}) {
   let service: MeetingsService | null = null;
   const { bb, harness } = createFakePluginHost({
     pluginId: "meetings",
+    agentSkillIds: ["meeting-bb-aixenix"],
     settings: options.settings,
     appUrl: "https://bb.example",
     ...(options.loopbackBaseUrl === undefined ? {} : { loopbackBaseUrl: options.loopbackBaseUrl }),

@@ -513,13 +513,16 @@ export default async function activate(bb: BbPluginApi) {
     () => permissions.send.signal, approvals, () => permissions.read.signal, selectedAccountLabel, allowedChats);
   agentCli.publish();
 
-  bb.agents.configure(() => ({
-    tools: [
-      agentFindChatsTool, agentFindTopicsTool, agentSearchMessagesTool, agentHistoryTool, miniAppAgentTool,
-      ...(configuredAccess?.send ? [agentSendTool] : []),
-    ],
-    skills: [],
-  }));
+  bb.agents.configure((context) => {
+    if (context.origin.pluginId === "imperium") return { tools: [], skills: [] };
+    return {
+      tools: [
+        agentFindChatsTool, agentFindTopicsTool, agentSearchMessagesTool, agentHistoryTool, miniAppAgentTool,
+        ...(configuredAccess?.send ? [agentSendTool] : []),
+      ],
+      skills: [],
+    };
+  });
 
   function embedDenied(): never {
     throw new experimental_PluginRpcRefusal({ code: "conflict", message: "Open an available Telegram conversation again." });

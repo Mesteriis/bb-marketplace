@@ -71,7 +71,7 @@ async function backend(options: { primaryHost?: boolean; database?: string } = {
     log: { error: (message: string) => logs.push(message), warn: (message: string) => logs.push(message) },
     background: { service: (_name: string, task: { start(signal: AbortSignal): Promise<void> }) => { service = task.start(serviceSignal.signal); void service.catch(() => {}); } },
     onDispose: (hook: () => Promise<void>) => shutdown.push(hook),
-    agents: { registerTool: (tool: { name: string; execute: typeof tools extends Map<string, infer V> ? V : never }) => tools.set(tool.name, tool.execute) },
+    agents: { configure() {}, registerTool: (tool: { name: string; execute: typeof tools extends Map<string, infer V> ? V : never }) => tools.set(tool.name, tool.execute) },
     cli: { register: () => {} },
   } as unknown as BbPluginApi);
   await new Promise<void>((resolve) => setImmediate(resolve));
