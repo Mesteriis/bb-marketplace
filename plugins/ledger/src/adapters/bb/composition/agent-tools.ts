@@ -6,6 +6,9 @@ export type AgentToolSelection = { offer(name: string, when?: (context: PluginAg
 
 export function agentToolSelection(bb: BbPluginApi): AgentToolSelection {
   const offers: { name: string; when: (context: PluginAgentConfigurationContext) => boolean }[] = [];
-  bb.agents.configure(context => ({ tools: offers.filter(row => row.when(context)).map(row => row.name), skills: [] }));
+  bb.agents.configure((context) => {
+    if (context.origin.pluginId === "imperium") return { tools: [], skills: [] };
+    return { tools: offers.filter(row => row.when(context)).map(row => row.name), skills: [] };
+  });
   return { offer: (name, when = () => true) => { offers.push({ name, when }); } };
 }
