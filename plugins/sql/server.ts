@@ -1814,7 +1814,16 @@ export default async function plugin(bb: BbPluginApi) {
     },
   });
 
-  bb.agents.registerTool({
+  const agentTools: string[] = [];
+  const registerTool = <Schema extends z.ZodType>(tool: Parameters<typeof bb.agents.registerTool<Schema>>[0]) => {
+    bb.agents.registerTool(tool);
+    agentTools.push(tool.name);
+  };
+  bb.agents.configure((context) => {
+    if (context.origin.pluginId === "imperium") return { tools: [], skills: [] };
+    return { tools: agentTools, skills: [] };
+  });
+  registerTool({
     name: "sql_list_connections",
     description: "List configured Postgres connection names for sql_query.",
     instructions:
@@ -1842,7 +1851,7 @@ export default async function plugin(bb: BbPluginApi) {
     },
   });
 
-  bb.agents.registerTool({
+  registerTool({
     name: "sql_query",
     description:
       "Run a SQL query against a configured Postgres connection (one statement per call). " +

@@ -23,6 +23,10 @@
     "skills": []
   },
   "scripts": {
+    "check": "npm run typecheck && npm test && npm run test:completion",
+    "typecheck": "tsc --noEmit",
+    "test": "node --test \"test/*.test.mjs\"",
+    "build": "bb plugin build",
     "test:completion": "rm -rf /tmp/bb-sql-completion-test && mkdir -p /tmp/bb-sql-completion-test && tsc --strict --target ES2022 --module NodeNext --moduleResolution NodeNext --outDir /tmp/bb-sql-completion-test --rootDir . lib/sql-completion/complete.ts lib/sql-completion/context.ts lib/sql-completion/rank.ts lib/sql-completion/keywords.ts lib/sql-completion/types.ts lib/sql-completion/table-alias.ts lib/sql-completion/index.ts lib/sql-completion/complete.test.ts lib/sql-statements.ts && node --test /tmp/bb-sql-completion-test/lib/sql-completion/complete.test.js"
   },
   "dependencies": {
@@ -46,6 +50,7 @@
     "@types/react": "^19.0.0",
     "@types/react-dom": "^19.0.0",
     "better-sqlite3": "^12.0.0",
+    "cron-parser": "^5.11.0",
     "hono": "^4.11.9",
     "typescript": "^5.7.0"
   }
