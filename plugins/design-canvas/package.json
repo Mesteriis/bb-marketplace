@@ -2,6 +2,12 @@
   "name": "bb-plugin-design-canvas",
   "version": "0.1.0",
   "type": "module",
+  "scripts": {
+    "check": "npm run typecheck && npm test",
+    "typecheck": "tsc --noEmit",
+    "test": "node --test \"test/**/*.test.mjs\"",
+    "build": "bb plugin build"
+  },
   "engines": {
     "bb": ">=0.49",
     "bbPluginSdk": ">=0.6.132"
