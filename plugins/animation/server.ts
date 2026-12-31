@@ -515,7 +515,16 @@ export default async function plugin(bb: BbPluginApi) {
     ];
   };
 
-  bb.agents.registerTool({
+  const agentTools: string[] = [];
+  const registerTool = <Schema extends z.ZodType>(tool: Parameters<typeof bb.agents.registerTool<Schema>>[0]) => {
+    bb.agents.registerTool(tool);
+    agentTools.push(tool.name);
+  };
+  bb.agents.configure((context) => {
+    if (context.origin.pluginId === "imperium") return { tools: [], skills: [] };
+    return { tools: agentTools, skills: ["animation"] };
+  });
+  registerTool({
     name: "animation_export_html",
     description:
       "Export a .scene.json animation as a self-contained HTML file that plays and loops on its own. Prefer this over guessing an exporter. GIF and MP4 export are not available in this plugin.",
@@ -579,7 +588,7 @@ export default async function plugin(bb: BbPluginApi) {
     },
   });
 
-  bb.agents.registerTool({
+  registerTool({
     name: "animation_validate",
     description:
       "Check a .scene.json animation. Returns errors, warnings, and design notes that each name the exact fix: clipped rows, overlapping boxes, captions too fast to read, nothing revealed over time. Run it after every edit and apply the notes until there are none.",

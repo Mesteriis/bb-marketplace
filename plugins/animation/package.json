@@ -54,6 +54,8 @@
     "vitest": "^3.2.7"
   },
   "scripts": {
+    "check": "npm run typecheck && npm test",
+    "build": "bb plugin build",
     "test": "vitest run",
     "typecheck": "tsc --noEmit"
   }

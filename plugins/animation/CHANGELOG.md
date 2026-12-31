@@ -6,6 +6,8 @@ All notable changes to Animation are documented here. The format follows
 
 ## Unreleased
 
+- Карточки Империума не получают инструменты и навык анимации.
+
 ## 0.3.0 - 2026-10-01
 
 ### Added
