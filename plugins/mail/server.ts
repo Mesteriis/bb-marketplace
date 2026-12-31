@@ -5027,6 +5027,7 @@ function registerAgentSurfaces(bb: BbPluginApi, store: MailStore, deps: AgentSur
   // mail_propose follows its own setting, independent of agentTools.
   // Inbox triage follows agentTriage (slice 3e): mail_inbox, mail_triage and mail_read.
   bb.agents.configure((context) => {
+    if (context.origin.pluginId === "imperium") return { tools: [], skills: [] };
     // A rule thread gets no mail tools and no skill, whatever its metadata says (spec resolution 4).
     if (deps.isRuleThreadContext(context.thread.id, context.pluginMetadata)) return { tools: [], skills: [] };
     const read = agentTools();

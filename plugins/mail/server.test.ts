@@ -10709,3 +10709,23 @@ describe("subscriptions overview (slice 3n)", () => {
     expect(host.harness.inspection.registrations.agentTools.some((tool) => /subscription/i.test(tool.name))).toBe(false);
   });
 });
+
+
+it("показывает зарегистрированные возможности вне карточек Империума", async () => {
+  const { harness } = await load({ settings: { vaultKey: generateVaultKey(), agentTools: true } });
+  try {
+    const resolve = (pluginId: string | null) => harness.behavior.resolveAgentConfiguration(
+      { ...makePluginAgentConfigurationContext(), origin: { kind: pluginId === null ? null : "fork", pluginId } },
+    );
+    const registered = harness.inspection.registrations.agentTools.filter(({ name }) => ["mail_search", "mail_read", "mail_contacts"].includes(name));
+    const ordinary = await resolve(null);
+    expect(ordinary.tools.map(tool => tool.name)).toEqual(registered.map(tool => tool.name));
+    expect(ordinary.skills).toEqual(["mail"]);
+    for (const origin of ["automations", "side-chat"]) {
+      expect(await resolve(origin)).toEqual(ordinary);
+    }
+    expect(await resolve("imperium")).toEqual({ tools: [], skills: [], instructions: null });
+  } finally {
+    await harness.lifecycle.dispose();
+  }
+});

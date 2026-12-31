@@ -6,6 +6,8 @@ All notable changes to Makosh Mail are recorded here. The format follows
 
 ## [Unreleased]
 
+- Карточки Империума не получают инструменты, навыки и инструкции почты.
+
 ### Added
 
 - `mail_propose` accepts files from the current BB thread for new mail,
