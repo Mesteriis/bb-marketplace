@@ -228,16 +228,7 @@ export default function plugin(bb: BbPluginApi) {
       reviews.recover(threadId, revision),
     ),
   });
-  const agentTools: string[] = [];
-  const registerTool = <Schema extends z.ZodType>(tool: Parameters<typeof bb.agents.registerTool<Schema>>[0]) => {
-    bb.agents.registerTool(tool);
-    agentTools.push(tool.name);
-  };
-  bb.agents.configure((context) => {
-    if (context.origin.pluginId === "imperium") return { tools: [], skills: [] };
-    return { tools: agentTools, skills: ["mg"] };
-  });
-  registerTool({
+  bb.agents.registerTool({
     name: "goal_open",
     description: "По команде /mg открыть панель Makosh Goal в текущем треде.",
     parameters: z.object({}).strict(),
@@ -247,7 +238,7 @@ export default function plugin(bb: BbPluginApi) {
       return "Запрос на открытие панели Makosh Goal отправлен.";
     },
   });
-  registerTool({
+  bb.agents.registerTool({
     name: "goal_review_report",
     description:
       "Передать проверку конкретной редакции только из назначенного треда.",
@@ -270,7 +261,7 @@ export default function plugin(bb: BbPluginApi) {
       return "Отчёт сохранён.";
     },
   });
-  registerTool({
+  bb.agents.registerTool({
     name: "goal_revise",
     description:
       "Во время работы над брифом сохраняй ответы владельца из текущего чата. Прочитай goal_brief: при null передай expectedRevision 0, иначе обнови прочитанную редакцию, сохранив остальные поля. Предложения без решения оставляй вопросами.",
@@ -290,7 +281,7 @@ export default function plugin(bb: BbPluginApi) {
     if (!ctx.threadId) throw new Error("Нет текущего треда.");
     return ctx.threadId;
   };
-  registerTool({
+  bb.agents.registerTool({
     name: "goal_execute",
     description:
       "По явному запросу владельца запустить показанную редакцию в основном треде.",
@@ -310,7 +301,7 @@ export default function plugin(bb: BbPluginApi) {
         : "Команда запущена. Дождись вопроса или финальной приёмки.";
     },
   });
-  registerTool({
+  bb.agents.registerTool({
     name: "goal_team_step",
     description:
       "Сдать один шаг назначенного исполнителя на ревью или передать вопрос владельцу.",
@@ -320,7 +311,7 @@ export default function plugin(bb: BbPluginApi) {
       return "Шаг записан.";
     },
   });
-  registerTool({
+  bb.agents.registerTool({
     name: "goal_team_review",
     description:
       "Записать вердикт назначенного проверяющего по конкретному шагу и SHA.",
@@ -330,7 +321,7 @@ export default function plugin(bb: BbPluginApi) {
       return "Вердикт записан.";
     },
   });
-  registerTool({
+  bb.agents.registerTool({
     name: "goal_team_resume",
     description:
       "Из главного треда передать решение владельца по остановленному этапу.",
@@ -340,7 +331,7 @@ export default function plugin(bb: BbPluginApi) {
       return "Ответ передан исполнителю.";
     },
   });
-  registerTool({
+  bb.agents.registerTool({
     name: "goal_team_finish",
     description:
       "Из главного треда записать итог проверки объединённого результата или причину остановки.",
@@ -350,7 +341,7 @@ export default function plugin(bb: BbPluginApi) {
       return "Итог приёмки сохранён.";
     },
   });
-  registerTool({
+  bb.agents.registerTool({
     name: "goal_stage_progress",
     description:
       "Прочитать состояния этапов текущего треда. Для команды stage возвращает отчёты одного этапа, начиная с последних трёх попыток. beforeAttempt открывает более ранние.",
@@ -390,7 +381,7 @@ export default function plugin(bb: BbPluginApi) {
       });
     },
   });
-  registerTool({
+  bb.agents.registerTool({
     name: "goal_stage_report",
     description: "Записать результат проверки этапа текущего треда. Нумерация этапов и попыток начинается с 1. Укажи фактическое свидетельство проверки.",
     parameters: stageReport,
@@ -405,7 +396,7 @@ export default function plugin(bb: BbPluginApi) {
       return "Результат этапа сохранён.";
     },
   });
-  registerTool({
+  bb.agents.registerTool({
     name: "goal_brief",
     description: "Прочитать бриф и его версию в текущем треде.",
     parameters: z.object({}),
