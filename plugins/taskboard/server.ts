@@ -234,5 +234,8 @@ export default async function plugin(bb: BbPluginApi) {
   const worklogTools = [...registerWorklogTools(bb, lifecycleDeps), ...registerWorklogApprovalTool(bb, worklogDeps, approvalLease), ...registerJiraReadTools(bb, syncDeps), ...registerJiraCommentTools(bb, commentDeps, approvalLease), ...registerJiraTransitionTools(bb, transitionDeps, approvalLease), ...registerTaskTools(bb, boardDeps), ...registerThreadBindingTools(bb, threadTaskDeps), ...registerHumanStepTools(bb, humanStepDeps)];
 
   registerTaskboardCli(bb, { ...boardDeps, lifecycle: lifecycleDeps.lifecycle });
-  bb.agents.configure((context) => agentConfiguration(context, worklogTools, threadTaskDeps));
+  bb.agents.configure((context) => {
+    if (context.origin.pluginId === "imperium") return { tools: [], skills: [] };
+    return agentConfiguration(context, worklogTools, threadTaskDeps);
+  });
 }

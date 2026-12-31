@@ -1,6 +1,6 @@
 {
   "name": "bb-plugin-makosh-taskboard",
-  "version": "0.2.1",
+  "version": "0.2.2",
   "description": "Jira tasks, Kanban, dev threads, dated worklogs with batch approval, approved comments and moves with resolutions, agent tools and mentions.",
   "private": true,
   "type": "module",
@@ -64,6 +64,7 @@
     "better-sqlite3": "^12.0.0",
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",
+    "cron-parser": "^5.11.0",
     "jsdom": "^26.1.0",
     "sonner": "^1.7.4",
     "tailwind-merge": "^3.7.0",

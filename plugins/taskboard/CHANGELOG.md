@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.2.2
+
+- Инструменты и инструкции не добавляются в карточки Империума.
+
 ## 0.2.1
 
 - Dated standalone drafts keep the supplied time zone offset for review. The
