@@ -87,11 +87,19 @@ export function transcriptPage(service: MeetingsService, row: MeetingRow, fromSe
 }
 
 export function registerTools(bb: BbPluginApi, service: MeetingsService): void {
-  bb.agents.registerTool({
+  const agentTools: string[] = [];
+  const registerTool = <Schema extends z.ZodType>(tool: Parameters<typeof bb.agents.registerTool<Schema>>[0]) => {
+    bb.agents.registerTool(tool);
+    agentTools.push(tool.name);
+  };
+  bb.agents.configure((context) => {
+    if (context.origin.pluginId === "imperium") return { tools: [], skills: [] };
+    return { tools: agentTools, skills: ["meeting-bb-aixenix"], instructions: TOOL_INSTRUCTIONS };
+  });
+  registerTool({
     name: "meetings_join",
     description:
       "Send the notetaker bot to a Zoom, Google Meet, Telemost or Jitsi meeting to record and transcribe it. Waits for the join outcome; this thread is notified after final transcription.",
-    instructions: TOOL_INSTRUCTIONS,
     presentation: { label: { pending: "Отправляю бота на встречу", completed: "Бот отправлен на встречу" }, icon: { glyph: "Mic" } },
     parameters: z.object({
       url: z.string().min(1).max(4096).describe("Meeting invite link exactly as given, or a Zoom meeting number"),
@@ -152,7 +160,7 @@ export function registerTools(bb: BbPluginApi, service: MeetingsService): void {
       }),
   });
 
-  bb.agents.registerTool({
+  registerTool({
     name: "meetings_status",
     description:
       "Status of one meeting (by id) or, without id, the active, upcoming and recent meetings: phase, participants, speakers, errors.",
@@ -182,7 +190,7 @@ export function registerTools(bb: BbPluginApi, service: MeetingsService): void {
       }),
   });
 
-  bb.agents.registerTool({
+  registerTool({
     name: "meetings_stop",
     description: "Make the bot leave a meeting now; the recording is then transcribed and this thread is notified.",
     presentation: { label: { pending: "Останавливаю запись", completed: "Запись остановлена" }, icon: { glyph: "Square" } },
@@ -196,7 +204,7 @@ export function registerTools(bb: BbPluginApi, service: MeetingsService): void {
       }),
   });
 
-  bb.agents.registerTool({
+  registerTool({
     name: "meetings_transcript",
     description:
       "Read a meeting transcript as \"[hh:mm:ss] Speaker: text\" turns, paged by segment id (about 60k characters per call). Works during the meeting too (live, not final).",
@@ -213,7 +221,7 @@ export function registerTools(bb: BbPluginApi, service: MeetingsService): void {
       }),
   });
 
-  bb.agents.registerTool({
+  registerTool({
     name: "meetings_search",
     description: "Full-text search over all meeting transcripts (all words must match, word prefixes match).",
     presentation: { label: { pending: "Ищу в транскриптах", completed: "Поиск по встречам" }, icon: { glyph: "Search" }, suppress: true },
@@ -236,7 +244,7 @@ export function registerTools(bb: BbPluginApi, service: MeetingsService): void {
       }),
   });
 
-  bb.agents.registerTool({
+  registerTool({
     name: "meetings_save_summary",
     description: "Save (replace) the markdown summary of a meeting; it is shown on the Meetings page and in downloads.",
     presentation: { label: { pending: "Сохраняю резюме встречи", completed: "Резюме встречи сохранено" }, icon: { glyph: "Edit" } },
@@ -251,7 +259,7 @@ export function registerTools(bb: BbPluginApi, service: MeetingsService): void {
       }),
   });
 
-  bb.agents.registerTool({
+  registerTool({
     name: "meetings_rename_speaker",
     description:
       "Give a speaker a real name in one meeting (e.g. \"Спикер 2\" → \"Анна\"). Pass the speaker key (spk:2, ui:Name) or its current label; an empty name resets it.",
@@ -267,7 +275,7 @@ export function registerTools(bb: BbPluginApi, service: MeetingsService): void {
         return text(`Спикеры / Speakers of ${row.id}: ${speakerListEn(row)}`);
       }),
   });
-  bb.agents.registerTool({
+  registerTool({
     name: "meetings_fix_text",
     description:
       "Fix speech-recognition errors in a final meeting transcript with \"heard as → should be\" pairs. Each pair replaces that whole word or phrase everywhere in the meeting (case-insensitive); the recognised text is kept and the owner can put it back. For recognition errors only: never rephrase.",
@@ -311,8 +319,8 @@ export function registerTools(bb: BbPluginApi, service: MeetingsService): void {
     const declaration = extras[action];
     if (!declaration) continue;
     const shape = Object.fromEntries(Object.entries(option.shape).filter(([key]) => key !== "action"));
-    bb.agents.registerTool({
-      ...declaration, instructions: TOOL_INSTRUCTIONS, parameters: z.object(shape),
+    registerTool({
+      ...declaration, parameters: z.object(shape),
       execute: (params, context) => guard(async () => {
         const request = agentRequestSchema.parse({ ...params, action });
         const result = await runAgentRequest(service, request, context.signal);

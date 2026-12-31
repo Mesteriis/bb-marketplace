@@ -1,6 +1,7 @@
 import { Hono } from "hono";
 import { describe, expect, it } from "vitest";
-import { TRANSCRIPT_PAGE_CHARS } from "../src/server/tools.js";
+import { makePluginAgentConfigurationContext } from "@get-bb/plugin-sdk/testing";
+import { TOOL_INSTRUCTIONS, TRANSCRIPT_PAGE_CHARS } from "../src/server/tools.js";
 import { rpcContract } from "../src/shared/rpc-contract.js";
 import { ZOOM_URL, hostCalls, load, segment, transcriberState, uniqueZoomUrl } from "./server-fixtures.js";
 
@@ -107,7 +108,7 @@ describe("registrations", () => {
       "meetings_settings",
     ]));
     const joinTool = r.agentTools[0]!;
-    expect(joinTool.instructions?.length).toBeLessThan(4096);
+    expect(joinTool.instructions).toBeNull();
     expect(joinTool.presentation?.label?.pending).toBe("Отправляю бота на встречу");
     expect(Object.keys(r.settingsDescriptors)).toEqual(expect.arrayContaining([
       "botName",
@@ -639,4 +640,27 @@ describe("bb meetings api (external agents)", () => {
     const notJson = await loaded.harness.behavior.runCli(["api", "--request", "{oops", "--json"]);
     expect(`${notJson.stdout}${notJson.stderr}`).toMatch(/one line of JSON/);
   });
+});
+
+
+it("показывает зарегистрированные возможности вне карточек Империума", async () => {
+  const { harness } = await load();
+  try {
+    const resolve = (pluginId: string | null) => harness.behavior.resolveAgentConfiguration(
+      { ...makePluginAgentConfigurationContext(), origin: { kind: pluginId === null ? null : "fork", pluginId } },
+    );
+    const registered = harness.inspection.registrations.agentTools.filter(({ name }) => true);
+    const ordinary = await resolve(null);
+    expect(ordinary.tools.map(tool => tool.name)).toEqual(registered.map(tool => tool.name));
+    expect(ordinary.skills).toEqual(["meeting-bb-aixenix"]);
+    for (const origin of ["automations", "side-chat"]) {
+      expect(await resolve(origin)).toEqual(ordinary);
+    }
+    const common = [ordinary.instructions, ...ordinary.tools.map(tool => tool.instructions)]
+      .filter(instructions => instructions === TOOL_INSTRUCTIONS);
+    expect.soft(common).toEqual([TOOL_INSTRUCTIONS]);
+    expect(await resolve("imperium")).toEqual({ tools: [], skills: [], instructions: null });
+  } finally {
+    await harness.lifecycle.dispose();
+  }
 });

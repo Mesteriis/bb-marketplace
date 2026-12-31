@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Общие инструкции для агента добавляются один раз за тред. Карточки Империума не получают инструменты, навыки и инструкции встреч.
+
 - **Names from the transcript.** A button under a meeting's speakers hands a request to a BB agent, with the model chosen in BB's composer: the agent reads the transcript and names the speakers whose name is clear from what was said, knowing the calendar event's invitees. Names it sets are remembered as voices like names typed by hand.
 - **Calendar roster as a hint for voices.** The invitees of the matched calendar event go to the transcriber (`transcriber.roster` in config.json) and are remembered with each voice learned in that meeting. A voice already named in a meeting with largely the same invitees is accepted at a lower similarity; people outside the roster are still matched by the ordinary rule. The calendar helper now returns invitees as «Name <address>».
 - **Two streams apart in the final pass (local recording).** The transcript that stays is made again after the call: the meeting app's audio is the remote side and is transcribed on its own; the microphone, with the echo of that audio removed by an adaptive filter, is the owner. On a real call with loudspeakers the remote side sat in the microphone 4 dB below the app's audio; the filter kept 94 % of the owner's speech and 8 % of the remote side's, and a microphone piece repeating the remote side's words is dropped. About two minutes for a 28-minute call. `separateStreams: false` in the transcriber config turns it off.
