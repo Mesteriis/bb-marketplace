@@ -287,3 +287,23 @@ test('tool schemas reject arbitrary URLs, unknown accounts and unbounded pages',
   await assert.rejects(() => f.harness.behavior.callAgentTool('inbox_view_attachment', { account: 'whatsapp', id: 'chat-1', media: { kind: 'attachment', id: 'mail-1', filename: 'photo.png', url: 'https://example.org' } }));
   assert.equal(f.loads, 0);
 });
+
+
+test("показывает зарегистрированные возможности вне карточек Империума", async () => {
+  const { harness } = fixture();
+  try {
+    const resolve = (pluginId: string | null) => harness.behavior.resolveAgentConfiguration(
+      { ...makePluginAgentConfigurationContext(), origin: { kind: pluginId === null ? null : "fork", pluginId } },
+    );
+    const registered = harness.inspection.registrations.agentTools.filter(({ name }) => true);
+    const ordinary = await resolve(null);
+    assert.deepEqual(ordinary.tools.map(tool => tool.name), registered.map(tool => tool.name));
+    assert.deepEqual(ordinary.skills, []);
+    for (const origin of ["automations", "side-chat"]) {
+      assert.deepEqual(await resolve(origin), ordinary);
+    }
+    assert.deepEqual(await resolve("imperium"), { tools: [], skills: [], instructions: null });
+  } finally {
+    await harness.lifecycle.dispose();
+  }
+});
