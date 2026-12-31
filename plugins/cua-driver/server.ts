@@ -592,6 +592,7 @@ export default async function plugin(bb: BbPluginApi) {
   }
 
   bb.agents.configure((context) => {
+    if (context.origin.pluginId === "imperium") return { tools: [], skills: [] };
     const decision = resolveProviderDecision(policy(), context.provider.id);
     if (decision !== "cua") return { tools: [], skills: [] };
     const status = statusCache.get(context.host.id) ?? null;

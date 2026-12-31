@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Карточки Империума не получают инструменты, навык и инструкции Cua Driver.
+
 ## 0.2.0
 
 Validated live against Cua Driver 0.28.2 on macOS (see `docs/TASKS.md`, M2).
