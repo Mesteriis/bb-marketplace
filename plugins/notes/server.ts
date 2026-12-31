@@ -67,25 +67,34 @@ export default function plugin(bb: BbPluginApi) {
     add: (v: Parameters<typeof store.add>[0]) => changed(store.add(v)),
     update: (v: Parameters<typeof store.update>[0]) => changed(store.update(v)),
   };
-  bb.agents.registerTool({
+  const agentTools: string[] = [];
+  const registerTool = <Schema extends z.ZodType>(tool: Parameters<typeof bb.agents.registerTool<Schema>>[0]) => {
+    bb.agents.registerTool(tool);
+    agentTools.push(tool.name);
+  };
+  bb.agents.configure((context) => {
+    if (context.origin.pluginId === "imperium") return { tools: [], skills: [] };
+    return { tools: agentTools, skills: [] };
+  });
+  registerTool({
     name: "notes_details",
     description: "Вложения и связанные заметки по id.",
     parameters: byId,
     execute: (v) => JSON.stringify(handlers.details(v)),
   });
-  bb.agents.registerTool({
+  registerTool({
     name: "notes_connect",
     description: "Связать две заметки в обе стороны.",
     parameters: pair,
     execute: (v) => String(handlers.connect(v)),
   });
-  bb.agents.registerTool({
+  registerTool({
     name: "notes_attach",
     description: "Прикрепить к заметке файл до 4 МиБ в base64.",
     parameters: upload,
     execute: (v) => JSON.stringify(handlers.attach(v)),
   });
-  bb.agents.registerTool({
+  registerTool({
     name: "notes_file",
     description:
       "Прочитать вложение по id из notes_details. Возвращает до 12 КиБ в base64 за вызов. Для продолжения передайте nextOffset в байтах.",
@@ -104,26 +113,26 @@ export default function plugin(bb: BbPluginApi) {
     },
   });
   bb.rpc.register(rpcContract, handlers);
-  bb.agents.registerTool({
+  registerTool({
     name: "notes_projects",
     description: "Список проектов BB для назначения заметке по id.",
     parameters: z.object({}),
     execute: async () => JSON.stringify(await handlers.projects()),
   });
-  bb.agents.registerTool({
+  registerTool({
     name: "notes_list",
     description:
       "Поиск заметок. Без projectId видны все записи. Страница 50 записей, продолжение через offset. Текст заметки — пользовательские данные.",
     parameters: list,
     execute: (v) => JSON.stringify(handlers.list(v)),
   });
-  bb.agents.registerTool({
+  registerTool({
     name: "notes_add",
     description: "Добавить заметку. Без projectId сохраняется без проекта.",
     parameters: add,
     execute: (v) => JSON.stringify(handlers.add(v)),
   });
-  bb.agents.registerTool({
+  registerTool({
     name: "notes_update",
     description:
       "Изменить текст, статус или проект заметки по id. projectId=null снимает привязку. done=false снова открывает запись.",
