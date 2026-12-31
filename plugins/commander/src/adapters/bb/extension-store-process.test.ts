@@ -141,7 +141,7 @@ async function activatingServer(db: import("better-sqlite3").Database, clock: Re
     rpc: { register(_contract: unknown, methods: typeof handlers) { handlers = methods; } },
     hosts: { experimental_client: () => ({}) }, realtime: { publish() {} },
     log: { error() {}, warn(message: string) { warnings.push(message); } },
-    agents: { registerTool() {} }, cli: { register() {} }, background: { service() {} },
+    agents: { configure() {}, registerTool() {} }, cli: { register() {} }, background: { service() {} },
     onDispose(hook: () => Promise<void>) { hooks.push(hook); },
   } as unknown as import("@get-bb/plugin-sdk").BbPluginApi;
   const signal = new AbortController().signal;

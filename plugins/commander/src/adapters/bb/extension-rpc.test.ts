@@ -39,7 +39,7 @@ test("the real server uses the selected toolchain and disposes the extension pro
     rpc: { register: (_contract: unknown, methods: typeof handlers) => { handlers = methods; } },
     hosts: { experimental_client: () => ({}) }, realtime: { publish() {} }, log: { error() {}, warn() {} },
 
-    agents: { registerTool() {} }, cli: { register() {} }, background: { service() {} },
+    agents: { configure() {}, registerTool() {} }, cli: { register() {} }, background: { service() {} },
     onDispose: (hook: () => Promise<void>) => shutdown.push(hook),
   } as unknown as import("@get-bb/plugin-sdk").BbPluginApi;
   const signal = new AbortController().signal;

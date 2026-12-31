@@ -17,11 +17,13 @@ function metadata(entry: Entry | null) {
 }
 
 export function registerAgentTools(agents: BbPluginApi["agents"], ops: Operations) {
+  const names: string[] = [];
   type Agent = Extract<Initiator, { kind: "agent" }>;
   function register<T extends z.ZodType>(name: string, description: string, parameters: T,
     execute: (input: z.output<T>, agent: Agent, signal: AbortSignal) => Promise<unknown>, maxBytes = 64 * 1024) {
+    const toolName = "commander_" + name;
     agents.registerTool({
-      name: "commander_" + name, description, parameters,
+      name: toolName, description, parameters,
       async execute(input, ctx) {
         try {
           const parsed = parameters.safeParse(input);
@@ -53,6 +55,7 @@ export function registerAgentTools(agents: BbPluginApi["agents"], ops: Operation
         }
       },
     });
+    names.push(toolName);
   }
 
   register("endpoints", "List file endpoints visible to this thread.", rpcSchemas.endpoints_list.input,
@@ -151,4 +154,5 @@ export function registerAgentTools(agents: BbPluginApi["agents"], ops: Operation
     }, MAX_RESPONSE_BYTES);
   register("extensions", "List installed Commander extensions by id, version and state.",
     z.strictObject({}), async () => ops.listExtensions());
+  return names;
 }

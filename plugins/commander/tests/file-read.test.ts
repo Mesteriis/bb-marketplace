@@ -59,7 +59,7 @@ async function backend() {
     log: { error: vi.fn() },
     background: { service: (_name: string, task: { start(signal: AbortSignal): Promise<void> }) => { service = task.start(serviceSignal.signal); void service.catch(() => {}); } },
     onDispose: () => undefined,
-    agents: { registerTool: (tool: { name: string; execute: (input: unknown, ctx: PluginAgentToolContext) => Promise<{ content: { text: string }[] }> }) => tools.set(tool.name, tool.execute) },
+    agents: { configure() {}, registerTool: (tool: { name: string; execute: (input: unknown, ctx: PluginAgentToolContext) => Promise<{ content: { text: string }[] }> }) => tools.set(tool.name, tool.execute) },
     cli: { register: () => undefined },
   } as unknown as BbPluginApi);
   await new Promise<void>((resolve) => setImmediate(resolve));
