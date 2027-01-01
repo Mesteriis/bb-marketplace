@@ -3,7 +3,8 @@
 // под псевдонимом npm:, и нет file:/link: за пределы плагина;
 // (б) ни один импорт рабочего кода src/** (без *.test.*) не ведёт за пределы plugins/imperium.
 // Проверяющие функции проверены на двух искусственных примерах: каждый найден отдельно.
-import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
@@ -84,8 +85,15 @@ describe("R28-17: плагин не зависит от соседних пла�
   });
 
   it("имена соседей берутся и из их package.json: пакет без префикса bb-plugin- тоже сосед", () => {
-    expect(neighbours(PLUGINS, SELF)).toEqual(expect.arrayContaining(["bb-git-dashboard", "git-history", "bb-plugin-makosh-calendar"]));
-    expect(neighbours(PLUGINS, SELF)).not.toContain("bb-plugin-imperium");
+    // Свой каталог: состав marketplace меняется без участия Империума.
+    const plugins = mkdtempSync(join(tmpdir(), "neighbours-"));
+    try {
+      for (const [dir, name] of [["calendar", "bb-plugin-makosh-calendar"], ["history", "git-history"], ["empty", null], [SELF, "bb-plugin-imperium"]] as const) {
+        mkdirSync(join(plugins, dir));
+        if (name !== null) writeFileSync(join(plugins, dir, "package.json"), JSON.stringify({ name }));
+      }
+      expect(neighbours(plugins, SELF).sort()).toEqual(["bb-plugin-makosh-calendar", "calendar", "empty", "git-history", "history"]);
+    } finally { rmSync(plugins, { recursive: true, force: true }); }
   });
 
   it("на искусственном примере file:-ссылка за пределы плагина найдена", () => {
