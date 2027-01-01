@@ -1,6 +1,26 @@
-# Agent Instructions
+# Makosh Agent Instructions
 
 **Global** edits the global instructions, the rules that add scoped instructions for a machine, provider, model, or project, and the catalog's skills and their files. **Projects** edits a registered checkout’s `AGENTS.md`, `CLAUDE.md`, `.bb/AGENTS.md`, and skills. Choose the project and machine explicitly; saves stay in that checkout. Use **Plugin prompts** to inspect and edit what your plugins tell agents: tool descriptions, tool thread snippets, prompts, and skills.
+
+## Git and installation
+
+The [avm-bb](https://github.com/avm-bb) organization maintains this version. The [plugin source](https://github.com/avm-bb/bb-marketplace/tree/main/plugins/agent-instructions) is on the `main` branch of [bb-marketplace](https://github.com/avm-bb/bb-marketplace). BB still uses `agent-instructions` for commands and settings.
+
+[Standalone repository](https://github.com/avm-bb/makosh-agent-instructions/tree/main) · [Upstream](https://github.com/smsunarto/bb-plugins/tree/main/plugins/agent-instructions) · [Fork notes](https://github.com/avm-bb/bb-marketplace/blob/main/plugins/agent-instructions/LOCAL_FORK.md)
+
+If you have not added the `mesteriis` marketplace yet, run this once.
+
+```sh
+bb marketplace add git:github.com/avm-bb/bb-marketplace@main
+```
+
+Install the plugin from that marketplace.
+
+```sh
+bb plugin install agent-instructions@mesteriis
+```
+
+## Editing instructions
 
 Open **Agent instructions → Plugin prompts** in the bb nav rail. Each installed plugin lists:
 

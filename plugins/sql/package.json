@@ -6,14 +6,16 @@
   "type": "module",
   "repository": {
     "type": "git",
-    "url": "https://github.com/yazydzhi/bb-plugin-sql.git"
+    "url": "git+https://github.com/avm-bb/bb-marketplace.git",
+    "directory": "plugins/sql"
   },
   "engines": {
     "bb": ">=0.40",
     "bbPluginSdk": ">=0.4.16"
   },
+  "homepage": "https://github.com/avm-bb/bb-marketplace/tree/main/plugins/sql#readme",
   "bb": {
-    "name": "SQL",
+    "name": "Makosh SQL",
     "description": "Postgres in bb: browse all databases, schema-aware completion, controlled write/DDL (Agent write / Allow DDL on by default for new connections).",
     "branding": {
       "icon": "Layers"

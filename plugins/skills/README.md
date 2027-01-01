@@ -1,4 +1,4 @@
-# Skills (skills)
+# Makosh Skills
 
 Every skill a thread's agent can use, where each one comes from, and what it says — beside the
 conversation, with a button that puts one in the chat box. Ported from
@@ -10,17 +10,29 @@ opens each one's `SKILL.md`, rendered, with its path. Claude Code, Codex and Her
 skill files read off disk, in the order that provider reads them, so the copy listed is the copy the
 agent uses. Threads on any other provider list bb's own skills and what bb's `/` menu reports for them.
 
+## Git and installation
+
+The [avm-bb](https://github.com/avm-bb) organization maintains this version. The [plugin source](https://github.com/avm-bb/bb-marketplace/tree/main/plugins/skills) is on the `main` branch of [bb-marketplace](https://github.com/avm-bb/bb-marketplace). BB still uses `skills` for commands and settings.
+
+[Standalone repository](https://github.com/avm-bb/makosh-skills/tree/main) · [Upstream](https://github.com/gpambrozio/bb-plugins/tree/main/skills) · [Fork notes](https://github.com/avm-bb/bb-marketplace/blob/main/plugins/skills/LOCAL_FORK.md)
+
+If you have not added the `mesteriis` marketplace yet, run this once.
+
+```sh
+bb marketplace add git:github.com/avm-bb/bb-marketplace@main
+```
+
+Install the plugin from that marketplace.
+
+```sh
+bb plugin install skills@mesteriis
+```
+
 ## What you need
 
-- bb 0.45 or later. On bb 0.44, install with `@^0.1.0` instead of `@>=0.3.0`.
+- bb 0.45 or later.
 - Nothing else: no account, key or network access. The plugin reads skill files on the machine the
   thread runs on, through bb's host daemon there.
-
-## Install
-
-```bash
-bb plugin install 'git:github.com/gpambrozio/bb-plugins@>=0.3.0' --plugin skills --tag-prefix skills/
-```
 
 ## Use
 
@@ -74,4 +86,4 @@ what it deliberately does not do. Read it before changing discovery.
 
 ## License
 
-[MIT](../LICENSE)
+[MIT](LICENSE)

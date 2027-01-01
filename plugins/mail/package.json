@@ -6,13 +6,13 @@
   "type": "module",
   "license": "MIT",
   "author": "Mesteriis",
-  "homepage": "https://github.com/Mesteriis/bb-makosh-mail/tree/main/plugins/mail#readme",
+  "homepage": "https://github.com/avm-bb/bb-marketplace/tree/main/plugins/mail#readme",
   "bugs": {
-    "url": "https://github.com/Mesteriis/bb-makosh-mail/issues"
+    "url": "https://github.com/avm-bb/bb-marketplace/issues"
   },
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/Mesteriis/bb-makosh-mail.git",
+    "url": "git+https://github.com/avm-bb/bb-marketplace.git",
     "directory": "plugins/mail"
   },
   "keywords": [

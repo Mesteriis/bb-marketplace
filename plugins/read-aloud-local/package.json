@@ -11,8 +11,13 @@
     "bb": ">=0.42",
     "bbPluginSdk": ">=0.4.47"
   },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/avm-bb/makosh-read-aloud-local.git"
+  },
+  "homepage": "https://github.com/avm-bb/makosh-read-aloud-local/tree/main#readme",
   "bb": {
-    "name": "Read Aloud",
+    "name": "Makosh Read Aloud",
     "description": "Speak any chat message with streaming neural TTS, with pause and stop.",
     "branding": {
       "icon": "./assets/speaker.svg"

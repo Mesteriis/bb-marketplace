@@ -5,7 +5,8 @@
   "license": "MIT",
   "repository": {
     "type": "git",
-    "url": "https://github.com/kartollikaa/bb-plugin-thread-images.git"
+    "url": "git+https://github.com/avm-bb/bb-marketplace.git",
+    "directory": "plugins/thread-images"
   },
   "type": "module",
   "scripts": {
@@ -16,8 +17,9 @@
     "bb": ">=0.48",
     "bbPluginSdk": ">=0.6.104"
   },
+  "homepage": "https://github.com/avm-bb/bb-marketplace/tree/main/plugins/thread-images#readme",
   "bb": {
-    "name": "Thread Images",
+    "name": "Makosh Thread Images",
     "description": "Shows the images an agent opens: in the chat and in a gallery in the thread context card.",
     "branding": {
       "icon": "./assets/icon.svg"

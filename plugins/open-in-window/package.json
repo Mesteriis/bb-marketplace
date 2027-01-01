@@ -6,8 +6,13 @@
     "bb": ">=0.48",
     "bbPluginSdk": ">=0.6.104"
   },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/avm-bb/makosh-open-in-window.git"
+  },
+  "homepage": "https://github.com/avm-bb/makosh-open-in-window/tree/main#readme",
   "bb": {
-    "name": "Open in Window",
+    "name": "Makosh Open in Window",
     "description": "Open any thread in its own browser window from the thread's \"...\" menu.",
     "branding": {
       "icon": "AppWindow"

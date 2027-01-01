@@ -13,6 +13,24 @@ It searches your mail server on your click, loads older mail, manages folders
 and Gmail labels, and opens attachments in its own viewer (see
 [Search, older mail, folders and attachments](#search-older-mail-folders-and-attachments)).
 
+## Git and installation
+
+The [avm-bb](https://github.com/avm-bb) organization maintains this version. The [plugin source](https://github.com/avm-bb/bb-marketplace/tree/main/plugins/mail) is on the `main` branch of [bb-marketplace](https://github.com/avm-bb/bb-marketplace).
+
+If you have not added the `mesteriis` marketplace yet, run this once.
+
+```sh
+bb marketplace add git:github.com/avm-bb/bb-marketplace@main
+```
+
+Install the plugin from that marketplace.
+
+```sh
+bb plugin install makosh-mail@mesteriis
+```
+
+## Setup and status
+
 **Status: experimental.** Plugin id: `makosh-mail`. It reads mail, and
 changes it on the server only when you click or press a key: read and unread,
 flags, moves, folders you create, rename, delete or subscribe to, Gmail

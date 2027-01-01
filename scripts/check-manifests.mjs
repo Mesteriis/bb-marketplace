@@ -249,7 +249,7 @@ function checkCatalog(plugins) {
     if (git.ref !== "main" || git.range !== undefined || git.tagPrefix !== undefined) {
       problem(at, "this aggregate catalog must track the main branch explicitly");
     }
-    if (git.url !== "https://github.com/Mesteriis/bb-marketplace.git") {
+    if (git.url !== "https://github.com/avm-bb/bb-marketplace.git") {
       problem(at, "source must point to the maintained aggregate");
     }
   }

@@ -1,132 +1,116 @@
 # Mesteriis · BB Marketplace
 
-Личная коллекция плагинов для [BB](https://github.com/get-bb/bb): инструменты разработки, браузер, терминалы, задачи, заметки и коммуникации. Сторонние плагины сохраняют свои названия, авторство и лицензии; семейство Makosh представлено отдельно.
+[English](README.md) · [Каталог BB](marketplace.json) · [Реестр исходников](subtrees.json) · [Обновление плагинов](docs/subtree-maintenance.md)
 
-[English](README.md) · [Каталог BB](marketplace.json) · [Источники и форки](subtrees.json) · [Обновление плагинов](docs/subtree-maintenance.md)
+[Mesteriis](https://github.com/Mesteriis) разрабатывает собственные плагины для [BB](https://github.com/get-bb/bb) и дорабатывает плагины других авторов. Git-репозитории находятся в организации **[avm-bb](https://github.com/avm-bb)** на GitHub. Магазин публикуется из ветки `main` репозитория [avm-bb/bb-marketplace](https://github.com/avm-bb/bb-marketplace). Его ID в BB остаётся прежним — **`mesteriis`**.
 
-## Подключение
+## Установка
+
+Добавьте магазин один раз. Если `bb marketplace list` уже показывает `mesteriis`, пропустите эту команду.
 
 ```sh
-bb marketplace add git:github.com/Mesteriis/bb-marketplace@main
-bb plugin search unified-inbox
-bb plugin install unified-inbox@mesteriis
+bb marketplace add git:github.com/avm-bb/bb-marketplace@main
 ```
 
-ID маркетплейса в BB — **mesteriis**. Добавление каталога само по себе не устанавливает плагины и не меняет существующие установки. Каталог отслеживает ветку `main`. Перед установкой проверьте README конкретного плагина: некоторые требуют macOS, Docker, внешний сервис или отдельную учётную запись. Подключения и авторизация настраиваются отдельно; ключи и пользовательские данные не входят в репозиторий.
-
-## Почему нет submodules
-
-Используется **git subtree**, а не submodule: исходники лежат прямо в `plugins/`, обычный `git clone` получает их без `--recurse-submodules`, отдельного `.git` в каждом плагине нет. Поэтому файла `.gitmodules` здесь нет.
-
-`subtrees.json` фиксирует исходный репозиторий, его подкаталог и ревизию, ваш форк, ветку `marketplace/<id>` и префикс. В одном форке авторского монорепозитория может быть несколько отдельных веток плагинов. Чтобы восстановить remotes после клонирования:
+Для установки выберите ID плагина в таблице ниже. Например, так можно найти и установить Makosh Animation, а затем проверить доступные обновления.
 
 ```sh
+bb plugin search animation
+bb plugin install animation@mesteriis
+bb plugin outdated
+```
+
+У доработанных версий Makosh сохранены прежние ID, команды и пути хранения. Проверьте источник установленного плагина командой `bb plugin source animation`. Для обновления используйте `bb plugin update animation`. Если плагин установлен из другого источника, перед переходом сделайте копию данных. При удалении плагина BB удаляет его настройки и локальные данные.
+
+## Git и обновления от авторов
+
+```sh
+git clone https://github.com/avm-bb/bb-marketplace.git
+cd bb-marketplace
 node scripts/configure-subtree-remotes.mjs
 ```
 
-`origin` — этот маркетплейс; `plugin-<id>` — ваш форк; `upstream-<id>` — репозиторий автора. Команды `git subtree pull/push` и процедура обновления от автора приведены в [руководстве](docs/subtree-maintenance.md).
+Обычное клонирование даёт все исходники в `plugins/`. Последняя команда нужна для разработки и добавляет ссылки на рабочие репозитории и оригиналы авторов. У каждого пакета свои зависимости и сборка. [Инструкция по работе с Git](docs/subtree-maintenance.md) описывает настройку существующей копии и перенос изменений из upstream.
 
 ## Плагины
 
-Описания ниже взяты из манифестов публикуемой версии. Ссылка в названии открывает исходники и документацию плагина; upstream — исходный проект, форк — поддерживаемая копия Mesteriis.
+По названию открывается README с инструкцией по настройке и системными требованиями. BB устанавливает версию из этого магазина. У доработанных плагинов есть ссылки на рабочую ветку и оригинал автора.
 
-### Семейство Makosh
+### Собственные разработки (22)
 
-| Плагин / ID | Назначение | GitHub |
+| Плагин | ID | Назначение |
 | --- | --- | --- |
-| [Makosh AI [Experimental]](plugins/makosh-ai)<br>`makosh-ai` | Streams Claude Messages and Codex Responses to BB plugins through the existing Account Pooler. | [Mesteriis](https://github.com/Mesteriis/bb-marketplace/tree/main/plugins/makosh-ai) |
-| [Makosh Composer](plugins/composer)<br>`makosh-composer` | Restyles BB's input area: one shelf for the cards above it, a quiet action row, the “…” menu as a dropdown, a quieter bottom line. | [Mesteriis](https://github.com/Mesteriis/bb-marketplace/tree/main/plugins/composer) |
-| [Makosh Mail [Experimental]](plugins/mail)<br>`makosh-mail` | Reads, snoozes, sends and translates iCloud, Gmail and IMAP mail; AI on click; mail to BB threads, tasks and projects; agent access logged. | [Mesteriis](https://github.com/Mesteriis/bb-marketplace/tree/main/plugins/mail) |
-| [Makosh Navigation](plugins/navigation)<br>`makosh-navigation` | Customizable BB navigation with nested groups, icons, separators and a settings editor with autosave. | [Mesteriis](https://github.com/Mesteriis/bb-marketplace/tree/main/plugins/navigation) |
-| [Makosh Pepel](plugins/pepel)<br>`makosh-pepel` | Shows what loads your Mac, which BB thread causes it and what BB itself uses; adjusts the thread limit to load; frees resources on request. | [Mesteriis](https://github.com/Mesteriis/bb-marketplace/tree/main/plugins/pepel) |
-| [Makosh Sidebar [Experimental]](plugins/sidebar)<br>`makosh-sidebar` | Project tree with a configurable root, recent activity sorting, reversible hiding, and running threads visible in collapsed groups. | [Mesteriis](https://github.com/Mesteriis/bb-marketplace/tree/main/plugins/sidebar) |
-| [Makosh Taskboard [Experimental]](plugins/taskboard)<br>`makosh-taskboard` | Local task CRUD plus Jira Cloud and Server/Data Center boards in one focused List and Kanban view. | [Mesteriis](https://github.com/Mesteriis/bb-marketplace/tree/main/plugins/taskboard) |
-| [Makosh Telegram [Experimental]](plugins/telegram)<br>`makosh-telegram` | Sign in with a QR code, read chats, and send text in BB through TDLib on macOS. Agent requests require approval. | [Mesteriis](https://github.com/Mesteriis/bb-marketplace/tree/main/plugins/telegram) |
-| [Makosh Zoom [Experimental]](plugins/zoom)<br>`makosh-zoom` | Zoom client: a calendar of your Zoom meetings, scheduling and instant meetings, and joining a call inside BB. | [Mesteriis](https://github.com/Mesteriis/bb-marketplace/tree/main/plugins/zoom) |
+| [Chertog \[Experimental\]](plugins/chertog/README.md) | `chertog` | Раскладки тредов, встроенных панелей и предпросмотра |
+| [Credential Vault](plugins/credential-vault/README.md) | `makosh-credential-vault` | Хранение паролей на macOS, импорт из Keychain и 1Password |
+| [Makosh AI \[Experimental\]](plugins/makosh-ai/README.md) | `makosh-ai` | Потоковые ответы ИИ для других плагинов BB |
+| [Makosh Commander \[Experimental\]](plugins/commander/README.md) | `makosh-commander` | Двухпанельный файловый менеджер, сравнение и перенос файлов |
+| [Makosh Composer](plugins/composer/README.md) | `makosh-composer` | Оформление поля ввода и меню действий |
+| [Makosh Git](plugins/bb-git-dashboard/README.md) | `bb-git-dashboard` | Рабочие деревья, ревью, задачи, пул-реквесты и CI |
+| [Makosh Goal](plugins/goal/README.md) | `makosh-goal` | Версии брифов, ревью плана и работа по этапам |
+| [Makosh Mail \[Experimental\]](plugins/mail/README.md) | `makosh-mail` | Почта iCloud, Gmail и IMAP, поиск и проверка черновиков |
+| [Makosh Navigation](plugins/navigation/README.md) | `makosh-navigation` | Настройка навигации, групп и значков BB |
+| [Makosh Pepel](plugins/pepel/README.md) | `makosh-pepel` | Нагрузка на Mac и ограничение параллельных субтредов |
+| [Makosh Sidebar \[Experimental\]](plugins/sidebar/README.md) | `makosh-sidebar` | Навигация по проектам, состояние тредов и планы |
+| [Makosh Taskboard \[Experimental\]](plugins/taskboard/README.md) | `makosh-taskboard` | Локальные доски, задачи Jira и учёт времени |
+| [Makosh Telegram \[Experimental\]](plugins/telegram/README.md) | `makosh-telegram` | Клиент Telegram на TDLib для macOS |
+| [Makosh Thread Health](plugins/thread-health/README.md) | `makosh-thread-health` | Перенос работы из перегруженного треда в новый |
+| [Makosh Zoom \[Experimental\]](plugins/zoom/README.md) | `makosh-zoom` | Планирование звонков Zoom и участие во встречах |
+| [MCP Каталог](plugins/mcp-catalog/README.md) | `makosh-mcp-catalog` | Поиск, проверка и установка MCP-серверов |
+| [Remote Hub \[Experimental\]](plugins/remote-hub/README.md) | `makosh-remote-hub` | Сеансы SSH, RDP и Proxmox |
+| [Заметки](plugins/notes/README.md) | `makosh-notes` | Личные и проектные заметки со связями и вложениями |
+| [Империум](plugins/imperium/README.md) | `imperium` | Заявки на разработку, запуск агентов и проверка результатов |
+| [Календарь](plugins/calendar/README.md) | `makosh-calendar` | Расписание из Google Calendar и календарей macOS |
+| [Макош Расчёты](plugins/ledger/README.md) | `makosh-ledger` | Бюджет, счета, движение денег и налоги |
+| [Охрана секретов \[Experimental\]](plugins/secrets-guard/README.md) | `makosh-secrets-guard` | Временный доступ к защищённым файлам в Claude Code |
 
-### Независимые плагины
+### Плагины из сторонних сборников с отдельными репозиториями (13)
 
-| Плагин / ID | Назначение | GitHub |
-| --- | --- | --- |
-| [Action Topbar](plugins/action-topbar)<br>`action-topbar` | Mirror open thread-panel tabs in a compact topbar with a searchable + launcher. | [upstream](https://github.com/MateoCerquetella/bb-plugins) · [fork](https://github.com/Mesteriis/mateocerquetella-bb-plugins/tree/marketplace/action-topbar) |
-| [Agent Icons](plugins/agent-icons)<br>`agent-icons` | Give each BB agent provider its own icon and colour: built-in glyphs or your own SVG sets, synced across devices. | [upstream](https://github.com/ponomr/bb-plugin-agent-icons) · [fork](https://github.com/Mesteriis/bb-plugin-agent-icons/tree/marketplace/agent-icons) |
-| [Agent instructions](plugins/agent-instructions)<br>`agent-instructions` | Manage global and project instructions, skills, references, and plugin prompts. | [upstream](https://github.com/smsunarto/bb-plugins) · [fork](https://github.com/Mesteriis/smsunarto-bb-plugins/tree/marketplace/agent-instructions) |
-| [Agent Plugins](plugins/agent-plugins)<br>`agent-plugins` | Install Agent Plugins (skills + MCP) once; flow to every provider. | [upstream](https://github.com/patleeman/bb-plugins) · [fork](https://github.com/Mesteriis/patleeman-bb-plugins/tree/marketplace/agent-plugins) |
-| [Agent Traces](plugins/agent-traces)<br>`agent-traces` | See where an agent's time goes: a waterfall of every turn's commands, tool calls, and subagents. | [upstream](https://github.com/charpeni/bb-plugins) · [fork](https://github.com/Mesteriis/charpeni-bb-plugins/tree/marketplace/agent-traces) |
-| [AI Usage](plugins/ai-usage)<br>`ai-usage` | Shows your team's Claude Code, Codex and Grok subscriptions: what is left of each limit, when it runs out, who used it, and what it costs. Installs ai-usage on this machine when it is missing. | [upstream](https://github.com/neoromantic/ai-usage) · [fork](https://github.com/Mesteriis/ai-usage/tree/marketplace/ai-usage) |
-| [Android Emulator](plugins/android-emulator)<br>`android-emulator` | See and control Android emulators on your bb hosts from a thread panel, with agent commands for the same device. | [upstream](https://github.com/nicolay-i/bb-plugin-android-emulator) · [fork](https://github.com/Mesteriis/bb-plugin-android-emulator/tree/marketplace/android-emulator) |
-| [Animation](plugins/animation)<br>`animation` | Play technical diagrams as a sequence of beats, then export a looping HTML page. | [upstream](https://github.com/MacHatter1/bb-plugin-animation) · [fork](https://github.com/Mesteriis/bb-plugin-animation/tree/marketplace/animation) |
-| [App Preview](plugins/app-preview)<br>`app-preview` | Detect the app in a thread worktree, launch the detected start recipe, and list, share, or kill listening ports on this machine. Start may install dependencies and run repository scripts. Share exposes a port over BB Connect. Kill sends SIGTERM/SIGKILL. A setting chooses whether you open the in-app browser yourself, or agents open it when the app is ready. | [upstream](https://github.com/hungv47/bb-plugin-app-preview) · [fork](https://github.com/Mesteriis/bb-plugin-app-preview/tree/marketplace/app-preview) |
-| [Autopilots](plugins/automation-groups)<br>`automation-groups` | Organize scheduled work into folders and control groups together. | [upstream](https://github.com/dmitriikapustin/bb-plugins-by-kapustin) · [fork](https://github.com/Mesteriis/dmitriikapustin-bb-plugins-by-kapustin/tree/marketplace/automation-groups) |
-| [Autorouter](plugins/autorouter)<br>`autorouter` | Route new threads by task difficulty, live provider quota, and benchmark cost. | [upstream](https://github.com/jjcm/bb-plugin-autorouter) · [fork](https://github.com/Mesteriis/bb-plugin-autorouter/tree/marketplace/autorouter) |
-| [BB Surf](plugins/steel-browser)<br>`steel-browser` | Operate self-hosted Steel browser sessions from BB. | [upstream](https://github.com/MateoCerquetella/bb-plugins) · [fork](https://github.com/Mesteriis/mateocerquetella-bb-plugins/tree/marketplace/steel-browser) |
-| [Beautiful Chat](plugins/beautiful-chat)<br>`beautiful-chat` | Restyles BB's chat — composer, messages, work rows, loading states — in BeautifulUI's design language, using your active theme's colors. | [upstream](https://github.com/diip3sh/bb-plugin-beautiful-chat) · [fork](https://github.com/Mesteriis/bb-plugin-beautiful-chat/tree/marketplace/beautiful-chat) |
-| [ChatGPT Realtime Connection](plugins/codex-realtime)<br>`codex-realtime` | Run Voice Mode on your ChatGPT subscription instead of an OpenAI API key, using the sign-in `codex login` already keeps on this Mac. | [upstream](https://github.com/gpambrozio/bb-plugins) · [fork](https://github.com/Mesteriis/gpambrozio-bb-plugins/tree/marketplace/codex-realtime) |
-| [Computer Use](plugins/cua-driver)<br>`cua-driver` | Gives bb agents desktop and browser control, powered by Cua Driver from Cua AI, with per-provider routing. | [upstream](https://github.com/juanbermudez/bb-plugin-cua-driver) · [fork](https://github.com/Mesteriis/bb-plugin-cua-driver/tree/marketplace/cua-driver) |
-| [Context Health](plugins/context-health)<br>`context-health` | Inspect thread context usage, skills, instructions and conversation content. | [upstream](https://github.com/MacHatter1/bb-context-health) · [fork](https://github.com/Mesteriis/bb-context-health/tree/marketplace/context-health) |
-| [Copy Session ID](plugins/copy-session-id)<br>`copy-session-id` | Add Copy session ID to thread context menus in the left sidebar. | [upstream](https://github.com/patleeman/bb-plugins) · [fork](https://github.com/Mesteriis/patleeman-bb-plugins/tree/marketplace/copy-session-id) |
-| [Desktop & Browser Agent](plugins/desktop-browser-agent)<br>`desktop-browser-agent` | Computer use for bb agents: desktop apps and browser windows through Cua Driver from Cua AI, and your own Chrome, Edge or Brave tabs through a browser extension, with per-provider routing. | [upstream](https://github.com/qwadrox/bb-plugin-desktop-browser-agent) · [fork](https://github.com/Mesteriis/bb-plugin-desktop-browser-agent/tree/marketplace/desktop-browser-agent) |
-| [Dev Servers](plugins/dev-servers)<br>`dev-servers` | Supervise persistent machine servers and discover thread dev servers. | [upstream](https://github.com/darknoon/bb-plugins) · [fork](https://github.com/Mesteriis/darknoon-bb-plugins/tree/marketplace/dev-servers) |
-| [Dictation Shortcuts](plugins/dictation-shortcuts)<br>`dictation-shortcuts` | Hold Space to dictate with BB native voice input; Enter finishes, Escape cancels, with button and modifier hints. | [upstream](https://github.com/architawr/bb-plugin-dictation-shortcuts) · [fork](https://github.com/Mesteriis/bb-plugin-dictation-shortcuts/tree/marketplace/dictation-shortcuts) |
-| [Diff Review](plugins/diff-review)<br>`diff-review` | Comment on a thread's changes line by line, then send the comments to its agent, which fixes the code and answers each one. | [upstream](https://github.com/gpambrozio/bb-plugins) · [fork](https://github.com/Mesteriis/gpambrozio-bb-plugins/tree/marketplace/diff-review) |
-| [Docker](plugins/docker)<br>`docker` | Manage containers, images, volumes, and networks from the bb sidebar. | [upstream](https://github.com/grikomsn/bb-plugins) · [fork](https://github.com/Mesteriis/grikomsn-bb-plugins/tree/marketplace/docker) |
-| [File Gateway](plugins/file-gateway)<br>`file-gateway` | Browse BB machines and FTP/SFTP sites, add remote file mentions to chats, and let agents read or download the right file. | [upstream](https://github.com/VKirill/bb-plugin-file-gateway) · [fork](https://github.com/Mesteriis/bb-plugin-file-gateway/tree/marketplace/file-gateway) |
-| [FirstMate Crew](plugins/firstmate-crew)<br>`firstmate-crew` | Hand one agent your to-do list and it runs a crew of worker threads, each in its own git worktree, until the work lands. | [upstream](https://github.com/gpambrozio/bb-plugins) · [fork](https://github.com/Mesteriis/gpambrozio-bb-plugins/tree/marketplace/firstmate-crew) |
-| [Makosh TreadChat](plugins/treadchat)<br>`makosh-treadchat` (Generative UI) | Lets agents answer with interactive UI rendered inline in chat. | [upstream](https://github.com/smsunarto/bb-plugins) · [fork](https://github.com/Mesteriis/smsunarto-bb-plugins/tree/marketplace/treadchat) |
-| [GigaAM Voice Input](plugins/gigaam)<br>`gigaam` | Offline Russian voice input powered by GigaAM v3. Installs and runs the model on your own machine; CPU only, no API keys. | [upstream](https://github.com/AiXenix/bb-plugin-gigaam) · [fork](https://github.com/Mesteriis/bb-plugin-gigaam/tree/marketplace/gigaam) |
-| [Git History](plugins/git-history)<br>`git-history` | Browse the complete Git history of a project from a bb right panel. | [upstream](https://github.com/yusuf8834/bb-git-history) · [fork](https://github.com/Mesteriis/bb-git-history/tree/marketplace/git-history) |
-| [Gitea](plugins/gitea)<br>`gitea` | Gitea issues and pull requests inside BB, backed by the Gitea tea CLI. | [upstream](https://github.com/Nick-Motion/bb-plugin-gitea) · [fork](https://github.com/Mesteriis/bb-plugin-gitea/tree/marketplace/gitea) |
-| [GitHub Actions](plugins/github-actions)<br>`github-actions` | Live GitHub Actions runs for your projects: start any workflow with inputs, watch job logs, rerun failures, hand them to an agent, or send them to BB threads. | [upstream](https://github.com/pers0na2dev/bb-github-actions) · [fork](https://github.com/Mesteriis/bb-github-actions/tree/marketplace/github-actions) |
-| [GitHub Copilot](plugins/gh-copilot)<br>`gh-copilot` | Adds GitHub Copilot CLI to bb as an ACP coding-agent provider. | [upstream](https://github.com/ai-ecoverse/bb-gh-copilot) · [fork](https://github.com/Mesteriis/bb-gh-copilot/tree/marketplace/gh-copilot) |
-| [GitHub PR Dashboard](plugins/bb-github-pr-dashboard)<br>`bb-github-pr-dashboard` | Track your GitHub PRs and review requests in one tab: why each is stuck, changed files, replies, and alerts. | [upstream](https://github.com/ahsan7162/bb-github-pr-dashboard) · [fork](https://github.com/Mesteriis/bb-github-pr-dashboard/tree/marketplace/bb-github-pr-dashboard) |
-| [Handoff](plugins/handoff)<br>`handoff` | Move a session between agents and machines, in both directions — hand off a bb thread to another provider (and optionally another enrolled machine, carrying uncommitted work), or adopt an outside Claude Code / Codex / Gemini CLI / OpenCode / Pi session, local or remote, as a bb thread. | [upstream](https://github.com/vburojevic/bb-plugin-handoff) · [fork](https://github.com/Mesteriis/bb-plugin-handoff/tree/marketplace/handoff) |
-| [Hooks](plugins/hooks)<br>`hooks` | Run your own shell commands or webhooks on thread events, and gate message dispatch with custom policy. | [upstream](https://github.com/MacHatter1/bb-plugin-hooks) · [fork](https://github.com/Mesteriis/bb-plugin-hooks/tree/marketplace/hooks) |
-| [Image Preview](plugins/image-preview)<br>`image-preview` | Turn chat images into compact previews with an accessible click-to-expand lightbox. | [upstream](https://github.com/Dwite/bb-plugin-image-preview) · [fork](https://github.com/Mesteriis/bb-plugin-image-preview/tree/marketplace/image-preview) |
-| [Inline Review](plugins/inline-review)<br>`inline-review` | Review exact assistant passages and send one clear feedback batch to the same thread. | [upstream](https://github.com/rdanhau/bb-plugin-inline-review) · [fork](https://github.com/Mesteriis/bb-plugin-inline-review/tree/marketplace/inline-review) |
-| [KodaForge](plugins/kodaforge)<br>`kodaforge` | Edit, run and debug your project inside BB, with agent chat, threads and workflows open beside the code. A Monaco code editor with tabs, split editors, quick open (⌘P), find in files, and search and replace with a preview. Language servers (LSP) for Python and TypeScript give completion, go to definition, find references, rename and a Problems panel. Debug Python with breakpoints, pick the Python environment (venv, uv, Poetry, conda), run Makefile and npm tasks, and work in split terminals that survive restarts. Source control stages, diffs, commits, stashes, pulls and pushes with git. The Agent Network maps the agents and MCP servers working on your project, and in App mode the agents, tools, MCP servers, models and skills your code builds. Install the language servers (pyright or basedpyright, typescript-language-server) and debugpy yourself. | [upstream](https://github.com/Kodaks94/bb-plugin-kodaforge) · [fork](https://github.com/Mesteriis/bb-plugin-kodaforge/tree/marketplace/kodaforge) |
-| [Markdown Editor](plugins/markdown-editor)<br>`markdown-editor` | Edit markdown files in the tab bb opens them in, preview the result, and save with Cmd+S without overwriting an agent's edits. | [upstream](https://github.com/danielbachhuber/bb-plugins) · [fork](https://github.com/Mesteriis/danielbachhuber-bb-plugins/tree/marketplace/markdown-editor) |
-| [MCP Hub](plugins/mcp-hub)<br>`mcp-hub` | One host-level and project-level source of truth for MCP servers, materialized into Kimi Code, Claude Code, OpenCode, Cursor and Codex. | [upstream](https://github.com/fgbm/bb-plugin-mcp-hub) · [fork](https://github.com/Mesteriis/bb-plugin-mcp-hub/tree/marketplace/mcp-hub) |
-| [Meetings](plugins/meetings)<br>`meetings` | Record Zoom, Google Meet, Telemost and Jitsi with local transcription, summary templates, action items and MCP. | [upstream](https://github.com/AiXenix/bb-plugin-meetings) · [fork](https://github.com/Mesteriis/bb-plugin-meetings/tree/marketplace/meetings) |
-| [Memory Explorer](plugins/memory-explorer)<br>`memory-explorer` | See what your agents remember: BB memory as a searchable table and a zoomable link graph, with a detail drawer for each memory. | [upstream](https://github.com/d-asensio/bb-plugin-memory-explorer) · [fork](https://github.com/Mesteriis/bb-plugin-memory-explorer/tree/marketplace/memory-explorer) |
-| [Model Pricing](plugins/model-pricing)<br>`model-pricing` | Compare what every AI model costs per million tokens, across Anthropic, OpenAI, Fireworks AI, Ollama Cloud and OpenRouter, in one table. | [upstream](https://github.com/gpambrozio/bb-plugins) · [fork](https://github.com/Mesteriis/gpambrozio-bb-plugins/tree/marketplace/model-pricing) |
-| [Next Prompt](plugins/next-prompt)<br>`next-prompt` | Suggests the next prompt you are likely to type after each finished turn. | [upstream](https://github.com/CrazyCoder/bb-plugin-next-prompt) · [fork](https://github.com/Mesteriis/bb-plugin-next-prompt/tree/marketplace/next-prompt) |
-| [Notifications Pro](plugins/notifications-pro)<br>`notifications-pro` | Desktop OS notifications, Dock badge, and an in-app notification center for thread attention and assigned tasks. | [upstream](https://github.com/kr3t3n/bb-plugin-notifications-pro) · [fork](https://github.com/Mesteriis/bb-plugin-notifications-pro/tree/marketplace/notifications-pro) |
-| [Obsidian at Home](plugins/wikilinks)<br>`wikilinks` | Edit Markdown notes in BB with wikilinks, recursive previews, contextual backlinks, and queryable thinking trails. | [upstream](https://github.com/classicrob/obsidian-at-home) · [fork](https://github.com/Mesteriis/obsidian-at-home/tree/marketplace/wikilinks) |
-| [OXI Account Pool](plugins/account-pool-balanced)<br>`account-pool-balanced` | Balance provider accounts, track quotas and switch to reserve accounts for BB agents. | [upstream](https://github.com/OXI-717/bb-plugins) · [fork](https://github.com/Mesteriis/oxi-717-bb-plugins/tree/marketplace/account-pool-balanced) |
-| [Plan Progress](plugins/plan-progress)<br>`plan-progress` | Live progress bars above the message box: the agent plans stages and steps, and the bar fills as it works. | [upstream](https://github.com/mrsu-smirnov/bb-plugin-plan-progress) · [fork](https://github.com/Mesteriis/bb-plugin-plan-progress/tree/marketplace/plan-progress) |
-| [Plannotator](plugins/plannotator)<br>`plannotator` | Review plans in Plannotator inside BB and send decisions to agents as new thread messages. | [upstream](https://github.com/patleeman/bb-plugins) · [fork](https://github.com/Mesteriis/patleeman-bb-plugins/tree/marketplace/plannotator) |
-| [Plugin Finder](plugins/at-plugin)<br>`at-plugin` | Mention installed and Community plugins in bb conversations. | [upstream](https://github.com/brsbl/bb-plugins) · [fork](https://github.com/Mesteriis/brsbl-bb-plugins/tree/marketplace/at-plugin) |
-| [Plugin Updates](plugins/plugin-updates)<br>`plugin-updates` | Shows which plugins have updates, including releases outside their version range, and installs them. | [upstream](https://github.com/frankieshakes/bb-plugin-updates) · [fork](https://github.com/Mesteriis/bb-plugin-updates/tree/marketplace/plugin-updates) |
-| [Prompt Improver](plugins/prompt-shaper)<br>`prompt-shaper` | Adds an Improve prompt action to the composer that sends your rough draft to a hidden helper agent, which follows your editable rewrite instructions to rewrite it into a clear, complete prompt and returns it in place for review before you send. | [upstream](https://github.com/brsbl/bb-plugins) · [fork](https://github.com/Mesteriis/brsbl-bb-plugins/tree/marketplace/prompt-shaper) |
-| [Read Aloud](plugins/read-aloud-local)<br>`read-aloud-local` | Speak any chat message with streaming neural TTS, with pause and stop. | [upstream](https://github.com/csells/bb-plugins) · [fork](https://github.com/Mesteriis/csells-bb-plugins/tree/marketplace/read-aloud-local) |
-| [Scheduled Jobs](plugins/launchd-jobs)<br>`launchd-jobs` | Run shell commands on your Mac on a cron schedule or a fixed interval, as launchd jobs that keep running while bb is closed. macOS only. | [upstream](https://github.com/gpambrozio/bb-plugins) · [fork](https://github.com/Mesteriis/gpambrozio-bb-plugins/tree/marketplace/launchd-jobs) |
-| [Secrets](plugins/scott-secrets)<br>`scott-secrets` | Request credentials into dotenv files, and run approved sudo commands without retyping the password. | [upstream](https://github.com/smsunarto/bb-plugins) · [fork](https://github.com/Mesteriis/smsunarto-bb-plugins/tree/marketplace/scott-secrets) |
-| [Session History](plugins/session-history)<br>`session-history` | Browse past Claude, Codex and Qwen sessions with their original titles, and continue conversations directly in BB. | [upstream](https://github.com/neonick/bb-plugin-session-history) · [fork](https://github.com/Mesteriis/bb-plugin-session-history/tree/marketplace/session-history) |
-| [Skills](plugins/skills)<br>`skills` | See every skill a thread's agent can use, where each one comes from and what it says, and add one to the chat from the panel or composer. | [upstream](https://github.com/gpambrozio/bb-plugins) · [fork](https://github.com/Mesteriis/gpambrozio-bb-plugins/tree/marketplace/skills) |
-| [Skills Sync](plugins/skills-sync)<br>`skills-sync` | Sync installed agent skills against upstream git repositories, showing what is new, deprecated, cleanly updatable, and locally modified. | [upstream](https://github.com/Hazihell/bb-plugin-skills-sync) · [fork](https://github.com/Mesteriis/bb-plugin-skills-sync/tree/marketplace/skills-sync) |
-| [Source Control](plugins/source-control)<br>`source-control` | Each thread's branch and pull request as one Change: checkout state from its host, pull request state from GitHub. | [upstream](https://github.com/smsunarto/bb-plugins) · [fork](https://github.com/Mesteriis/smsunarto-bb-plugins/tree/marketplace/source-control) |
-| [Specs](plugins/specs)<br>`specs` | Spec documents any project can read, annotate, discuss, and update. | [upstream](https://github.com/peteabu/bb-plugin-specs) · [fork](https://github.com/Mesteriis/bb-plugin-specs/tree/marketplace/specs) |
-| [SQL](plugins/sql)<br>`sql` | Postgres in bb: browse all databases, schema-aware completion, controlled write/DDL (Agent write / Allow DDL on by default for new connections). | [upstream](https://github.com/yazydzhi/bb-plugin-sql) · [fork](https://github.com/Mesteriis/bb-plugin-sql/tree/marketplace/sql) |
-| [Subagents](plugins/subagents)<br>`subagents` | Inspect native subagents and child threads that belong to the current chat. | [upstream](https://github.com/imyeskela/bb-plugin-subagents) · [fork](https://github.com/Mesteriis/bb-plugin-subagents/tree/marketplace/subagents) |
-| [Team](plugins/team)<br>`team` | Agent teams with a shared task tracker, reusable roles, safe session handoffs, review gates and finite execution budgets. | [upstream](https://github.com/kirei4ik/bb-plugin-team) · [fork](https://github.com/Mesteriis/bb-plugin-team/tree/marketplace/team) |
-| [Terminal jobs](plugins/terminal-jobs)<br>`terminal-jobs` | Runs durable terminal jobs and sends completion notices. | [upstream](https://github.com/ryanbbrown/bb-plugin-terminal-jobs) · [fork](https://github.com/Mesteriis/bb-plugin-terminal-jobs/tree/marketplace/terminal-jobs) |
-| [Terminals](plugins/terminals)<br>`terminals` | Open shells in tabs on any machine connected to bb, in its home folder, and find them still running when you come back. | [upstream](https://github.com/gpambrozio/bb-plugins) · [fork](https://github.com/Mesteriis/gpambrozio-bb-plugins/tree/marketplace/terminals) |
-| [Thread Images](plugins/thread-images)<br>`thread-images` | Shows the images an agent opens: in the chat and in a gallery in the thread context card. | [upstream](https://github.com/kartollikaa/bb-plugin-thread-images) · [fork](https://github.com/Mesteriis/bb-plugin-thread-images/tree/marketplace/thread-images) |
-| [Tokenomics](plugins/tokenomics)<br>`tokenomics` | See what your threads cost in tokens and time, how each turn compared with Claude's forecast, and whether your limits will last. | [upstream](https://github.com/danielbachhuber/bb-plugins) · [fork](https://github.com/Mesteriis/danielbachhuber-bb-plugins/tree/marketplace/tokenomics) |
-| [UltraGoal](plugins/ultragoal)<br>`ultragoal` | Provider-neutral durable UltraGoals for Codex, Cursor, OpenCode, Claude Code, and Pi, with scheduled workers, verification, and defect remediation. | [upstream](https://github.com/braedonsaunders/bb-plugin-ultragoal) · [fork](https://github.com/Mesteriis/bb-plugin-ultragoal/tree/marketplace/ultragoal) |
-| [Unified Inbox](plugins/unified-inbox)<br>`unified-inbox` | One inbox for Gmail, WhatsApp, Messages, and LinkedIn on this machine. | [upstream](https://github.com/robertsinke/bb-plugin-unified-inbox) · [fork](https://github.com/Mesteriis/bb-plugin-unified-inbox/tree/marketplace/unified-inbox) |
-| [Visual Workflows](plugins/visual-workflows)<br>`visual-workflows` | Design visual agent workflows with independent step profiles and inspect every run. | [upstream](https://github.com/dmitriikapustin/bb-plugins-by-kapustin) · [fork](https://github.com/Mesteriis/dmitriikapustin-bb-plugins-by-kapustin/tree/marketplace/visual-workflows) |
-| [Voice Mode](plugins/voice-mode)<br>`voice-mode` | Start a hands-free voice chat from an empty composer. The voice model hands work to the thread's agent and tells you when it's done; talk over it any time to interrupt. | [upstream](https://github.com/steveafrost/bb-plugin-voice-mode) · [fork](https://github.com/Mesteriis/bb-plugin-voice-mode/tree/marketplace/voice-mode) |
-| [Wiki](plugins/wiki)<br>`wiki` | Search and write a personal wiki of Markdown notes from BB threads. | [upstream](https://github.com/himynameisjonas/bb-plugin-wiki) · [fork](https://github.com/Mesteriis/bb-plugin-wiki/tree/marketplace/wiki) |
-| [Workspaces](plugins/workspaces)<br>`workspaces` | Group related repositories and launch isolated multi-repo threads. | [upstream](https://github.com/wishcreator/bb-plugin-workspaces) · [fork](https://github.com/Mesteriis/bb-plugin-workspaces/tree/marketplace/workspaces) |
-| [Worktree Ports](plugins/worktree-ports)<br>`worktree-ports` | Live listening ports per worktree, with one click to open them. | [upstream](https://github.com/to-infinity-labs/bb-plugin-worktree-ports) · [fork](https://github.com/Mesteriis/bb-plugin-worktree-ports/tree/marketplace/worktree-ports) |
-| [Русский язык](plugins/ru)<br>`ru` | Перевод навигации, меню и настроек BB на русский. | [upstream](https://github.com/nick8cyber/bb-addons) · [fork](https://github.com/Mesteriis/nick8cyber-bb-addons/tree/marketplace/ru) |
-| [Следующий шаг](plugins/next-step)<br>`next-step` | Подсказка следующего сообщения после ответа Codex. Tab — принять, Esc — скрыть. | [upstream](https://github.com/rutracker152/bb-plugin-next-step) · [fork](https://github.com/Mesteriis/bb-plugin-next-step/tree/marketplace/next-step) |
+| Плагин | ID | Назначение | Рабочая ветка | Оригинал |
+| --- | --- | --- | --- | --- |
+| [Makosh Agent Instructions](plugins/agent-instructions/README.md) | `agent-instructions` | Инструкции, навыки и подсказки плагинов для агентов | [makosh-agent-instructions](https://github.com/avm-bb/makosh-agent-instructions/tree/main) | [smsunarto](https://github.com/smsunarto/bb-plugins/tree/main/plugins/agent-instructions) |
+| [Makosh Agent Plugins](plugins/agent-plugins/README.md) | `agent-plugins` | Общие навыки и инструменты MCP для провайдеров BB | [makosh-agent-plugins](https://github.com/avm-bb/makosh-agent-plugins/tree/main) | [patleeman](https://github.com/patleeman/bb-plugins/tree/main/packages/bb-plugin-agent-plugins) |
+| [Makosh Docker](plugins/docker/README.md) | `docker` | Управление контейнерами, образами, томами и сетями | [makosh-docker](https://github.com/avm-bb/makosh-docker/tree/main) | [grikomsn](https://github.com/grikomsn/bb-plugins/tree/main/packages/bb-plugin-docker) |
+| [Makosh Dockside](plugins/dockside/README.md) | `dockside` | Группировка тредов и агентов по проектам | [makosh-dockside](https://github.com/avm-bb/makosh-dockside/tree/main) | [MateoCerquetella](https://github.com/MateoCerquetella/bb-plugins/tree/main/plugins/dockside) |
+| [Makosh Open in Window](plugins/open-in-window/README.md) | `open-in-window` | Открытие треда в отдельном окне браузера | [makosh-open-in-window](https://github.com/avm-bb/makosh-open-in-window/tree/main) | [csells](https://github.com/csells/bb-plugins/tree/main/plugins/open-in-window) |
+| [Makosh Plannotator](plugins/plannotator/README.md) | `plannotator` | Ревью планов с возвратом решения в тред | [makosh-plannotator](https://github.com/avm-bb/makosh-plannotator/tree/main) | [patleeman](https://github.com/patleeman/bb-plugins/tree/main/packages/bb-plugin-plannotator) |
+| [Makosh Read Aloud](plugins/read-aloud-local/README.md) | `read-aloud-local` | Озвучивание сообщений чата с управлением воспроизведением | [makosh-read-aloud-local](https://github.com/avm-bb/makosh-read-aloud-local/tree/main) | [csells](https://github.com/csells/bb-plugins/tree/main/plugins/read-aloud) |
+| [Makosh Secrets](plugins/scott-secrets/README.md) | `scott-secrets` | Запрос значений для dotenv и подтверждение команд sudo | [makosh-scott-secrets](https://github.com/avm-bb/makosh-scott-secrets/tree/main) | [smsunarto](https://github.com/smsunarto/bb-plugins/tree/main/plugins/scott-secrets) |
+| [Makosh Skills](plugins/skills/README.md) | `skills` | Просмотр доступных навыков и добавление команд в чат | [makosh-skills](https://github.com/avm-bb/makosh-skills/tree/main) | [gpambrozio](https://github.com/gpambrozio/bb-plugins/tree/main/skills) |
+| [Makosh Source Control](plugins/source-control/README.md) | `source-control` | Ветка, изменения и пул-реквест текущего треда | [makosh-source-control](https://github.com/avm-bb/makosh-source-control/tree/main) | [smsunarto](https://github.com/smsunarto/bb-plugins/tree/main/plugins/source-control) |
+| [Makosh Tokenomics](plugins/tokenomics/README.md) | `tokenomics` | Расход токенов, время и прогноз использования | [makosh-tokenomics](https://github.com/avm-bb/makosh-tokenomics/tree/main) | [danielbachhuber](https://github.com/danielbachhuber/bb-plugins/tree/main/bb-plugin-tokenomics) |
+| [Makosh TreadChat](plugins/treadchat/README.md) | `makosh-treadchat` | Интерактивные ответы и вопросы над полем ввода | [makosh-treadchat](https://github.com/avm-bb/makosh-treadchat/tree/main) | [smsunarto](https://github.com/smsunarto/bb-plugins/tree/main/plugins/genui) |
+| [Makosh Русский язык](plugins/ru/README.md) | `ru` | Перевод навигации, меню и настроек на русский | [makosh-ru](https://github.com/avm-bb/makosh-ru/tree/main) | [nick8cyber](https://github.com/nick8cyber/bb-addons/tree/main/plugins/bb-plugin-ru) |
 
-## Проверки и обновления
+### Доработанные форки (5)
 
-GitHub Actions проверяет весь каталог, связи subtree и тесты проверок; зависимости, тесты и сборка запускаются для изменённых плагинов. Полный аудит всех пакетов доступен вручную в Actions → CI → `full_audit`. Зелёный каталог не означает, что проверены все UI и внешние подключения каждого плагина. Dependabot предлагает обновления Mail и Actions; автоматического слияния нет.
+| Плагин | ID | Назначение | Рабочая ветка | Оригинал |
+| --- | --- | --- | --- | --- |
+| [Makosh Dictation Shortcuts](plugins/dictation-shortcuts/README.md) | `dictation-shortcuts` | Горячие клавиши для голосового ввода BB | [makosh-dictation-shortcuts](https://github.com/avm-bb/makosh-dictation-shortcuts/tree/marketplace/dictation-shortcuts) | [architawr](https://github.com/architawr/bb-plugin-dictation-shortcuts) |
+| [Makosh Meetings](plugins/meetings/README.md) | `meetings` | Запись и расшифровка онлайн-встреч | [makosh-meetings](https://github.com/avm-bb/makosh-meetings/tree/marketplace/meetings) | [AiXenix](https://github.com/AiXenix/bb-plugin-meetings) |
+| [Makosh Obsidian at Home](plugins/wikilinks/README.md) | `wikilinks` | Markdown-редактор со ссылками между заметками | [makosh-wikilinks](https://github.com/avm-bb/makosh-wikilinks/tree/marketplace/wikilinks) | [classicrob](https://github.com/classicrob/obsidian-at-home) |
+| [Makosh Russian](plugins/russian/README.md) | `russian` | Перевод описаний и подсказок на русский | [makosh-russian](https://github.com/avm-bb/makosh-russian/tree/marketplace/russian) | [g94590](https://github.com/g94590/bb-plugin-russian) |
+| [Makosh Unified Inbox](plugins/unified-inbox/README.md) | `unified-inbox` | Единый список переписок Gmail, WhatsApp, Messages и LinkedIn | [makosh-unified-inbox](https://github.com/avm-bb/makosh-unified-inbox/tree/marketplace/unified-inbox) | [robertsinke](https://github.com/robertsinke/bb-plugin-unified-inbox) |
 
-## Лицензии
+### Доработки только в магазине (9)
 
-Исходный код коллекции распространяется под [MIT](LICENSE). Каждый импортированный плагин сохраняет собственную лицензию и ограничения. См. [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md), [licenses/](licenses/) и notices внутри пакетов.
+| Плагин | ID | Назначение | Оригинал |
+| --- | --- | --- | --- |
+| [Makosh Animation](plugins/animation/README.md) | `animation` | Анимация технических схем и экспорт в HTML | [MacHatter1](https://github.com/MacHatter1/bb-plugin-animation) |
+| [Makosh Beautiful Chat](plugins/beautiful-chat/README.md) | `beautiful-chat` | Оформление сообщений, поля ввода и хода работы | [diip3sh](https://github.com/diip3sh/bb-plugin-beautiful-chat) |
+| [Makosh Computer Use](plugins/cua-driver/README.md) | `cua-driver` | Управление приложениями и браузером через Cua Driver | [juanbermudez](https://github.com/juanbermudez/bb-plugin-cua-driver) |
+| [Makosh Design Canvas](plugins/design-canvas/README.md) | `design-canvas` | Редактирование и обсуждение HTML-макетов на холсте | [anh-chu](https://github.com/anh-chu/bb-plugin-design-canvas) |
+| [Makosh Image Preview](plugins/image-preview/README.md) | `image-preview` | Миниатюры и полноразмерный просмотр изображений в чате | [Dwite](https://github.com/Dwite/bb-plugin-image-preview) |
+| [Makosh Notifications Pro](plugins/notifications-pro/README.md) | `notifications-pro` | Уведомления, счётчик на значке и центр уведомлений | [kr3t3n](https://github.com/kr3t3n/bb-plugin-notifications-pro) |
+| [Makosh SQL](plugins/sql/README.md) | `sql` | Обзор PostgreSQL и выполнение запросов с контролем записи | [yazydzhi](https://github.com/yazydzhi/bb-plugin-sql) |
+| [Makosh Subagents](plugins/subagents/README.md) | `subagents` | Просмотр субагентов и дочерних тредов | [imyeskela](https://github.com/imyeskela/bb-plugin-subagents) |
+| [Makosh Thread Images](plugins/thread-images/README.md) | `thread-images` | Галерея изображений, открытых агентом в треде | [kartollikaa](https://github.com/kartollikaa/bb-plugin-thread-images) |
+
+## Проверки и лицензии
+
+```sh
+node scripts/check-manifests.mjs
+node scripts/check-subtrees.mjs
+node --test scripts/*.test.mjs site/test/*.test.mjs
+```
+
+CI также проверяет и собирает изменённые пакеты. Для собственного кода магазина действует лицензия [MIT](LICENSE). Доработанные пакеты сохраняют авторство и условия исходных лицензий. См. [сведения о стороннем коде](THIRD_PARTY_NOTICES.md), [тексты лицензий](licenses/) и уведомления внутри пакетов.

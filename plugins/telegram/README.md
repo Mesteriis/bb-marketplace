@@ -4,6 +4,24 @@ Telegram follows BB’s appearance settings. Light and dark mode, the active
 palette, and its interface font apply to the chat list, conversation, composer,
 and Telegram dialogs. Chat wallpapers and media keep their own artwork.
 
+## Git and installation
+
+The [avm-bb](https://github.com/avm-bb) organization maintains this version. The [plugin source](https://github.com/avm-bb/bb-marketplace/tree/main/plugins/telegram) is on the `main` branch of [bb-marketplace](https://github.com/avm-bb/bb-marketplace).
+
+If you have not added the `mesteriis` marketplace yet, run this once.
+
+```sh
+bb marketplace add git:github.com/avm-bb/bb-marketplace@main
+```
+
+Install the plugin from that marketplace.
+
+```sh
+bb plugin install makosh-telegram@mesteriis
+```
+
+## Interface
+
 The Telegram interface supports English and Russian. In BB’s Telegram plugin
 settings, **Telegram interface language** offers **System**, **Русский**, and
 **English**. System mode follows BB’s Russian shell or the first supported

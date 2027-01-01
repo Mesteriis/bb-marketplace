@@ -1,10 +1,28 @@
-# Russian 0.2.0 — русификация BB
+# Makosh Russian
 
 Переводит описания, пояснения, подсказки и обычные служебные подписи. Названия плагинов, продуктов, моделей и авторов берёт из каталога BB и сохраняет в оригинале. Команды, код, ссылки и пути не переводит.
 
 Новые элементы интерфейса и изменения текстов обрабатываются автоматически через официальный content script SDK BB. Плагин включается вместе с BB; запускать отдельный скрипт после обновлений не нужно. Исходники приложения и других плагинов не изменяются.
 
-## Установка
+## Git и установка
+
+Эту версию поддерживает организация [avm-bb](https://github.com/avm-bb). [Исходники плагина](https://github.com/avm-bb/bb-marketplace/tree/main/plugins/russian) находятся в [bb-marketplace](https://github.com/avm-bb/bb-marketplace) в ветке `main`. Для команд и настроек BB по-прежнему использует ID `russian`.
+
+[Рабочая ветка](https://github.com/avm-bb/makosh-russian/tree/marketplace/russian) · [Оригинал](https://github.com/g94590/bb-plugin-russian) · [История изменений](https://github.com/avm-bb/bb-marketplace/blob/main/plugins/russian/LOCAL_FORK.md)
+
+Если магазин `mesteriis` ещё не подключён, добавьте его один раз.
+
+```sh
+bb marketplace add git:github.com/avm-bb/bb-marketplace@main
+```
+
+Установите плагин из этого магазина.
+
+```sh
+bb plugin install russian@mesteriis
+```
+
+## Сборка и установка локальной копии
 
 ```sh
 npm ci --include=dev
@@ -14,7 +32,7 @@ bb plugin build .
 bb plugin install . --yes
 ```
 
-Настройки: **Настройки → Russian**. В списке плагинов плагин называется **Russian**.
+Настройки: **Настройки → Makosh Russian**. ID для команд BB — `russian`.
 
 В сборке Mesteriis сетевой перевод по умолчанию выключен.
 

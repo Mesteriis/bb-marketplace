@@ -6,8 +6,13 @@
     "bb": ">=0.39",
     "bbPluginSdk": ">=0.4.16"
   },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/avm-bb/makosh-plannotator.git"
+  },
+  "homepage": "https://github.com/avm-bb/makosh-plannotator/tree/main#readme",
   "bb": {
-    "name": "Plannotator",
+    "name": "Makosh Plannotator",
     "description": "Review plans in Plannotator inside BB and send decisions to agents as new thread messages.",
     "branding": {
       "icon": "ClipboardCheck"

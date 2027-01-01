@@ -1,8 +1,26 @@
-# Unified Inbox
+# Makosh Unified Inbox
 
 Unified Inbox lists Gmail, WhatsApp, Messages, and LinkedIn in one tab in BB. You read a conversation, reply where that source can send, and mute a conversation. A muted conversation stays in the list.
 
 Open the inbox from the inbox icon on the right side of a thread.
+
+## Git and installation
+
+The [avm-bb](https://github.com/avm-bb) organization maintains this version. The [plugin source](https://github.com/avm-bb/bb-marketplace/tree/main/plugins/unified-inbox) is on the `main` branch of [bb-marketplace](https://github.com/avm-bb/bb-marketplace). BB still uses `unified-inbox` for commands and settings.
+
+[Working branch](https://github.com/avm-bb/makosh-unified-inbox/tree/marketplace/unified-inbox) · [Upstream](https://github.com/robertsinke/bb-plugin-unified-inbox) · [Fork notes](https://github.com/avm-bb/bb-marketplace/blob/main/plugins/unified-inbox/LOCAL_FORK.md)
+
+If you have not added the `mesteriis` marketplace yet, run this once.
+
+```sh
+bb marketplace add git:github.com/avm-bb/bb-marketplace@main
+```
+
+Install the plugin from that marketplace.
+
+```sh
+bb plugin install unified-inbox@mesteriis
+```
 
 ## Connect
 

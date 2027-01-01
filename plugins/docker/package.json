@@ -6,8 +6,13 @@
     "bb": ">=0.39",
     "bbPluginSdk": ">=0.4.8"
   },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/avm-bb/makosh-docker.git"
+  },
+  "homepage": "https://github.com/avm-bb/makosh-docker/tree/main#readme",
   "bb": {
-    "name": "Docker",
+    "name": "Makosh Docker",
     "description": "Manage containers, images, volumes, and networks from the bb sidebar.",
     "branding": {
       "icon": "Container"

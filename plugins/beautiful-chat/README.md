@@ -1,4 +1,4 @@
-# bb-plugin-beautiful-chat
+# Makosh Beautiful Chat
 
 Restyles BB's native chat — composer, user messages, work rows, tool chips,
 approval cards, loading and thinking states — in the design language of
@@ -13,6 +13,24 @@ follows whatever theme you have on rather than imposing its own palette.
 
 No BeautifulUI source code is bundled — only its visual language is applied.
 
+## Git and installation
+
+The [avm-bb](https://github.com/avm-bb) organization maintains this version. The [plugin source](https://github.com/avm-bb/bb-marketplace/tree/main/plugins/beautiful-chat) is on the `main` branch of [bb-marketplace](https://github.com/avm-bb/bb-marketplace). BB still uses `beautiful-chat` for commands and settings.
+
+[Upstream](https://github.com/diip3sh/bb-plugin-beautiful-chat) · [Fork notes](https://github.com/avm-bb/bb-marketplace/blob/main/plugins/beautiful-chat/LOCAL_FORK.md)
+
+If you have not added the `mesteriis` marketplace yet, run this once.
+
+```sh
+bb marketplace add git:github.com/avm-bb/bb-marketplace@main
+```
+
+Install the plugin from that marketplace.
+
+```sh
+bb plugin install beautiful-chat@mesteriis
+```
+
 ## Screenshots
 
 A running thread: user bubble, the dots loader, tree lines on the live tool group, and the prompt minimized while the response generates.
@@ -23,11 +41,7 @@ Every part can be switched off on its own:
 
 ![Beautiful Chat settings](assets/screenshots/beautiful-chat-2.png)
 
-## Install
-
-```sh
-bb plugin install https://github.com/diip3sh/bb-plugin-beautiful-chat
-```
+## Local setup
 
 Local development, from the plugin directory:
 

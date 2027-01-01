@@ -7,7 +7,7 @@
     "bbPluginSdk": ">=0.4.84"
   },
   "bb": {
-    "name": "Obsidian at Home",
+    "name": "Makosh Obsidian at Home",
     "description": "Edit Markdown notes in BB with wikilinks, recursive previews, contextual backlinks, and queryable thinking trails.",
     "branding": {
       "icon": "./assets/icon.svg"
@@ -79,11 +79,11 @@
   "author": "Robert Haisfield",
   "repository": {
     "type": "git",
-    "url": "https://github.com/classicrob/obsidian-at-home.git"
+    "url": "git+https://github.com/avm-bb/makosh-wikilinks.git"
   },
-  "homepage": "https://github.com/classicrob/obsidian-at-home#readme",
+  "homepage": "https://github.com/avm-bb/makosh-wikilinks/tree/marketplace/wikilinks#readme",
   "bugs": {
-    "url": "https://github.com/classicrob/obsidian-at-home/issues"
+    "url": "https://github.com/avm-bb/bb-marketplace/issues"
   },
   "files": [
     "dist/",

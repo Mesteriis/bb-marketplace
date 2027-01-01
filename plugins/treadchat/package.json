@@ -12,14 +12,13 @@
   ],
   "author": "ComicBit",
   "license": "Apache-2.0",
-  "homepage": "https://github.com/smsunarto/bb-plugins/tree/main/plugins/genui",
+  "homepage": "https://github.com/avm-bb/makosh-treadchat/tree/main#readme",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/smsunarto/bb-plugins.git",
-    "directory": "plugins/genui"
+    "url": "git+https://github.com/avm-bb/makosh-treadchat.git"
   },
   "bugs": {
-    "url": "https://github.com/smsunarto/bb-plugins/issues"
+    "url": "https://github.com/avm-bb/bb-marketplace/issues"
   },
   "type": "module",
   "scripts": {

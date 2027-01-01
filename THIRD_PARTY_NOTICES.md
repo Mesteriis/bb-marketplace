@@ -406,15 +406,19 @@ Adapted from Mateo Cerquetella Taskboard, MIT, revision `0ae0d539b3a46c1ffb158e1
 
 ## Independent BB plugin imports
 
-See [the import inventory](subtrees.json) for per-package upstream sources and migration scope. Original licenses, notices and branding are retained inside each independent package. These imports are separate from the Makosh application.
+See [the import inventory](subtrees.json) for per-package upstream sources and migration scope. Makosh editions keep upstream authorship and license terms. The display name identifies the maintained edition in BB.
 
 ## Unified Inbox
 
-`plugins/unified-inbox` is imported from https://github.com/robertsinke/bb-plugin-unified-inbox. Original license, third-party notices and branding are preserved in the package. It is independent of Makosh. See its `LOCAL_FORK.md` for the source revision.
+`plugins/unified-inbox` is imported from https://github.com/robertsinke/bb-plugin-unified-inbox. Makosh Unified Inbox retains the original license and third-party notices. See its `LOCAL_FORK.md` for the source revision.
 
 ## Independent plugins imported with git subtree
 
-The source repository, directory, pinned revision, maintained fork and branch for every imported plugin are recorded in [subtrees.json](subtrees.json). Each plugin keeps its original package license and notices; the root MIT license does not relicense these packages. Root-level upstream notices are preserved under [licenses](licenses/). Local configuration, credentials and runtime data are excluded.
+[subtrees.json](subtrees.json) lists each original repository, directory and base revision. Where a separate maintained repository exists, the registry includes its URL, branch and revision. Each package retains its original license and notices. The collection license covers original collection code. See [licenses](licenses/) for notices from upstream repository roots.
+
+- `plugins/agent-instructions/tsconfig.base.json` and `plugins/source-control/tsconfig.base.json` come from [smsunarto/bb-plugins at 3adfcdac](https://github.com/smsunarto/bb-plugins/blob/3adfcdac51744af4b4ba519ee616adf76aed2e66/tsconfig.base.json). The copy in `plugins/scott-secrets/` comes from [4936b032](https://github.com/smsunarto/bb-plugins/blob/4936b0323c4b3901d8ff3316618bb28622c2c439/tsconfig.base.json). [MIT](licenses/smsunarto--bb-plugins/LICENSE), copyright 2026 Scott Sunarto.
+- [Tokenomics](plugins/tokenomics/LICENSE) includes the [license supplied by the author](https://github.com/danielbachhuber/bb-plugins/blob/7b4eaf744b3fc99da786d0f4d00bea1dfd822873/bb-plugin-tokenomics/LICENSE). MIT, copyright 2026 Daniel Bachhuber.
+- [Skills](plugins/skills/LICENSE) and [Open in Window](plugins/open-in-window/LICENSE) include the license from the root of their respective upstream repositories.
 
 
 ## Lottie web Canvas player
@@ -1376,8 +1380,7 @@ Read Aloud local ports the audio chunk validation, download and recovery code an
 ## Makosh Pepel
 
 - Source: <https://github.com/Hazihell/bb-plugin-hotspot>, revision
-  `2c1fc02cd0baab5495f36249972ff5509b0d7735`, through the maintained fork
-  <https://github.com/Mesteriis/bb-plugin-hotspot> at
+  `2c1fc02cd0baab5495f36249972ff5509b0d7735`, through the historical Hotspot fork at
   `71a2e6e4e6a58fb0390488c67825dda8851ef28d`. Makosh Pepel continues that code
   as an owned package; it no longer tracks the upstream.
 - Path: `plugins/pepel/` (everything outside `src/`).

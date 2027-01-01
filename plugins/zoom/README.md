@@ -6,6 +6,22 @@ meetings, scheduling and instant meetings, and the call itself inside BB.
 See [PLUGIN_OVERVIEW.md](./PLUGIN_OVERVIEW.md) for what it does, its setup
 and its limits.
 
+## Git and installation
+
+The [avm-bb](https://github.com/avm-bb) organization maintains this version. The [plugin source](https://github.com/avm-bb/bb-marketplace/tree/main/plugins/zoom) is on the `main` branch of [bb-marketplace](https://github.com/avm-bb/bb-marketplace).
+
+If you have not added the `mesteriis` marketplace yet, run this once.
+
+```sh
+bb marketplace add git:github.com/avm-bb/bb-marketplace@main
+```
+
+Install the plugin from that marketplace.
+
+```sh
+bb plugin install makosh-zoom@mesteriis
+```
+
 ## Create the Zoom app
 
 1. Open the [Zoom App Marketplace](https://marketplace.zoom.us/), choose

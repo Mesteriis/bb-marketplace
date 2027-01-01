@@ -1,10 +1,28 @@
-# Design canvas for bb
+# Makosh Design Canvas
 
 Where you and an agent design together. The agent draws designs as HTML artboards. You look at them side by
 side, move elements, fix text, tune values, point at what should change, and the agent revises. Designs are
 plain files in the workspace's `design/` folder.
 
 ![Three artboards with numbered comment pins and the comments panel](docs/screenshots/comments.png)
+
+## Git and installation
+
+The [avm-bb](https://github.com/avm-bb) organization maintains this version. The [plugin source](https://github.com/avm-bb/bb-marketplace/tree/main/plugins/design-canvas) is on the `main` branch of [bb-marketplace](https://github.com/avm-bb/bb-marketplace). BB still uses `design-canvas` for commands and settings.
+
+[Upstream](https://github.com/anh-chu/bb-plugin-design-canvas) · [Fork notes](https://github.com/avm-bb/bb-marketplace/blob/main/plugins/design-canvas/LOCAL_FORK.md)
+
+If you have not added the `mesteriis` marketplace yet, run this once.
+
+```sh
+bb marketplace add git:github.com/avm-bb/bb-marketplace@main
+```
+
+Install the plugin from that marketplace.
+
+```sh
+bb plugin install design-canvas@mesteriis
+```
 
 ## Credit
 

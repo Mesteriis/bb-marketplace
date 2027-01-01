@@ -7,7 +7,7 @@
     "bbPluginSdk": ">=0.4.87"
   },
   "bb": {
-    "name": "Beautiful Chat",
+    "name": "Makosh Beautiful Chat",
     "description": "Restyles BB's chat \u2014 composer, messages, work rows, loading states \u2014 in BeautifulUI's design language, using your active theme's colors.",
     "branding": {
       "icon": "./assets/icon.svg"
@@ -36,11 +36,12 @@
   "author": "Diip3sh <pilladipesh.pd@gmail.com>",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/diip3sh/bb-plugin-beautiful-chat.git"
+    "url": "git+https://github.com/avm-bb/bb-marketplace.git",
+    "directory": "plugins/beautiful-chat"
   },
-  "homepage": "https://github.com/diip3sh/bb-plugin-beautiful-chat#readme",
+  "homepage": "https://github.com/avm-bb/bb-marketplace/tree/main/plugins/beautiful-chat#readme",
   "bugs": {
-    "url": "https://github.com/diip3sh/bb-plugin-beautiful-chat/issues"
+    "url": "https://github.com/avm-bb/bb-marketplace/issues"
   },
   "keywords": [
     "bb-plugin",

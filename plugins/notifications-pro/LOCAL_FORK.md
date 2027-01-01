@@ -6,11 +6,9 @@ Upstream directory: `.`
 
 Base revision: `ad13908a0ac803a9a3961e24fa68cdc91be9d6d0`
 
-Maintained fork: https://github.com/Mesteriis/bb-plugin-notifications-pro
+Maintained in [avm-bb/bb-marketplace](https://github.com/avm-bb/bb-marketplace/tree/main/plugins/notifications-pro) on `main`. Track upstream changes with `upstream-notifications-pro`.
 
-Branch: `marketplace/notifications-pro`
-
-Imported into `bb-marketplace/plugins/notifications-pro` with git subtree. Original branding and licenses are retained.
+Imported into `bb-marketplace/plugins/notifications-pro` with git subtree. The upstream authors, licenses and notices are retained.
 
 ## Local changes
 

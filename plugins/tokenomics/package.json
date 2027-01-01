@@ -6,8 +6,13 @@
     "bb": ">=0.43",
     "bbPluginSdk": ">=0.5.9"
   },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/avm-bb/makosh-tokenomics.git"
+  },
+  "homepage": "https://github.com/avm-bb/makosh-tokenomics/tree/main#readme",
   "bb": {
-    "name": "Tokenomics",
+    "name": "Makosh Tokenomics",
     "description": "See what your threads cost in tokens and time, how each turn compared with Claude's forecast, and whether your limits will last.",
     "branding": {
       "icon": "./icons/tokenomics.svg",

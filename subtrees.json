@@ -2,52 +2,17 @@
   "schemaVersion": 1,
   "plugins": [
     {
-      "id": "account-pool-balanced",
-      "prefix": "plugins/account-pool-balanced",
-      "upstream": "https://github.com/OXI-717/bb-plugins.git",
-      "upstreamSubdir": "plugins/account-pool-balanced",
-      "upstreamRevision": "a67e6bf8f23704c6aefe83572c38eeafb37d529d",
-      "fork": "https://github.com/Mesteriis/oxi-717-bb-plugins.git",
-      "branch": "marketplace/account-pool-balanced",
-      "commit": "a4303012df0a0e9ef961c05eeb6f26e9a664b7e0",
-      "remote": "plugin-account-pool-balanced",
-      "upstreamRemote": "upstream-account-pool-balanced"
-    },
-    {
-      "id": "action-topbar",
-      "prefix": "plugins/action-topbar",
-      "upstream": "https://github.com/MateoCerquetella/bb-plugins.git",
-      "upstreamSubdir": "plugins/action-topbar",
-      "upstreamRevision": "3e333355b29548c8e86b4fd563a0e4de3de577d6",
-      "fork": "https://github.com/Mesteriis/mateocerquetella-bb-plugins.git",
-      "branch": "marketplace/action-topbar",
-      "commit": "b95c08c8c65338d41d08325c91b161739da52d22",
-      "remote": "plugin-action-topbar",
-      "upstreamRemote": "upstream-action-topbar"
-    },
-    {
-      "id": "agent-icons",
-      "prefix": "plugins/agent-icons",
-      "upstream": "https://github.com/ponomr/bb-plugin-agent-icons.git",
-      "upstreamSubdir": ".",
-      "upstreamRevision": "8cb64ab0458fb664f5d56d83dbc6de4cf41ea2dd",
-      "fork": "https://github.com/Mesteriis/bb-plugin-agent-icons.git",
-      "branch": "marketplace/agent-icons",
-      "commit": "e6c3173aa1be8795736f9d61e106a1ace5da49f2",
-      "remote": "plugin-agent-icons",
-      "upstreamRemote": "upstream-agent-icons"
-    },
-    {
       "id": "agent-instructions",
       "prefix": "plugins/agent-instructions",
       "upstream": "https://github.com/smsunarto/bb-plugins.git",
       "upstreamSubdir": "plugins/agent-instructions",
-      "upstreamRevision": "fc12842e87495f2a6370dbc0d21893e49b27a258",
-      "fork": "https://github.com/Mesteriis/smsunarto-bb-plugins.git",
-      "branch": "marketplace/agent-instructions",
-      "commit": "ae3d37bca8c36103f11f63ebd2b00947530e2e72",
+      "upstreamRevision": "3adfcdac51744af4b4ba519ee616adf76aed2e66",
+      "fork": "https://github.com/avm-bb/makosh-agent-instructions.git",
+      "branch": "main",
+      "commit": "d0b6f7b8d9845dc739d243be63616b0aea674ea9",
       "remote": "plugin-agent-instructions",
-      "upstreamRemote": "upstream-agent-instructions"
+      "upstreamRemote": "upstream-agent-instructions",
+      "maintenance": "standalone"
     },
     {
       "id": "agent-plugins",
@@ -55,47 +20,12 @@
       "upstream": "https://github.com/patleeman/bb-plugins.git",
       "upstreamSubdir": "packages/bb-plugin-agent-plugins",
       "upstreamRevision": "7c571582d2c94f557a99be391a5946e992ce546a",
-      "fork": "https://github.com/Mesteriis/patleeman-bb-plugins.git",
-      "branch": "marketplace/agent-plugins",
-      "commit": "b322c07bef478633cde1d415bbb338991a1f61d6",
+      "fork": "https://github.com/avm-bb/makosh-agent-plugins.git",
+      "branch": "main",
+      "commit": "1a1cc20476bdfb88419f922c7d9155a0b76f6594",
       "remote": "plugin-agent-plugins",
-      "upstreamRemote": "upstream-agent-plugins"
-    },
-    {
-      "id": "agent-traces",
-      "prefix": "plugins/agent-traces",
-      "upstream": "https://github.com/charpeni/bb-plugins.git",
-      "upstreamSubdir": "plugins/agent-traces",
-      "upstreamRevision": "3857b64acb859ac7d4d3273a753af83d731ba1ce",
-      "fork": "https://github.com/Mesteriis/charpeni-bb-plugins.git",
-      "branch": "marketplace/agent-traces",
-      "commit": "14907fcfe6ef3aaf59c5784f1440de4071085e04",
-      "remote": "plugin-agent-traces",
-      "upstreamRemote": "upstream-agent-traces"
-    },
-    {
-      "id": "ai-usage",
-      "prefix": "plugins/ai-usage",
-      "upstream": "https://github.com/neoromantic/ai-usage.git",
-      "upstreamSubdir": "bb",
-      "upstreamRevision": "c4e04bff47f706ed15ea8232565a6dcc72b03bee",
-      "fork": "https://github.com/Mesteriis/ai-usage.git",
-      "branch": "marketplace/ai-usage",
-      "commit": "cab9cf1a822df901cc2bebf1cf6d72ce5e42fbdf",
-      "remote": "plugin-ai-usage",
-      "upstreamRemote": "upstream-ai-usage"
-    },
-    {
-      "id": "android-emulator",
-      "prefix": "plugins/android-emulator",
-      "upstream": "https://github.com/nicolay-i/bb-plugin-android-emulator.git",
-      "upstreamSubdir": ".",
-      "upstreamRevision": "cf8ba06c00c22c2a0383bd95772ecf278e36f810",
-      "fork": "https://github.com/Mesteriis/bb-plugin-android-emulator.git",
-      "branch": "marketplace/android-emulator",
-      "commit": "ee424df380fd5ad38c7aec6af3dbb01e44195543",
-      "remote": "plugin-android-emulator",
-      "upstreamRemote": "upstream-android-emulator"
+      "upstreamRemote": "upstream-agent-plugins",
+      "maintenance": "standalone"
     },
     {
       "id": "animation",
@@ -103,71 +33,9 @@
       "upstream": "https://github.com/MacHatter1/bb-plugin-animation.git",
       "upstreamSubdir": ".",
       "upstreamRevision": "0d252709a38be293a029c4facce9b9388dc847d8",
-      "fork": "https://github.com/Mesteriis/bb-plugin-animation.git",
-      "branch": "marketplace/animation",
       "commit": "f1cb8371e799cdd93f9b89c9e6b0c2b79cc9fb9f",
-      "remote": "plugin-animation",
-      "upstreamRemote": "upstream-animation"
-    },
-    {
-      "id": "app-preview",
-      "prefix": "plugins/app-preview",
-      "upstream": "https://github.com/hungv47/bb-plugin-app-preview.git",
-      "upstreamSubdir": "app",
-      "upstreamRevision": "7f1a71c5cc40748349dd0e833afee51671d22a6a",
-      "fork": "https://github.com/Mesteriis/bb-plugin-app-preview.git",
-      "branch": "marketplace/app-preview",
-      "commit": "8e952cca45c096929d24131af027421afed5eda6",
-      "remote": "plugin-app-preview",
-      "upstreamRemote": "upstream-app-preview"
-    },
-    {
-      "id": "at-plugin",
-      "prefix": "plugins/at-plugin",
-      "upstream": "https://github.com/brsbl/bb-plugins.git",
-      "upstreamSubdir": "plugins/at-plugin",
-      "upstreamRevision": "10f997cf9097b1243c514ac1879cc35e4e80d6be",
-      "fork": "https://github.com/Mesteriis/brsbl-bb-plugins.git",
-      "branch": "marketplace/at-plugin",
-      "commit": "5898364497496e4c4add5ad909c8e6403cf750ae",
-      "remote": "plugin-at-plugin",
-      "upstreamRemote": "upstream-at-plugin"
-    },
-    {
-      "id": "automation-groups",
-      "prefix": "plugins/automation-groups",
-      "upstream": "https://github.com/dmitriikapustin/bb-plugins-by-kapustin.git",
-      "upstreamSubdir": "plugins/automation-groups",
-      "upstreamRevision": "0413c6498f683eeb3d5161f1cc5956b5d7639499",
-      "fork": "https://github.com/Mesteriis/dmitriikapustin-bb-plugins-by-kapustin.git",
-      "branch": "marketplace/automation-groups",
-      "commit": "e77ab1cbbdc8a263e057484e363bcd5bf97e4e3e",
-      "remote": "plugin-automation-groups",
-      "upstreamRemote": "upstream-automation-groups"
-    },
-    {
-      "id": "autorouter",
-      "prefix": "plugins/autorouter",
-      "upstream": "https://github.com/jjcm/bb-plugin-autorouter.git",
-      "upstreamSubdir": ".",
-      "upstreamRevision": "82313237ac608b3969b5925d30009676ffbf6adb",
-      "fork": "https://github.com/Mesteriis/bb-plugin-autorouter.git",
-      "branch": "marketplace/autorouter",
-      "commit": "3e31286fc96c28b06ae5c86c8c860e4dcc8ce732",
-      "remote": "plugin-autorouter",
-      "upstreamRemote": "upstream-autorouter"
-    },
-    {
-      "id": "bb-github-pr-dashboard",
-      "prefix": "plugins/bb-github-pr-dashboard",
-      "upstream": "https://github.com/ahsan7162/bb-github-pr-dashboard.git",
-      "upstreamSubdir": ".",
-      "upstreamRevision": "65db8158804d0ae7ae8cb29cb4fdbced07e6d6c1",
-      "fork": "https://github.com/Mesteriis/bb-github-pr-dashboard.git",
-      "branch": "marketplace/bb-github-pr-dashboard",
-      "commit": "c617d9082d9b13801324bb12c7d16227418cc3a6",
-      "remote": "plugin-bb-github-pr-dashboard",
-      "upstreamRemote": "upstream-bb-github-pr-dashboard"
+      "upstreamRemote": "upstream-animation",
+      "maintenance": "aggregate"
     },
     {
       "id": "beautiful-chat",
@@ -175,59 +43,9 @@
       "upstream": "https://github.com/diip3sh/bb-plugin-beautiful-chat.git",
       "upstreamSubdir": ".",
       "upstreamRevision": "f0c0220082f7ba625fb3ae650385b9be91576f8e",
-      "fork": "https://github.com/Mesteriis/bb-plugin-beautiful-chat.git",
-      "branch": "marketplace/beautiful-chat",
       "commit": "ea6614cbe9d0841f32785322c5e367695851bbb9",
-      "remote": "plugin-beautiful-chat",
-      "upstreamRemote": "upstream-beautiful-chat"
-    },
-    {
-      "id": "cascade",
-      "prefix": "plugins/cascade",
-      "upstream": "https://github.com/SawyerHood/sawyer-plugins.git",
-      "upstreamSubdir": "plugins/cascade",
-      "upstreamRevision": "8b535729dd2251ceb293c7caf74e43e477f942a3",
-      "fork": "https://github.com/Mesteriis/sawyer-plugins.git",
-      "branch": "marketplace/cascade",
-      "commit": "695e2e46ffbac68f41722c22c4b612491db937b6",
-      "remote": "plugin-cascade",
-      "upstreamRemote": "upstream-cascade"
-    },
-    {
-      "id": "codex-realtime",
-      "prefix": "plugins/codex-realtime",
-      "upstream": "https://github.com/gpambrozio/bb-plugins.git",
-      "upstreamSubdir": "codex-realtime",
-      "upstreamRevision": "4a18542a8a94630616bc5f1d65ebdde590b689ef",
-      "fork": "https://github.com/Mesteriis/gpambrozio-bb-plugins.git",
-      "branch": "marketplace/codex-realtime",
-      "commit": "02ca624f3398c8b10425a58c67fec9ae30ece066",
-      "remote": "plugin-codex-realtime",
-      "upstreamRemote": "upstream-codex-realtime"
-    },
-    {
-      "id": "context-health",
-      "prefix": "plugins/context-health",
-      "upstream": "https://github.com/MacHatter1/bb-context-health.git",
-      "upstreamSubdir": ".",
-      "upstreamRevision": "28da500ae4565efdb8586001612ecfbfe457ef25",
-      "fork": "https://github.com/Mesteriis/bb-context-health.git",
-      "branch": "marketplace/context-health",
-      "commit": "e3ebec5961a076625ffa47c8532592dc67d6861a",
-      "remote": "plugin-context-health",
-      "upstreamRemote": "upstream-context-health"
-    },
-    {
-      "id": "copy-session-id",
-      "prefix": "plugins/copy-session-id",
-      "upstream": "https://github.com/patleeman/bb-plugins.git",
-      "upstreamSubdir": "packages/bb-plugin-copy-session-id",
-      "upstreamRevision": "7c571582d2c94f557a99be391a5946e992ce546a",
-      "fork": "https://github.com/Mesteriis/patleeman-bb-plugins.git",
-      "branch": "marketplace/copy-session-id",
-      "commit": "bdc75ae5a51683286d29da56850abe2e751eaea2",
-      "remote": "plugin-copy-session-id",
-      "upstreamRemote": "upstream-copy-session-id"
+      "upstreamRemote": "upstream-beautiful-chat",
+      "maintenance": "aggregate"
     },
     {
       "id": "cua-driver",
@@ -235,11 +53,9 @@
       "upstream": "https://github.com/juanbermudez/bb-plugin-cua-driver.git",
       "upstreamSubdir": ".",
       "upstreamRevision": "068c7ef943bc6c2e605601e176b9f64c7fd9ad0a",
-      "fork": "https://github.com/Mesteriis/bb-plugin-cua-driver.git",
-      "branch": "marketplace/cua-driver",
       "commit": "3743ebb45c08fac1cb168fc0670778980d08f3c5",
-      "remote": "plugin-cua-driver",
-      "upstreamRemote": "upstream-cua-driver"
+      "upstreamRemote": "upstream-cua-driver",
+      "maintenance": "aggregate"
     },
     {
       "id": "design-canvas",
@@ -247,35 +63,9 @@
       "upstream": "https://github.com/anh-chu/bb-plugin-design-canvas.git",
       "upstreamSubdir": ".",
       "upstreamRevision": "1fcc8ef5e316695d3ccfb0505c1e0609a9ad3b8d",
-      "fork": "https://github.com/Mesteriis/bb-plugin-design-canvas.git",
-      "branch": "marketplace/design-canvas",
       "commit": "9c9dcedec7925a84aaba29a91e08943de9d54d43",
-      "remote": "plugin-design-canvas",
-      "upstreamRemote": "upstream-design-canvas"
-    },
-    {
-      "id": "desktop-browser-agent",
-      "prefix": "plugins/desktop-browser-agent",
-      "upstream": "https://github.com/qwadrox/bb-plugin-desktop-browser-agent.git",
-      "upstreamSubdir": ".",
-      "upstreamRevision": "3efd554806ee5f00f77c0a61d9e25cf4f5af54c5",
-      "fork": "https://github.com/Mesteriis/bb-plugin-desktop-browser-agent.git",
-      "branch": "marketplace/desktop-browser-agent",
-      "commit": "3231310c6efeabf560b46620d0ffafa74e2ddff3",
-      "remote": "plugin-desktop-browser-agent",
-      "upstreamRemote": "upstream-desktop-browser-agent"
-    },
-    {
-      "id": "dev-servers",
-      "prefix": "plugins/dev-servers",
-      "upstream": "https://github.com/darknoon/bb-plugins.git",
-      "upstreamSubdir": "plugins/dev-servers",
-      "upstreamRevision": "f51fd99ed71152dd35c6999d039919fa43d43245",
-      "fork": "https://github.com/Mesteriis/darknoon-bb-plugins.git",
-      "branch": "marketplace/dev-servers",
-      "commit": "c1394fa7082653730cf931f25e449d394f4f02ce",
-      "remote": "plugin-dev-servers",
-      "upstreamRemote": "upstream-dev-servers"
+      "upstreamRemote": "upstream-design-canvas",
+      "maintenance": "aggregate"
     },
     {
       "id": "dictation-shortcuts",
@@ -283,23 +73,12 @@
       "upstream": "https://github.com/architawr/bb-plugin-dictation-shortcuts.git",
       "upstreamSubdir": ".",
       "upstreamRevision": "b08eabbbe58847b05f6f41b6977a4e3edc0679a8",
-      "fork": "https://github.com/Mesteriis/bb-plugin-dictation-shortcuts.git",
+      "fork": "https://github.com/avm-bb/makosh-dictation-shortcuts.git",
       "branch": "marketplace/dictation-shortcuts",
-      "commit": "c9c6ee1429c2eea5268394233354182ccafb9e83",
+      "commit": "2eb33ea3fc0ab2af4a6ddde1ebbb6e8a436dfd5a",
       "remote": "plugin-dictation-shortcuts",
-      "upstreamRemote": "upstream-dictation-shortcuts"
-    },
-    {
-      "id": "diff-review",
-      "prefix": "plugins/diff-review",
-      "upstream": "https://github.com/gpambrozio/bb-plugins.git",
-      "upstreamSubdir": "diff-review",
-      "upstreamRevision": "4a18542a8a94630616bc5f1d65ebdde590b689ef",
-      "fork": "https://github.com/Mesteriis/gpambrozio-bb-plugins.git",
-      "branch": "marketplace/diff-review",
-      "commit": "24ed82b3ee1e82085552eebbe78298cfd1ab13b7",
-      "remote": "plugin-diff-review",
-      "upstreamRemote": "upstream-diff-review"
+      "upstreamRemote": "upstream-dictation-shortcuts",
+      "maintenance": "fork"
     },
     {
       "id": "docker",
@@ -307,11 +86,12 @@
       "upstream": "https://github.com/grikomsn/bb-plugins.git",
       "upstreamSubdir": "packages/bb-plugin-docker",
       "upstreamRevision": "32562d76ef59e06e866bf9b71145d5fb94d48506",
-      "fork": "https://github.com/Mesteriis/grikomsn-bb-plugins.git",
-      "branch": "marketplace/docker",
-      "commit": "91430d1b4a7458d5c27b6ca7408e29e39587d378",
+      "fork": "https://github.com/avm-bb/makosh-docker.git",
+      "branch": "main",
+      "commit": "6beb5e94cc03b5ad8047756bddb3235df6003ebd",
       "remote": "plugin-docker",
-      "upstreamRemote": "upstream-docker"
+      "upstreamRemote": "upstream-docker",
+      "maintenance": "standalone"
     },
     {
       "id": "dockside",
@@ -319,143 +99,25 @@
       "upstream": "https://github.com/MateoCerquetella/bb-plugins.git",
       "upstreamSubdir": "plugins/dockside",
       "upstreamRevision": "e8736f3858d0a544b70573ddbc92db0291faed53",
-      "fork": "https://github.com/Mesteriis/mateocerquetella-bb-plugins.git",
-      "branch": "marketplace/dockside",
-      "commit": "31ce0de76eb113b442c358ee45166f6bbc987c8d",
+      "fork": "https://github.com/avm-bb/makosh-dockside.git",
+      "branch": "main",
+      "commit": "bb56bc61e2df7202af5e5d0c2637aaf289b06d4a",
       "remote": "plugin-dockside",
-      "upstreamRemote": "upstream-dockside"
-    },
-    {
-      "id": "fast-split",
-      "prefix": "plugins/fast-split",
-      "upstream": "https://github.com/dmitriikapustin/bb-plugins-by-kapustin.git",
-      "upstreamSubdir": "plugins/fast-split",
-      "upstreamRevision": "d862257ba1fafc9b400c06ad9bf6e6b7b9c5f40c",
-      "fork": "https://github.com/Mesteriis/dmitriikapustin-bb-plugins-by-kapustin.git",
-      "branch": "marketplace/fast-split",
-      "commit": "61eddaf973c6243a7db92015021822ec9ff3c6a7",
-      "remote": "plugin-fast-split",
-      "upstreamRemote": "upstream-fast-split"
-    },
-    {
-      "id": "file-gateway",
-      "prefix": "plugins/file-gateway",
-      "upstream": "https://github.com/VKirill/bb-plugin-file-gateway.git",
-      "upstreamSubdir": ".",
-      "upstreamRevision": "47abb983456eae83c3e8a313fb90001dc6cc248f",
-      "fork": "https://github.com/Mesteriis/bb-plugin-file-gateway.git",
-      "branch": "marketplace/file-gateway",
-      "commit": "913bbdf6bad085d0ada5f756b02e89f9f2b138ab",
-      "remote": "plugin-file-gateway",
-      "upstreamRemote": "upstream-file-gateway"
-    },
-    {
-      "id": "firstmate-crew",
-      "prefix": "plugins/firstmate-crew",
-      "upstream": "https://github.com/gpambrozio/bb-plugins.git",
-      "upstreamSubdir": "firstmate-crew",
-      "upstreamRevision": "4a18542a8a94630616bc5f1d65ebdde590b689ef",
-      "fork": "https://github.com/Mesteriis/gpambrozio-bb-plugins.git",
-      "branch": "marketplace/firstmate-crew",
-      "commit": "85ccf337b2995fd30d3b1e655e36360dd2e90885",
-      "remote": "plugin-firstmate-crew",
-      "upstreamRemote": "upstream-firstmate-crew"
+      "upstreamRemote": "upstream-dockside",
+      "maintenance": "standalone"
     },
     {
       "id": "treadchat",
       "prefix": "plugins/treadchat",
       "upstream": "https://github.com/smsunarto/bb-plugins.git",
       "upstreamSubdir": "plugins/genui",
-      "upstreamRevision": "fc12842e87495f2a6370dbc0d21893e49b27a258",
-      "fork": "https://github.com/Mesteriis/smsunarto-bb-plugins.git",
-      "branch": "marketplace/treadchat",
-      "commit": "9bd4cb9d7ec4dcec269aa6f448d28a583c5592ea",
+      "upstreamRevision": "bcdff7af843a5543faadd710a20b87b703c4505f",
+      "fork": "https://github.com/avm-bb/makosh-treadchat.git",
+      "branch": "main",
+      "commit": "845dd92d5a75dd70616b70803c505ca54cc7fba5",
       "remote": "plugin-treadchat",
-      "upstreamRemote": "upstream-treadchat"
-    },
-    {
-      "id": "gh-copilot",
-      "prefix": "plugins/gh-copilot",
-      "upstream": "https://github.com/ai-ecoverse/bb-gh-copilot.git",
-      "upstreamSubdir": ".",
-      "upstreamRevision": "c542881b0f173add35aa7ae38bef2119afca5f80",
-      "fork": "https://github.com/Mesteriis/bb-gh-copilot.git",
-      "branch": "marketplace/gh-copilot",
-      "commit": "0cb2b22dff986689997a425c33ff2a195f6eae72",
-      "remote": "plugin-gh-copilot",
-      "upstreamRemote": "upstream-gh-copilot"
-    },
-    {
-      "id": "gigaam",
-      "prefix": "plugins/gigaam",
-      "upstream": "https://github.com/AiXenix/bb-plugin-gigaam.git",
-      "upstreamSubdir": ".",
-      "upstreamRevision": "df572900fdce5070d86f1eda326f0b49c06411c1",
-      "fork": "https://github.com/Mesteriis/bb-plugin-gigaam.git",
-      "branch": "marketplace/gigaam",
-      "commit": "4766dcb39e50faaf775ac535f4dfa765c191b41b",
-      "remote": "plugin-gigaam",
-      "upstreamRemote": "upstream-gigaam"
-    },
-    {
-      "id": "git-history",
-      "prefix": "plugins/git-history",
-      "upstream": "https://github.com/yusuf8834/bb-git-history.git",
-      "upstreamSubdir": ".",
-      "upstreamRevision": "816bc8c329bcea6276cd9be5fd19dec1926aa584",
-      "fork": "https://github.com/Mesteriis/bb-git-history.git",
-      "branch": "marketplace/git-history",
-      "commit": "3cc6d9a529822562b68a960ad7ed95a788ca708b",
-      "remote": "plugin-git-history",
-      "upstreamRemote": "upstream-git-history"
-    },
-    {
-      "id": "gitea",
-      "prefix": "plugins/gitea",
-      "upstream": "https://github.com/Nick-Motion/bb-plugin-gitea.git",
-      "upstreamSubdir": ".",
-      "upstreamRevision": "d4cdab0dc3cd84c23c8f7bfe0a61f665f37be5e8",
-      "fork": "https://github.com/Mesteriis/bb-plugin-gitea.git",
-      "branch": "marketplace/gitea",
-      "commit": "bd52d07afbcf595ff54db7cba4549fb2af2f4f9b",
-      "remote": "plugin-gitea",
-      "upstreamRemote": "upstream-gitea"
-    },
-    {
-      "id": "github-actions",
-      "prefix": "plugins/github-actions",
-      "upstream": "https://github.com/pers0na2dev/bb-github-actions.git",
-      "upstreamSubdir": ".",
-      "upstreamRevision": "337890140c9503fedde7dd7da8e8ea4ed24c7f0b",
-      "fork": "https://github.com/Mesteriis/bb-github-actions.git",
-      "branch": "marketplace/github-actions",
-      "commit": "15ad94c3c4e112bd6d0561a8cad3513ee95a2c89",
-      "remote": "plugin-github-actions",
-      "upstreamRemote": "upstream-github-actions"
-    },
-    {
-      "id": "handoff",
-      "prefix": "plugins/handoff",
-      "upstream": "https://github.com/vburojevic/bb-plugin-handoff.git",
-      "upstreamSubdir": ".",
-      "upstreamRevision": "1c0fc9a27c92a6979182837e1029df0a127c48d6",
-      "fork": "https://github.com/Mesteriis/bb-plugin-handoff.git",
-      "branch": "marketplace/handoff",
-      "commit": "c98faa6d6de81226fcc60a7f31933c813e85f365",
-      "remote": "plugin-handoff",
-      "upstreamRemote": "upstream-handoff"
-    },
-    {
-      "id": "hooks",
-      "prefix": "plugins/hooks",
-      "upstream": "https://github.com/MacHatter1/bb-plugin-hooks.git",
-      "upstreamSubdir": ".",
-      "upstreamRevision": "5f26641b6e282a697468976977ed3bf5516bdccb",
-      "fork": "https://github.com/Mesteriis/bb-plugin-hooks.git",
-      "branch": "marketplace/hooks",
-      "commit": "043039c5709fb223460ba6145650acc4ac8de066",
-      "remote": "plugin-hooks",
-      "upstreamRemote": "upstream-hooks"
+      "upstreamRemote": "upstream-treadchat",
+      "maintenance": "standalone"
     },
     {
       "id": "image-preview",
@@ -463,71 +125,9 @@
       "upstream": "https://github.com/Dwite/bb-plugin-image-preview.git",
       "upstreamSubdir": ".",
       "upstreamRevision": "6c730433b20826c6359b0ae733b8eb00d539ffae",
-      "fork": "https://github.com/Mesteriis/bb-plugin-image-preview.git",
-      "branch": "marketplace/image-preview",
       "commit": "630957bd76e3d879e826c22fc14dd5facad8165e",
-      "remote": "plugin-image-preview",
-      "upstreamRemote": "upstream-image-preview"
-    },
-    {
-      "id": "inline-review",
-      "prefix": "plugins/inline-review",
-      "upstream": "https://github.com/rdanhau/bb-plugin-inline-review.git",
-      "upstreamSubdir": ".",
-      "upstreamRevision": "82b42637cb1c313aa2c90558d63bd6958399e3f8",
-      "fork": "https://github.com/Mesteriis/bb-plugin-inline-review.git",
-      "branch": "marketplace/inline-review",
-      "commit": "5712721248a6db957b5c955e20e480e7d1542f81",
-      "remote": "plugin-inline-review",
-      "upstreamRemote": "upstream-inline-review"
-    },
-    {
-      "id": "kodaforge",
-      "prefix": "plugins/kodaforge",
-      "upstream": "https://github.com/Kodaks94/bb-plugin-kodaforge.git",
-      "upstreamSubdir": ".",
-      "upstreamRevision": "e0f3ec995b2eb20d78d6bc510e02f98c4cf4521a",
-      "fork": "https://github.com/Mesteriis/bb-plugin-kodaforge.git",
-      "branch": "marketplace/kodaforge",
-      "commit": "5059257428f8ea3246f0cc006712e7d8bb744642",
-      "remote": "plugin-kodaforge",
-      "upstreamRemote": "upstream-kodaforge"
-    },
-    {
-      "id": "launchd-jobs",
-      "prefix": "plugins/launchd-jobs",
-      "upstream": "https://github.com/gpambrozio/bb-plugins.git",
-      "upstreamSubdir": "launchd-jobs",
-      "upstreamRevision": "4a18542a8a94630616bc5f1d65ebdde590b689ef",
-      "fork": "https://github.com/Mesteriis/gpambrozio-bb-plugins.git",
-      "branch": "marketplace/launchd-jobs",
-      "commit": "efa33e63fb017d3b5276415ec59671e3214d2b79",
-      "remote": "plugin-launchd-jobs",
-      "upstreamRemote": "upstream-launchd-jobs"
-    },
-    {
-      "id": "markdown-editor",
-      "prefix": "plugins/markdown-editor",
-      "upstream": "https://github.com/danielbachhuber/bb-plugins.git",
-      "upstreamSubdir": "bb-plugin-markdown-editor",
-      "upstreamRevision": "d5070cda726899d5d3feffa086f9ebd3357b3e0e",
-      "fork": "https://github.com/Mesteriis/danielbachhuber-bb-plugins.git",
-      "branch": "marketplace/markdown-editor",
-      "commit": "53d03280bca6cabf898d1c17b193d1b17a2e1219",
-      "remote": "plugin-markdown-editor",
-      "upstreamRemote": "upstream-markdown-editor"
-    },
-    {
-      "id": "mcp-hub",
-      "prefix": "plugins/mcp-hub",
-      "upstream": "https://github.com/fgbm/bb-plugin-mcp-hub.git",
-      "upstreamSubdir": ".",
-      "upstreamRevision": "18266498039bba30c659a5702b03faa47ce77dac",
-      "fork": "https://github.com/Mesteriis/bb-plugin-mcp-hub.git",
-      "branch": "marketplace/mcp-hub",
-      "commit": "5ac6a5be288b3f0787db5ca32ca7b95b10c57b38",
-      "remote": "plugin-mcp-hub",
-      "upstreamRemote": "upstream-mcp-hub"
+      "upstreamRemote": "upstream-image-preview",
+      "maintenance": "aggregate"
     },
     {
       "id": "meetings",
@@ -535,59 +135,12 @@
       "upstream": "https://github.com/AiXenix/bb-plugin-meetings.git",
       "upstreamSubdir": ".",
       "upstreamRevision": "641c6b719c3491e7c617969a7c42426f8d70f4cd",
-      "fork": "https://github.com/Mesteriis/bb-plugin-meetings.git",
+      "fork": "https://github.com/avm-bb/makosh-meetings.git",
       "branch": "marketplace/meetings",
-      "commit": "e39954f30d68f8128328406871f42d2c86f29410",
+      "commit": "3d06e11dbf4d32f5fa57f46be3372083bb5142d7",
       "remote": "plugin-meetings",
-      "upstreamRemote": "upstream-meetings"
-    },
-    {
-      "id": "memory-explorer",
-      "prefix": "plugins/memory-explorer",
-      "upstream": "https://github.com/d-asensio/bb-plugin-memory-explorer.git",
-      "upstreamSubdir": ".",
-      "upstreamRevision": "bc02538cddb349f7bd774af18b3dead63fdee03c",
-      "fork": "https://github.com/Mesteriis/bb-plugin-memory-explorer.git",
-      "branch": "marketplace/memory-explorer",
-      "commit": "d8dcc05a894f609271c943ddbae2e281ba5680d0",
-      "remote": "plugin-memory-explorer",
-      "upstreamRemote": "upstream-memory-explorer"
-    },
-    {
-      "id": "model-pricing",
-      "prefix": "plugins/model-pricing",
-      "upstream": "https://github.com/gpambrozio/bb-plugins.git",
-      "upstreamSubdir": "model-pricing",
-      "upstreamRevision": "4a18542a8a94630616bc5f1d65ebdde590b689ef",
-      "fork": "https://github.com/Mesteriis/gpambrozio-bb-plugins.git",
-      "branch": "marketplace/model-pricing",
-      "commit": "176b3f9d63a62f09c84548cd88a5a91af73ae543",
-      "remote": "plugin-model-pricing",
-      "upstreamRemote": "upstream-model-pricing"
-    },
-    {
-      "id": "next-prompt",
-      "prefix": "plugins/next-prompt",
-      "upstream": "https://github.com/CrazyCoder/bb-plugin-next-prompt.git",
-      "upstreamSubdir": ".",
-      "upstreamRevision": "a0537c08bb1e41bb045f58e760a27ddf466800b0",
-      "fork": "https://github.com/Mesteriis/bb-plugin-next-prompt.git",
-      "branch": "marketplace/next-prompt",
-      "commit": "36d931b041acd6e214a4185da0ff85d240700a13",
-      "remote": "plugin-next-prompt",
-      "upstreamRemote": "upstream-next-prompt"
-    },
-    {
-      "id": "next-step",
-      "prefix": "plugins/next-step",
-      "upstream": "https://github.com/rutracker152/bb-plugin-next-step.git",
-      "upstreamSubdir": ".",
-      "upstreamRevision": "b650928fb34c8d146edfa332b53c6aabebccc9d3",
-      "fork": "https://github.com/Mesteriis/bb-plugin-next-step.git",
-      "branch": "marketplace/next-step",
-      "commit": "1c16c75b8004e0a93ed72f1529bc4032976733a0",
-      "remote": "plugin-next-step",
-      "upstreamRemote": "upstream-next-step"
+      "upstreamRemote": "upstream-meetings",
+      "maintenance": "fork"
     },
     {
       "id": "notifications-pro",
@@ -595,23 +148,9 @@
       "upstream": "https://github.com/kr3t3n/bb-plugin-notifications-pro.git",
       "upstreamSubdir": ".",
       "upstreamRevision": "ad13908a0ac803a9a3961e24fa68cdc91be9d6d0",
-      "fork": "https://github.com/Mesteriis/bb-plugin-notifications-pro.git",
-      "branch": "marketplace/notifications-pro",
       "commit": "fff9dfc23944a7484d986b8cc16b73fc71bc2642",
-      "remote": "plugin-notifications-pro",
-      "upstreamRemote": "upstream-notifications-pro"
-    },
-    {
-      "id": "plan-progress",
-      "prefix": "plugins/plan-progress",
-      "upstream": "https://github.com/mrsu-smirnov/bb-plugin-plan-progress.git",
-      "upstreamSubdir": ".",
-      "upstreamRevision": "c4e0a65b41e2745467520774245b3b72248c0537",
-      "fork": "https://github.com/Mesteriis/bb-plugin-plan-progress.git",
-      "branch": "marketplace/plan-progress",
-      "commit": "ad56a0a99f5cbd86b391bc81b9b72cc679a39ad1",
-      "remote": "plugin-plan-progress",
-      "upstreamRemote": "upstream-plan-progress"
+      "upstreamRemote": "upstream-notifications-pro",
+      "maintenance": "aggregate"
     },
     {
       "id": "plannotator",
@@ -619,35 +158,12 @@
       "upstream": "https://github.com/patleeman/bb-plugins.git",
       "upstreamSubdir": "packages/bb-plugin-plannotator",
       "upstreamRevision": "d8edb695e07e665d0ee02e7449818d4309852cff",
-      "fork": "https://github.com/Mesteriis/patleeman-bb-plugins.git",
-      "branch": "marketplace/plannotator",
-      "commit": "995b21ff337c3010df118b58a25473ef9707a267",
+      "fork": "https://github.com/avm-bb/makosh-plannotator.git",
+      "branch": "main",
+      "commit": "44fd7f8cbb5d825a72d96752f0aa9d8c4227e4e9",
       "remote": "plugin-plannotator",
-      "upstreamRemote": "upstream-plannotator"
-    },
-    {
-      "id": "plugin-updates",
-      "prefix": "plugins/plugin-updates",
-      "upstream": "https://github.com/frankieshakes/bb-plugin-updates.git",
-      "upstreamSubdir": ".",
-      "upstreamRevision": "856436dafedd1edac584a00d5d515e03da0c9eb6",
-      "fork": "https://github.com/Mesteriis/bb-plugin-updates.git",
-      "branch": "marketplace/plugin-updates",
-      "commit": "035029720aca0177d4fd89cd38b8ff5a90010e8d",
-      "remote": "plugin-plugin-updates",
-      "upstreamRemote": "upstream-plugin-updates"
-    },
-    {
-      "id": "prompt-shaper",
-      "prefix": "plugins/prompt-shaper",
-      "upstream": "https://github.com/brsbl/bb-plugins.git",
-      "upstreamSubdir": "plugins/improve-prompt",
-      "upstreamRevision": "8c694a3a66b20191f13683c30bed69043057d8cb",
-      "fork": "https://github.com/Mesteriis/brsbl-bb-plugins.git",
-      "branch": "marketplace/prompt-shaper",
-      "commit": "7d82bad251537cffed1adc131ec7d38d0fb9fa85",
-      "remote": "plugin-prompt-shaper",
-      "upstreamRemote": "upstream-prompt-shaper"
+      "upstreamRemote": "upstream-plannotator",
+      "maintenance": "standalone"
     },
     {
       "id": "read-aloud-local",
@@ -655,11 +171,12 @@
       "upstream": "https://github.com/csells/bb-plugins.git",
       "upstreamSubdir": "plugins/read-aloud",
       "upstreamRevision": "908e99bb89b28ddd075797fdf2ec73a8204ff3a1",
-      "fork": "https://github.com/Mesteriis/csells-bb-plugins.git",
-      "branch": "marketplace/read-aloud-local",
-      "commit": "51c05f5712df9cc16f4d409d6dbc5c9a1456944c",
+      "fork": "https://github.com/avm-bb/makosh-read-aloud-local.git",
+      "branch": "main",
+      "commit": "de1b844ecbe64f606abecff0dba2e26b896f37cc",
       "remote": "plugin-read-aloud-local",
-      "upstreamRemote": "upstream-read-aloud-local"
+      "upstreamRemote": "upstream-read-aloud-local",
+      "maintenance": "standalone"
     },
     {
       "id": "ru",
@@ -667,11 +184,12 @@
       "upstream": "https://github.com/nick8cyber/bb-addons.git",
       "upstreamSubdir": "plugins/bb-plugin-ru",
       "upstreamRevision": "48afc03bd2f9088a99df15577169639a5d49da81",
-      "fork": "https://github.com/Mesteriis/nick8cyber-bb-addons.git",
-      "branch": "marketplace/ru",
-      "commit": "946d840245082bca988b576596ec4f17f5239a7e",
+      "fork": "https://github.com/avm-bb/makosh-ru.git",
+      "branch": "main",
+      "commit": "470544b5b0050d7af0f5358fa7f471382763cfa1",
       "remote": "plugin-ru",
-      "upstreamRemote": "upstream-ru"
+      "upstreamRemote": "upstream-ru",
+      "maintenance": "standalone"
     },
     {
       "id": "russian",
@@ -679,47 +197,25 @@
       "upstream": "https://github.com/g94590/bb-plugin-russian.git",
       "upstreamSubdir": ".",
       "upstreamRevision": "ca7f08af5457563211f6957dab65e36d0bf519c0",
-      "fork": "https://github.com/Mesteriis/bb-plugin-russian.git",
+      "fork": "https://github.com/avm-bb/makosh-russian.git",
       "branch": "marketplace/russian",
-      "commit": "1985082f15f15a0d686f260a29b59ac29990fe92",
+      "commit": "72767f013dce4b34b686d7151dc8503fca5f76f8",
       "remote": "plugin-russian",
-      "upstreamRemote": "upstream-russian"
+      "upstreamRemote": "upstream-russian",
+      "maintenance": "fork"
     },
     {
       "id": "scott-secrets",
       "prefix": "plugins/scott-secrets",
       "upstream": "https://github.com/smsunarto/bb-plugins.git",
       "upstreamSubdir": "plugins/scott-secrets",
-      "upstreamRevision": "fc12842e87495f2a6370dbc0d21893e49b27a258",
-      "fork": "https://github.com/Mesteriis/smsunarto-bb-plugins.git",
-      "branch": "marketplace/scott-secrets",
-      "commit": "8023dfdf27b9849804cf6a48f6e5d977a64a576b",
+      "upstreamRevision": "4936b0323c4b3901d8ff3316618bb28622c2c439",
+      "fork": "https://github.com/avm-bb/makosh-scott-secrets.git",
+      "branch": "main",
+      "commit": "a9d04ec9e0d27b31f0d64326bf523783e82e3673",
       "remote": "plugin-scott-secrets",
-      "upstreamRemote": "upstream-scott-secrets"
-    },
-    {
-      "id": "session-history",
-      "prefix": "plugins/session-history",
-      "upstream": "https://github.com/neonick/bb-plugin-session-history.git",
-      "upstreamSubdir": ".",
-      "upstreamRevision": "1aaf8b594b0af2cc142badf0cc2c23ddc8e3e049",
-      "fork": "https://github.com/Mesteriis/bb-plugin-session-history.git",
-      "branch": "marketplace/session-history",
-      "commit": "4c1b7b7dfa3a570ab8244c2e298dd05a20a5e0e8",
-      "remote": "plugin-session-history",
-      "upstreamRemote": "upstream-session-history"
-    },
-    {
-      "id": "skill-library",
-      "prefix": "plugins/skill-library",
-      "upstream": "https://github.com/Ayan-M-Dev/bb-plugin-skill-library.git",
-      "upstreamSubdir": ".",
-      "upstreamRevision": "a99c584fe57719ee396c7a3bbda4f349795ca19d",
-      "fork": "https://github.com/Mesteriis/bb-plugin-skill-library.git",
-      "branch": "marketplace/skill-library",
-      "commit": "cf54a4cbe8c37189d2b54f8b4bf57c543d4a592e",
-      "remote": "plugin-skill-library",
-      "upstreamRemote": "upstream-skill-library"
+      "upstreamRemote": "upstream-scott-secrets",
+      "maintenance": "standalone"
     },
     {
       "id": "skills",
@@ -727,47 +223,25 @@
       "upstream": "https://github.com/gpambrozio/bb-plugins.git",
       "upstreamSubdir": "skills",
       "upstreamRevision": "85cae74ab60bd1598d99f70cff18207cea526287",
-      "fork": "https://github.com/Mesteriis/gpambrozio-bb-plugins.git",
-      "branch": "marketplace/skills",
-      "commit": "5269996ffeb32fadf78ebca502c3dceddb320474",
+      "fork": "https://github.com/avm-bb/makosh-skills.git",
+      "branch": "main",
+      "commit": "ec1de858e7499eec5043ffc3ccb8098d8f5795cc",
       "remote": "plugin-skills",
-      "upstreamRemote": "upstream-skills"
-    },
-    {
-      "id": "skills-sync",
-      "prefix": "plugins/skills-sync",
-      "upstream": "https://github.com/Hazihell/bb-plugin-skills-sync.git",
-      "upstreamSubdir": ".",
-      "upstreamRevision": "d20e5d9d22d9277f8d37c6d8ffd70f3753c6b9a7",
-      "fork": "https://github.com/Mesteriis/bb-plugin-skills-sync.git",
-      "branch": "marketplace/skills-sync",
-      "commit": "13600809747c3738cc4134bf265a06ef7be58c94",
-      "remote": "plugin-skills-sync",
-      "upstreamRemote": "upstream-skills-sync"
+      "upstreamRemote": "upstream-skills",
+      "maintenance": "standalone"
     },
     {
       "id": "source-control",
       "prefix": "plugins/source-control",
       "upstream": "https://github.com/smsunarto/bb-plugins.git",
       "upstreamSubdir": "plugins/source-control",
-      "upstreamRevision": "fc12842e87495f2a6370dbc0d21893e49b27a258",
-      "fork": "https://github.com/Mesteriis/smsunarto-bb-plugins.git",
-      "branch": "marketplace/source-control",
-      "commit": "0c81985e9969b267de964d1a14f406eb68fb1b64",
+      "upstreamRevision": "3adfcdac51744af4b4ba519ee616adf76aed2e66",
+      "fork": "https://github.com/avm-bb/makosh-source-control.git",
+      "branch": "main",
+      "commit": "31526286eea0e7b7feaed7678d66a4d9ad70f584",
       "remote": "plugin-source-control",
-      "upstreamRemote": "upstream-source-control"
-    },
-    {
-      "id": "specs",
-      "prefix": "plugins/specs",
-      "upstream": "https://github.com/peteabu/bb-plugin-specs.git",
-      "upstreamSubdir": ".",
-      "upstreamRevision": "f47d25ce5d46745d6ce46d128a41f55834107892",
-      "fork": "https://github.com/Mesteriis/bb-plugin-specs.git",
-      "branch": "marketplace/specs",
-      "commit": "d3490029ac59217b6377c5224c2486a68705e567",
-      "remote": "plugin-specs",
-      "upstreamRemote": "upstream-specs"
+      "upstreamRemote": "upstream-source-control",
+      "maintenance": "standalone"
     },
     {
       "id": "sql",
@@ -775,23 +249,9 @@
       "upstream": "https://github.com/yazydzhi/bb-plugin-sql.git",
       "upstreamSubdir": ".",
       "upstreamRevision": "07333453090d6f3f45821c9fc1c3b59617d02ccf",
-      "fork": "https://github.com/Mesteriis/bb-plugin-sql.git",
-      "branch": "marketplace/sql",
       "commit": "089f0e588e632fde8e89f8ab6cf1371c6cfee420",
-      "remote": "plugin-sql",
-      "upstreamRemote": "upstream-sql"
-    },
-    {
-      "id": "steel-browser",
-      "prefix": "plugins/steel-browser",
-      "upstream": "https://github.com/MateoCerquetella/bb-plugins.git",
-      "upstreamSubdir": "plugins/steel-browser",
-      "upstreamRevision": "ea88c347bc79bfeb501a0c7183c3d3259cc7696a",
-      "fork": "https://github.com/Mesteriis/mateocerquetella-bb-plugins.git",
-      "branch": "marketplace/steel-browser",
-      "commit": "b90c0578d821439758abc058380dfe092321f9b0",
-      "remote": "plugin-steel-browser",
-      "upstreamRemote": "upstream-steel-browser"
+      "upstreamRemote": "upstream-sql",
+      "maintenance": "aggregate"
     },
     {
       "id": "subagents",
@@ -799,47 +259,9 @@
       "upstream": "https://github.com/imyeskela/bb-plugin-subagents.git",
       "upstreamSubdir": ".",
       "upstreamRevision": "f9f2754ecfca0ec64f04baaa488ab3124446da72",
-      "fork": "https://github.com/Mesteriis/bb-plugin-subagents.git",
-      "branch": "marketplace/subagents",
       "commit": "28fb9f8e9ea2cf42f09c0bb00741ac6e0b172faf",
-      "remote": "plugin-subagents",
-      "upstreamRemote": "upstream-subagents"
-    },
-    {
-      "id": "team",
-      "prefix": "plugins/team",
-      "upstream": "https://github.com/kirei4ik/bb-plugin-team.git",
-      "upstreamSubdir": ".",
-      "upstreamRevision": "8fd09ed4399cee4973e83a591f024e0720598063",
-      "fork": "https://github.com/Mesteriis/bb-plugin-team.git",
-      "branch": "marketplace/team",
-      "commit": "7aa2765465b4f30701d67498df77ded48d9cdb74",
-      "remote": "plugin-team",
-      "upstreamRemote": "upstream-team"
-    },
-    {
-      "id": "terminal-jobs",
-      "prefix": "plugins/terminal-jobs",
-      "upstream": "https://github.com/ryanbbrown/bb-plugin-terminal-jobs.git",
-      "upstreamSubdir": ".",
-      "upstreamRevision": "fee1c9782376def0b17c100a1c510bf0bcd256eb",
-      "fork": "https://github.com/Mesteriis/bb-plugin-terminal-jobs.git",
-      "branch": "marketplace/terminal-jobs",
-      "commit": "c3c8d90391599cf91dc05a85293c580655ada577",
-      "remote": "plugin-terminal-jobs",
-      "upstreamRemote": "upstream-terminal-jobs"
-    },
-    {
-      "id": "terminals",
-      "prefix": "plugins/terminals",
-      "upstream": "https://github.com/gpambrozio/bb-plugins.git",
-      "upstreamSubdir": "terminals",
-      "upstreamRevision": "4a18542a8a94630616bc5f1d65ebdde590b689ef",
-      "fork": "https://github.com/Mesteriis/gpambrozio-bb-plugins.git",
-      "branch": "marketplace/terminals",
-      "commit": "17b49700eb10f76a298be29d1c15bd26a0eed14d",
-      "remote": "plugin-terminals",
-      "upstreamRemote": "upstream-terminals"
+      "upstreamRemote": "upstream-subagents",
+      "maintenance": "aggregate"
     },
     {
       "id": "thread-images",
@@ -847,11 +269,9 @@
       "upstream": "https://github.com/kartollikaa/bb-plugin-thread-images.git",
       "upstreamSubdir": ".",
       "upstreamRevision": "d58373faf9dad738be42051192513458d1161abf",
-      "fork": "https://github.com/Mesteriis/bb-plugin-thread-images.git",
-      "branch": "marketplace/thread-images",
       "commit": "888009e211969f9c8e3a05158fd64160467cf5fc",
-      "remote": "plugin-thread-images",
-      "upstreamRemote": "upstream-thread-images"
+      "upstreamRemote": "upstream-thread-images",
+      "maintenance": "aggregate"
     },
     {
       "id": "tokenomics",
@@ -859,23 +279,12 @@
       "upstream": "https://github.com/danielbachhuber/bb-plugins.git",
       "upstreamSubdir": "bb-plugin-tokenomics",
       "upstreamRevision": "ca8bc0660b8bd06e68dc3a81eb2f9f1b78b95fb4",
-      "fork": "https://github.com/Mesteriis/danielbachhuber-bb-plugins.git",
-      "branch": "marketplace/tokenomics",
-      "commit": "c7430618def962b8e0c9bdfaf04bda9d98994105",
+      "fork": "https://github.com/avm-bb/makosh-tokenomics.git",
+      "branch": "main",
+      "commit": "bb5fdef6678b00fc066cdb9f3a1056c3550b13d3",
       "remote": "plugin-tokenomics",
-      "upstreamRemote": "upstream-tokenomics"
-    },
-    {
-      "id": "ultragoal",
-      "prefix": "plugins/ultragoal",
-      "upstream": "https://github.com/braedonsaunders/bb-plugin-ultragoal.git",
-      "upstreamSubdir": ".",
-      "upstreamRevision": "f44f4024489751cf1639343f146a2ea5789f0aad",
-      "fork": "https://github.com/Mesteriis/bb-plugin-ultragoal.git",
-      "branch": "marketplace/ultragoal",
-      "commit": "ea00de23174e096690eefe4500a21a2a36ad1c98",
-      "remote": "plugin-ultragoal",
-      "upstreamRemote": "upstream-ultragoal"
+      "upstreamRemote": "upstream-tokenomics",
+      "maintenance": "standalone"
     },
     {
       "id": "unified-inbox",
@@ -883,47 +292,12 @@
       "upstream": "https://github.com/robertsinke/bb-plugin-unified-inbox.git",
       "upstreamSubdir": ".",
       "upstreamRevision": "0a27dc09c5addc6b2c0d25d0ec25a071a237e246",
-      "fork": "https://github.com/Mesteriis/bb-plugin-unified-inbox.git",
+      "fork": "https://github.com/avm-bb/makosh-unified-inbox.git",
       "branch": "marketplace/unified-inbox",
-      "commit": "1ac4d07bcca6d78bb74f18b6b70a6714f7dbd0af",
+      "commit": "b87adf68efc5c3cc403501478c4cc5350c3af0dc",
       "remote": "plugin-unified-inbox",
-      "upstreamRemote": "upstream-unified-inbox"
-    },
-    {
-      "id": "visual-workflows",
-      "prefix": "plugins/visual-workflows",
-      "upstream": "https://github.com/dmitriikapustin/bb-plugins-by-kapustin.git",
-      "upstreamSubdir": "plugins/visual-workflows",
-      "upstreamRevision": "0413c6498f683eeb3d5161f1cc5956b5d7639499",
-      "fork": "https://github.com/Mesteriis/dmitriikapustin-bb-plugins-by-kapustin.git",
-      "branch": "marketplace/visual-workflows",
-      "commit": "c0034b50ece8bda9660acce04058a57fb21dd338",
-      "remote": "plugin-visual-workflows",
-      "upstreamRemote": "upstream-visual-workflows"
-    },
-    {
-      "id": "voice-mode",
-      "prefix": "plugins/voice-mode",
-      "upstream": "https://github.com/steveafrost/bb-plugin-voice-mode.git",
-      "upstreamSubdir": ".",
-      "upstreamRevision": "a43d831a61d410501e3a902a95d63ec5a4020487",
-      "fork": "https://github.com/Mesteriis/bb-plugin-voice-mode.git",
-      "branch": "marketplace/voice-mode",
-      "commit": "8e458aa2671fdd5a35f8a6d5005e5d8e5251568c",
-      "remote": "plugin-voice-mode",
-      "upstreamRemote": "upstream-voice-mode"
-    },
-    {
-      "id": "wiki",
-      "prefix": "plugins/wiki",
-      "upstream": "https://github.com/himynameisjonas/bb-plugin-wiki.git",
-      "upstreamSubdir": ".",
-      "upstreamRevision": "b37c2b96995d26c5a012093ed9b6da871ea4419f",
-      "fork": "https://github.com/Mesteriis/bb-plugin-wiki.git",
-      "branch": "marketplace/wiki",
-      "commit": "662308797d69008191ebe2706202d0e8cfcc1de2",
-      "remote": "plugin-wiki",
-      "upstreamRemote": "upstream-wiki"
+      "upstreamRemote": "upstream-unified-inbox",
+      "maintenance": "fork"
     },
     {
       "id": "wikilinks",
@@ -931,35 +305,12 @@
       "upstream": "https://github.com/classicrob/obsidian-at-home.git",
       "upstreamSubdir": ".",
       "upstreamRevision": "76cc237e6186ee24b2cf32a03a3157941455d9b0",
-      "fork": "https://github.com/Mesteriis/obsidian-at-home.git",
+      "fork": "https://github.com/avm-bb/makosh-wikilinks.git",
       "branch": "marketplace/wikilinks",
-      "commit": "7f0b648c1747dde0a11179fe71745a0be00c74f7",
+      "commit": "2e9231341e0fdfad1ddba022f2d3ce1ccf3a3fca",
       "remote": "plugin-wikilinks",
-      "upstreamRemote": "upstream-wikilinks"
-    },
-    {
-      "id": "workspaces",
-      "prefix": "plugins/workspaces",
-      "upstream": "https://github.com/wishcreator/bb-plugin-workspaces.git",
-      "upstreamSubdir": ".",
-      "upstreamRevision": "49bd6f36b99a9284a3c235e6f113e2f33caf724a",
-      "fork": "https://github.com/Mesteriis/bb-plugin-workspaces.git",
-      "branch": "marketplace/workspaces",
-      "commit": "592fadb2556f0f72694b895e9b571c1a6441be1a",
-      "remote": "plugin-workspaces",
-      "upstreamRemote": "upstream-workspaces"
-    },
-    {
-      "id": "worktree-ports",
-      "prefix": "plugins/worktree-ports",
-      "upstream": "https://github.com/to-infinity-labs/bb-plugin-worktree-ports.git",
-      "upstreamSubdir": ".",
-      "upstreamRevision": "2ff4b362d3dece5b03bb7e324141f833d4a73ea1",
-      "fork": "https://github.com/Mesteriis/bb-plugin-worktree-ports.git",
-      "branch": "marketplace/worktree-ports",
-      "commit": "547abe47bc202f558c674d40180e6dfeda841679",
-      "remote": "plugin-worktree-ports",
-      "upstreamRemote": "upstream-worktree-ports"
+      "upstreamRemote": "upstream-wikilinks",
+      "maintenance": "fork"
     },
     {
       "id": "open-in-window",
@@ -967,11 +318,12 @@
       "upstream": "https://github.com/csells/bb-plugins.git",
       "upstreamSubdir": "plugins/open-in-window",
       "upstreamRevision": "1c66e84c37dbd3f4a396d42dc55ac1a1bcf159a7",
-      "fork": "https://github.com/Mesteriis/csells-bb-plugins.git",
-      "branch": "marketplace/open-in-window",
-      "commit": "e84336cf34b129427bb0e9ae891ab9c8395e8ca7",
+      "fork": "https://github.com/avm-bb/makosh-open-in-window.git",
+      "branch": "main",
+      "commit": "0bb1ad9c7b1dfef6ed6fc06cc14890e441dbb792",
       "remote": "plugin-open-in-window",
-      "upstreamRemote": "upstream-open-in-window"
+      "upstreamRemote": "upstream-open-in-window",
+      "maintenance": "standalone"
     }
   ]
 }

@@ -7,9 +7,27 @@ removed. The upstream authors, Apache-2.0 license and notices below are kept;
 the in-app API (`genui.answer`, `genui.openLink`, `genui.reducedMotion`) keeps
 its upstream name. See `LOCAL_FORK.md` for provenance.
 
+## Git and installation
+
+The [avm-bb](https://github.com/avm-bb) organization maintains this version. The [plugin source](https://github.com/avm-bb/bb-marketplace/tree/main/plugins/treadchat) is on the `main` branch of [bb-marketplace](https://github.com/avm-bb/bb-marketplace). BB still uses `makosh-treadchat` for commands and settings.
+
+[Standalone repository](https://github.com/avm-bb/makosh-treadchat/tree/main) · [Upstream](https://github.com/smsunarto/bb-plugins/tree/main/plugins/genui) · [Fork notes](https://github.com/avm-bb/bb-marketplace/blob/main/plugins/treadchat/LOCAL_FORK.md)
+
+If you have not added the `mesteriis` marketplace yet, run this once.
+
+```sh
+bb marketplace add git:github.com/avm-bb/bb-marketplace@main
+```
+
+Install the plugin from that marketplace.
+
+```sh
+bb plugin install makosh-treadchat@mesteriis
+```
+
 ## Upstream fork notes
 
-This package is maintained in `smsunarto/bb-plugins`. It imports
+The upstream package in `smsunarto/bb-plugins` imports
 [ComicBit/bb-plugin-genui](https://github.com/ComicBit/bb-plugin-genui) version
 0.3.1 at commit `c9700a34a9cc24961d17771590274e0703dc481c`.
 The upstream Apache-2.0 license and bundled font license are preserved.
@@ -22,12 +40,7 @@ checks. Lint reports inherited upstream diagnostics as warnings; the local
 integration files retain the repository error levels. Formatter baselines retain
 upstream layout and exact prompt text; newly authored code uses the repository format.
 
-Install this copy from the repository root with
-`bb plugin install ./plugins/treadchat`. The plugin id is `makosh-treadchat`.
-To switch an existing Git-sourced installation, first save its settings with
-`bb plugin config makosh-treadchat --json`: BB requires removing that installation before
-installing the local path, and removal deletes its settings. Restore the saved
-values with `bb plugin config makosh-treadchat set <key> <value>` after installation.
+To test a local checkout, run `bb plugin install .` from the plugin directory in a separate BB test profile. Removing a live installation deletes its settings.
 
 ## Waiting for you
 
@@ -139,13 +152,9 @@ BB shows a card with a plan switch, a seat slider and a live total. Moving the s
 
 For anything the components can't express, such as a small game or a simulation, the agent writes an `app` block: a self-contained HTML page that runs in a sandboxed frame with no network access. Apps use BB's theme and an SVG kit for diagrams, keep their `localStorage` with the reply, follow the _Animations_ setting, can put an answer in your message from a click (`genui.answer`), and open full screen or download as an HTML file. Agents get the full contract from `ui_examples(["app"])`, and `check_ui` checks an app before the reply.
 
-## Install
+## Getting started
 
-```sh
-bb plugin install https://github.com/ComicBit/bb-plugin-genui.git
-```
-
-Requires BB 0.45 or later. Agent sessions started after the install pick up the components. To update later, run `bb plugin update genui`; what changed in each version is in [CHANGELOG.md](CHANGELOG.md).
+Requires BB 0.45 or later. Agent sessions started after the install pick up the components. To update later, run `bb plugin update makosh-treadchat`; what changed in each version is in [CHANGELOG.md](CHANGELOG.md).
 
 To try it, ask an agent something with a shape: _"Compare Postgres, SQLite and DuckDB for a local analytics tool"_, _"Plan a two-day trip to Lisbon"_, _"Run the tests and show me what failed"_. Or let the plugin open a subthread for you:
 
@@ -174,7 +183,7 @@ The full picture, from the instructions agents receive to how blocks stay steady
 ```sh
 npm install
 npm run typecheck && npm test
-bb plugin build && bb plugin install .   # then, after changes: bb plugin reload genui
+bb plugin build && bb plugin install .   # then, after changes: bb plugin reload makosh-treadchat
 ```
 
 - `core/` is the spec language (lexer, parser, validator, an interpreter with no `eval`) and `core/catalog.ts` the list of components.

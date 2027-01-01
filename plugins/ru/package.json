@@ -8,8 +8,13 @@
     "bb": ">=0.49",
     "bbPluginSdk": ">=0.6.132"
   },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/avm-bb/makosh-ru.git"
+  },
+  "homepage": "https://github.com/avm-bb/makosh-ru/tree/main#readme",
   "bb": {
-    "name": "Русский язык",
+    "name": "Makosh Русский язык",
     "description": "Перевод навигации, меню и настроек BB на русский.",
     "branding": {
       "icon": "Globe"

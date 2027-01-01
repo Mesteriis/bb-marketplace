@@ -1,18 +1,30 @@
-# Obsidian at Home
+# Makosh Obsidian at Home
 
 Edit and explore connected Markdown notes alongside your agents in BB. Includes wikilinks, recursive previews, backlinks, media embeds, and a history of the paths you explore.
 
 Independent community plugin; not affiliated with Obsidian. Obsidian itself is not required. The plugin ID remains `wikilinks`.
 
-## Install
+## Git and installation
 
-Requires BB 0.41+ and Plugin SDK 0.4.84+.
+The [avm-bb](https://github.com/avm-bb) organization maintains this version. The [plugin source](https://github.com/avm-bb/bb-marketplace/tree/main/plugins/wikilinks) is on the `main` branch of [bb-marketplace](https://github.com/avm-bb/bb-marketplace). BB still uses `wikilinks` for commands and settings.
+
+[Working branch](https://github.com/avm-bb/makosh-wikilinks/tree/marketplace/wikilinks) · [Upstream](https://github.com/classicrob/obsidian-at-home) · [Fork notes](https://github.com/avm-bb/bb-marketplace/blob/main/plugins/wikilinks/LOCAL_FORK.md)
+
+If you have not added the `mesteriis` marketplace yet, run this once.
 
 ```sh
-bb plugin install git:https://github.com/classicrob/obsidian-at-home.git@main
+bb marketplace add git:github.com/avm-bb/bb-marketplace@main
 ```
 
-For the tagged release, replace `@main` with `@semver:^0.1.0`. Build artifacts are included.
+Install the plugin from that marketplace.
+
+```sh
+bb plugin install wikilinks@mesteriis
+```
+
+## Requirements
+
+Requires BB 0.41+ and Plugin SDK 0.4.84+.
 
 Open a thread whose workspace contains your notes. If another Markdown opener is pinned, select **Obsidian at Home** under **Settings → File openers**.
 

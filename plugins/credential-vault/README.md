@@ -16,6 +16,22 @@ Keychain with prompts disabled and never creates or resets a Keychain. If the
 key of an existing database is missing, restore the matching Keychain item from
 backup. Disabling or reloading the plugin discards the in-memory key.
 
+## Git and installation
+
+The [avm-bb](https://github.com/avm-bb) organization maintains this version. The [plugin source](https://github.com/avm-bb/bb-marketplace/tree/main/plugins/credential-vault) is on the `main` branch of [bb-marketplace](https://github.com/avm-bb/bb-marketplace).
+
+If you have not added the `mesteriis` marketplace yet, run this once.
+
+```sh
+bb marketplace add git:github.com/avm-bb/bb-marketplace@main
+```
+
+Install the plugin from that marketplace.
+
+```sh
+bb plugin install makosh-credential-vault@mesteriis
+```
+
 ## Import a saved password
 
 Open **Settings → Credential Vault → Импорт секретов**. Select the source and a

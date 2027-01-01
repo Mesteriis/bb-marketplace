@@ -1,6 +1,28 @@
-# Meetings for bb
+# Makosh Meetings
 
 **A multi-platform notetaker for [bb](https://getbb.app) with local Russian transcription by [GigaAM v3](https://github.com/salute-developers/GigaAM).**
+
+## Git and installation
+
+The [avm-bb](https://github.com/avm-bb) organization maintains this version. The [plugin source](https://github.com/avm-bb/bb-marketplace/tree/main/plugins/meetings) is on the `main` branch of [bb-marketplace](https://github.com/avm-bb/bb-marketplace). BB still uses `meetings` for commands and settings.
+
+[Working branch](https://github.com/avm-bb/makosh-meetings/tree/marketplace/meetings) · [Upstream](https://github.com/AiXenix/bb-plugin-meetings) · [Fork notes](https://github.com/avm-bb/bb-marketplace/blob/main/plugins/meetings/LOCAL_FORK.md)
+
+For speech recognition, set up [GigaAM](#speech-recognition) and wait for it to be ready.
+
+If you have not added the `mesteriis` marketplace yet, run this once.
+
+```sh
+bb marketplace add git:github.com/avm-bb/bb-marketplace@main
+```
+
+Install the plugin from that marketplace.
+
+```sh
+bb plugin install meetings@mesteriis
+```
+
+## Joining a meeting
 
 Give an agent a Zoom, Google Meet, Telemost or Jitsi link. A bot named "Notetaker" joins through the platform’s browser client, records it, and transcribes it while the meeting runs. The transcript is split by speaker and named after the Zoom participants. Recording, speech recognition and storage all run on your machine, with no Zoom API keys or cloud transcription service. Agents can still read the transcripts; see [Privacy](#privacy).
 
@@ -71,16 +93,13 @@ Transcription is Russian only with GigaAM; local recordings on macOS use Whisper
 
 **Local recording (macOS)** needs ffmpeg, Xcode command-line tools (`xcode-select --install`) and the BB app's Microphone permission; the Whisper model needs about 1.6 GB of disk and the System Audio Recording permission is requested for the BB app when system audio capture is added.
 
-## Install
+## Speech recognition
 
 Meetings needs the [GigaAM plugin](https://github.com/AiXenix/bb-plugin-gigaam) for speech recognition:
 
 ```sh
 bb plugin install git:https://github.com/AiXenix/bb-plugin-gigaam@^0.1.0     # GigaAM v3 (wait for: bb gigaam status → ready)
-bb plugin install 'git:https://github.com/AiXenix/bb-plugin-meetings@^0.3.0'
 ```
-
-Or install a local checkout with `bb plugin install /path/to/bb-plugin-meetings`.
 
 The plugin uses BB-managed settings, storage and host paths. It does not require
 a particular server address or external bot. The optional adapters in

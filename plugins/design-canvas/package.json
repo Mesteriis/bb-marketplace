@@ -12,8 +12,14 @@
     "bb": ">=0.49",
     "bbPluginSdk": ">=0.6.132"
   },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/avm-bb/bb-marketplace.git",
+    "directory": "plugins/design-canvas"
+  },
+  "homepage": "https://github.com/avm-bb/bb-marketplace/tree/main/plugins/design-canvas#readme",
   "bb": {
-    "name": "Design Canvas",
+    "name": "Makosh Design Canvas",
     "description": "Where humans and agents design together: HTML artboards you move, edit, tune and comment on.",
     "branding": {
       "icon": "Palette"

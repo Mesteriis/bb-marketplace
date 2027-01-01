@@ -9,6 +9,22 @@ by Roger Serra (MIT) as an owned package; see `LOCAL_FORK.md`, `LICENSE` and
 `NOTICE`. The readout and history below are Hotspot's and keep its name in
 the interface. The thread limit and the cleanup are new.
 
+## Git and installation
+
+The [avm-bb](https://github.com/avm-bb) organization maintains this version. The [plugin source](https://github.com/avm-bb/bb-marketplace/tree/main/plugins/pepel) is on the `main` branch of [bb-marketplace](https://github.com/avm-bb/bb-marketplace).
+
+If you have not added the `mesteriis` marketplace yet, run this once.
+
+```sh
+bb marketplace add git:github.com/avm-bb/bb-marketplace@main
+```
+
+Install the plugin from that marketplace.
+
+```sh
+bb plugin install makosh-pepel@mesteriis
+```
+
 ## Subthread limit
 
 The limit counts only subthreads, threads that have a parent. A main thread

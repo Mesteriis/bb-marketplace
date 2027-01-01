@@ -6,6 +6,22 @@ its accounts, quota rules, affinity and failover. The model RPC comes from a
 bridge inside BB's built-in Account Pooler; Makosh AI installs it itself (see
 [Account Pooler bridge](#account-pooler-bridge)).
 
+## Git and installation
+
+The [avm-bb](https://github.com/avm-bb) organization maintains this version. The [plugin source](https://github.com/avm-bb/bb-marketplace/tree/main/plugins/makosh-ai) is on the `main` branch of [bb-marketplace](https://github.com/avm-bb/bb-marketplace).
+
+If you have not added the `mesteriis` marketplace yet, run this once.
+
+```sh
+bb marketplace add git:github.com/avm-bb/bb-marketplace@main
+```
+
+Install the plugin from that marketplace.
+
+```sh
+bb plugin install makosh-ai@mesteriis
+```
+
 ## API
 
 Call these methods with `bb.sdk.plugins.callRpc`, using `pluginId: "makosh-ai"`.

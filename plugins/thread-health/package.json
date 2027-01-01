@@ -6,13 +6,13 @@
   "type": "module",
   "license": "MIT",
   "author": "Mesteriis",
-  "homepage": "https://github.com/Mesteriis/bb-marketplace/tree/main/plugins/thread-health#readme",
+  "homepage": "https://github.com/avm-bb/bb-marketplace/tree/main/plugins/thread-health#readme",
   "bugs": {
-    "url": "https://github.com/Mesteriis/bb-marketplace/issues"
+    "url": "https://github.com/avm-bb/bb-marketplace/issues"
   },
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/Mesteriis/bb-marketplace.git",
+    "url": "git+https://github.com/avm-bb/bb-marketplace.git",
     "directory": "plugins/thread-health"
   },
   "keywords": [

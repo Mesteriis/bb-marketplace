@@ -7,8 +7,14 @@
     "bb": ">=0.39",
     "bbPluginSdk": ">=0.4.8"
   },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/avm-bb/bb-marketplace.git",
+    "directory": "plugins/notifications-pro"
+  },
+  "homepage": "https://github.com/avm-bb/bb-marketplace/tree/main/plugins/notifications-pro#readme",
   "bb": {
-    "name": "Notifications Pro",
+    "name": "Makosh Notifications Pro",
     "description": "Desktop OS notifications, Dock badge, and an in-app notification center for thread attention, assigned tasks and records from other plugins.",
     "branding": {
       "icon": "./assets/icon.svg"

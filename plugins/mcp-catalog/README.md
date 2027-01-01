@@ -4,6 +4,22 @@
 
 Подробное описание страницы для пользователя: `PLUGIN_OVERVIEW.md`.
 
+## Git и установка
+
+Эту версию поддерживает организация [avm-bb](https://github.com/avm-bb). [Исходники плагина](https://github.com/avm-bb/bb-marketplace/tree/main/plugins/mcp-catalog) находятся в [bb-marketplace](https://github.com/avm-bb/bb-marketplace) в ветке `main`.
+
+Если магазин `mesteriis` ещё не подключён, добавьте его один раз.
+
+```sh
+bb marketplace add git:github.com/avm-bb/bb-marketplace@main
+```
+
+Установите плагин из этого магазина.
+
+```sh
+bb plugin install makosh-mcp-catalog@mesteriis
+```
+
 ## Настройки
 
 Обе пустые по умолчанию; пока они не заданы, страница показывает, что задать, а действия, которым нужна настройка, выключены.

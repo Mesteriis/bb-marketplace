@@ -8,18 +8,6 @@
       "source": "./plugins/calendar"
     },
     {
-      "name": "account-pool-balanced",
-      "source": "./plugins/account-pool-balanced"
-    },
-    {
-      "name": "action-topbar",
-      "source": "./plugins/action-topbar"
-    },
-    {
-      "name": "agent-icons",
-      "source": "./plugins/agent-icons"
-    },
-    {
       "name": "agent-instructions",
       "source": "./plugins/agent-instructions"
     },
@@ -28,88 +16,28 @@
       "source": "./plugins/agent-plugins"
     },
     {
-      "name": "agent-traces",
-      "source": "./plugins/agent-traces"
-    },
-    {
-      "name": "ai-usage",
-      "source": "./plugins/ai-usage"
-    },
-    {
-      "name": "android-emulator",
-      "source": "./plugins/android-emulator"
-    },
-    {
       "name": "animation",
       "source": "./plugins/animation"
-    },
-    {
-      "name": "app-preview",
-      "source": "./plugins/app-preview"
-    },
-    {
-      "name": "at-plugin",
-      "source": "./plugins/at-plugin"
-    },
-    {
-      "name": "automation-groups",
-      "source": "./plugins/automation-groups"
-    },
-    {
-      "name": "autorouter",
-      "source": "./plugins/autorouter"
     },
     {
       "name": "bb-git-dashboard",
       "source": "./plugins/bb-git-dashboard"
     },
     {
-      "name": "bb-github-pr-dashboard",
-      "source": "./plugins/bb-github-pr-dashboard"
-    },
-    {
       "name": "beautiful-chat",
       "source": "./plugins/beautiful-chat"
-    },
-    {
-      "name": "cascade",
-      "source": "./plugins/cascade"
-    },
-    {
-      "name": "codex-realtime",
-      "source": "./plugins/codex-realtime"
     },
     {
       "name": "commander",
       "source": "./plugins/commander"
     },
     {
-      "name": "context-health",
-      "source": "./plugins/context-health"
-    },
-    {
-      "name": "copy-session-id",
-      "source": "./plugins/copy-session-id"
-    },
-    {
       "name": "cua-driver",
       "source": "./plugins/cua-driver"
     },
     {
-      "name": "desktop-browser-agent",
-      "source": "./plugins/desktop-browser-agent"
-    },
-    {
-      "name": "dev-servers",
-      "source": "./plugins/dev-servers"
-    },
-    {
       "name": "dictation-shortcuts",
       "source": "./plugins/dictation-shortcuts"
-    },
-    {
-      "name": "diff-review",
-      "source": "./plugins/diff-review"
     },
     {
       "name": "docker",
@@ -120,48 +48,8 @@
       "source": "./plugins/dockside"
     },
     {
-      "name": "fast-split",
-      "source": "./plugins/fast-split"
-    },
-    {
-      "name": "file-gateway",
-      "source": "./plugins/file-gateway"
-    },
-    {
-      "name": "firstmate-crew",
-      "source": "./plugins/firstmate-crew"
-    },
-    {
-      "name": "gh-copilot",
-      "source": "./plugins/gh-copilot"
-    },
-    {
-      "name": "gigaam",
-      "source": "./plugins/gigaam"
-    },
-    {
-      "name": "git-history",
-      "source": "./plugins/git-history"
-    },
-    {
-      "name": "gitea",
-      "source": "./plugins/gitea"
-    },
-    {
-      "name": "github-actions",
-      "source": "./plugins/github-actions"
-    },
-    {
       "name": "goal",
       "source": "./plugins/goal"
-    },
-    {
-      "name": "handoff",
-      "source": "./plugins/handoff"
-    },
-    {
-      "name": "hooks",
-      "source": "./plugins/hooks"
     },
     {
       "name": "image-preview",
@@ -170,18 +58,6 @@
     {
       "name": "imperium",
       "source": "./plugins/imperium"
-    },
-    {
-      "name": "inline-review",
-      "source": "./plugins/inline-review"
-    },
-    {
-      "name": "kodaforge",
-      "source": "./plugins/kodaforge"
-    },
-    {
-      "name": "launchd-jobs",
-      "source": "./plugins/launchd-jobs"
     },
     {
       "name": "mail",
@@ -196,52 +72,16 @@
       "source": "./plugins/pepel"
     },
     {
-      "name": "markdown-editor",
-      "source": "./plugins/markdown-editor"
-    },
-    {
       "name": "mcp-catalog",
       "source": "./plugins/mcp-catalog"
-    },
-    {
-      "name": "mcp-hub",
-      "source": "./plugins/mcp-hub"
-    },
-    {
-      "name": "memory-explorer",
-      "source": "./plugins/memory-explorer"
-    },
-    {
-      "name": "model-pricing",
-      "source": "./plugins/model-pricing"
-    },
-    {
-      "name": "next-prompt",
-      "source": "./plugins/next-prompt"
-    },
-    {
-      "name": "next-step",
-      "source": "./plugins/next-step"
     },
     {
       "name": "notifications-pro",
       "source": "./plugins/notifications-pro"
     },
     {
-      "name": "plan-progress",
-      "source": "./plugins/plan-progress"
-    },
-    {
       "name": "plannotator",
       "source": "./plugins/plannotator"
-    },
-    {
-      "name": "plugin-updates",
-      "source": "./plugins/plugin-updates"
-    },
-    {
-      "name": "prompt-shaper",
-      "source": "./plugins/prompt-shaper"
     },
     {
       "name": "read-aloud-local",
@@ -264,10 +104,6 @@
       "source": "./plugins/scott-secrets"
     },
     {
-      "name": "session-history",
-      "source": "./plugins/session-history"
-    },
-    {
       "name": "sidebar",
       "source": "./plugins/sidebar"
     },
@@ -276,24 +112,12 @@
       "source": "./plugins/skills"
     },
     {
-      "name": "skills-sync",
-      "source": "./plugins/skills-sync"
-    },
-    {
       "name": "source-control",
       "source": "./plugins/source-control"
     },
     {
-      "name": "specs",
-      "source": "./plugins/specs"
-    },
-    {
       "name": "sql",
       "source": "./plugins/sql"
-    },
-    {
-      "name": "steel-browser",
-      "source": "./plugins/steel-browser"
     },
     {
       "name": "subagents",
@@ -304,24 +128,12 @@
       "source": "./plugins/taskboard"
     },
     {
-      "name": "team",
-      "source": "./plugins/team"
-    },
-    {
       "name": "telegram",
       "source": "./plugins/telegram"
     },
     {
       "name": "zoom",
       "source": "./plugins/zoom"
-    },
-    {
-      "name": "terminal-jobs",
-      "source": "./plugins/terminal-jobs"
-    },
-    {
-      "name": "terminals",
-      "source": "./plugins/terminals"
     },
     {
       "name": "thread-images",
@@ -332,36 +144,12 @@
       "source": "./plugins/tokenomics"
     },
     {
-      "name": "ultragoal",
-      "source": "./plugins/ultragoal"
-    },
-    {
       "name": "unified-inbox",
       "source": "./plugins/unified-inbox"
     },
     {
-      "name": "visual-workflows",
-      "source": "./plugins/visual-workflows"
-    },
-    {
-      "name": "voice-mode",
-      "source": "./plugins/voice-mode"
-    },
-    {
-      "name": "wiki",
-      "source": "./plugins/wiki"
-    },
-    {
       "name": "wikilinks",
       "source": "./plugins/wikilinks"
-    },
-    {
-      "name": "workspaces",
-      "source": "./plugins/workspaces"
-    },
-    {
-      "name": "worktree-ports",
-      "source": "./plugins/worktree-ports"
     },
     {
       "name": "meetings",
@@ -386,10 +174,6 @@
     {
       "name": "composer",
       "source": "./plugins/composer"
-    },
-    {
-      "name": "skill-library",
-      "source": "./plugins/skill-library"
     },
     {
       "name": "design-canvas",

@@ -7,7 +7,7 @@
     "bbPluginSdk": ">=0.4.16"
   },
   "bb": {
-    "name": "Computer Use",
+    "name": "Makosh Computer Use",
     "description": "Gives bb agents desktop and browser control, powered by Cua Driver from Cua AI, with per-provider routing.",
     "branding": {
       "icon": "./icons/cua.svg"
@@ -49,9 +49,10 @@
   "license": "MIT",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/juanbermudez/bb-plugin-cua-driver.git"
+    "url": "git+https://github.com/avm-bb/bb-marketplace.git",
+    "directory": "plugins/cua-driver"
   },
-  "homepage": "https://github.com/juanbermudez/bb-plugin-cua-driver#readme",
+  "homepage": "https://github.com/avm-bb/bb-marketplace/tree/main/plugins/cua-driver#readme",
   "keywords": [
     "bb-plugin",
     "computer-use",

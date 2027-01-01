@@ -1,4 +1,4 @@
-# bb-plugin-docker
+# Makosh Docker
 
 `bb-plugin-docker` brings local Docker operations into bb. Its sidebar panel
 polls the Docker engine on the connected bb host and displays containers,
@@ -6,12 +6,22 @@ images, volumes, networks, connection details, logs, and bounded non-interactive
 exec results. The companion `bb docker` command provides agent-friendly
 read-only listings and explicitly confirmed cleanup from the terminal.
 
-## Install
+## Git and installation
 
-From the monorepo root:
+The [avm-bb](https://github.com/avm-bb) organization maintains this version. The [plugin source](https://github.com/avm-bb/bb-marketplace/tree/main/plugins/docker) is on the `main` branch of [bb-marketplace](https://github.com/avm-bb/bb-marketplace). BB still uses `docker` for commands and settings.
+
+[Standalone repository](https://github.com/avm-bb/makosh-docker/tree/main) · [Upstream](https://github.com/grikomsn/bb-plugins/tree/main/packages/bb-plugin-docker) · [Fork notes](https://github.com/avm-bb/bb-marketplace/blob/main/plugins/docker/LOCAL_FORK.md)
+
+If you have not added the `mesteriis` marketplace yet, run this once.
 
 ```sh
-bb plugin install ./packages/bb-plugin-docker
+bb marketplace add git:github.com/avm-bb/bb-marketplace@main
+```
+
+Install the plugin from that marketplace.
+
+```sh
+bb plugin install docker@mesteriis
 ```
 
 ## Architecture
@@ -101,4 +111,3 @@ Rebuild the package with `bb plugin build` after changing `host.ts`.
 - multi-host selection
 - interactive `exec -it`
 - plugin settings
-

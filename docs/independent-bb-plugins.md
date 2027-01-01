@@ -1,6 +1,6 @@
-# Independent BB plugins
+# Independent BB plugins — historical installation inventory
 
-These packages retain their upstream IDs and branding and are not part of the Makosh application. No GitHub forks or releases were published.
+This snapshot describes an earlier migration. For current plugin names, installation sources and working branches, use the [marketplace README](../README.md) and [source registry](../subtrees.json).
 
 ## Requested plugins
 

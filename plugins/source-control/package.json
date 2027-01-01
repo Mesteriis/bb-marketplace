@@ -5,11 +5,10 @@
   "description": "One Change per branch: local checkout state and its GitHub pull request, read once and shown everywhere in bb.",
   "license": "MIT",
   "author": "Scott Sunarto",
-  "homepage": "https://github.com/smsunarto/bb-plugins/tree/main/plugins/source-control",
+  "homepage": "https://github.com/avm-bb/makosh-source-control/tree/main#readme",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/smsunarto/bb-plugins.git",
-    "directory": "plugins/source-control"
+    "url": "git+https://github.com/avm-bb/makosh-source-control.git"
   },
   "type": "module",
   "engines": {
@@ -17,7 +16,7 @@
     "bbPluginSdk": ">=0.6.132"
   },
   "bb": {
-    "name": "Source Control",
+    "name": "Makosh Source Control",
     "description": "Each thread's branch and pull request as one Change: checkout state from its host, pull request state from GitHub.",
     "branding": {
       "icon": "./assets/icon.svg",
@@ -70,10 +69,13 @@
   "devDependencies": {
     "@pierre/diffs": "^1.2.9",
     "@testing-library/react": "16.3.2",
+    "@types/better-sqlite3": "7.6.13",
     "@types/node": "^22.0.0",
     "@types/react": "^19.0.0",
     "@types/react-dom": "^19.0.0",
     "better-sqlite3": "^12.0.0",
+    "cron-parser": "5.10.6",
+    "hono": "4.13.18",
     "jsdom": "25.0.1",
     "lightningcss": "1.33.0",
     "react": "19.2.8",

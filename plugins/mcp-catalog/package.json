@@ -59,7 +59,7 @@
   "license": "MIT",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/Mesteriis/makosh-bb.git",
+    "url": "git+https://github.com/avm-bb/bb-marketplace.git",
     "directory": "plugins/mcp-catalog"
   }
 }

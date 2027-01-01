@@ -92,5 +92,5 @@ Gmail API or OAuth, semantic search.
 
 ## Source
 
-Requires BB 0.49 or later. MIT, https://github.com/Mesteriis/bb-makosh-mail,
+BB 0.49+. MIT, https://github.com/avm-bb/bb-marketplace/tree/main/plugins/mail,
 with parts ported from Velo (Apache-2.0).

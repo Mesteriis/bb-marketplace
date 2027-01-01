@@ -4,7 +4,7 @@
  */
 
 /** The default templates repository and branch. */
-export const defaultTemplates = {repository: "Mesteriis/makosh-scaffolds", branch: "main"};
+export const defaultTemplates = {repository: "avm-bb/makosh-scaffolds", branch: "main"};
 
 /** owner/name as GitHub allows them. */
 export const validRepository = (value: string) => /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})\/[A-Za-z0-9._-]{1,100}$/.test(value) && !/\/\.{1,2}$/.test(value);

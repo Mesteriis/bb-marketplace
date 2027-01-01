@@ -1,6 +1,26 @@
-# Dictation Shortcuts
+# Makosh Dictation Shortcuts
 
 A small BB plugin controlling BB's existing voice input. Installed and checked on BB 0.46.1 / Plugin SDK 0.6.49. No new transcription service, API key, microphone recorder, audio storage, or streaming.
+
+## Git and installation
+
+The [avm-bb](https://github.com/avm-bb) organization maintains this version. The [plugin source](https://github.com/avm-bb/bb-marketplace/tree/main/plugins/dictation-shortcuts) is on the `main` branch of [bb-marketplace](https://github.com/avm-bb/bb-marketplace). BB still uses `dictation-shortcuts` for commands and settings.
+
+[Working branch](https://github.com/avm-bb/makosh-dictation-shortcuts/tree/marketplace/dictation-shortcuts) · [Upstream](https://github.com/architawr/bb-plugin-dictation-shortcuts) · [Fork notes](https://github.com/avm-bb/bb-marketplace/blob/main/plugins/dictation-shortcuts/LOCAL_FORK.md)
+
+If you have not added the `mesteriis` marketplace yet, run this once.
+
+```sh
+bb marketplace add git:github.com/avm-bb/bb-marketplace@main
+```
+
+Install the plugin from that marketplace.
+
+```sh
+bb plugin install dictation-shortcuts@mesteriis
+```
+
+## Keyboard controls
 
 - **Hold Space (300 ms)** in the chat editor to record; release to stop and transcribe into the draft. A short tap inserts one normal space.
 - **Enter while still holding Space**: stop, transcribe and send in one step, using BB's own *Send voice input* recorder control. Releasing Space afterwards does nothing extra.
@@ -14,11 +34,7 @@ A small BB plugin controlling BB's existing voice input. Installed and checked o
 
 The toggle is rebindable under Settings → Keyboard, command `plugin:dictation-shortcuts/toggle`.
 
-## Install
-
-```sh
-bb plugin install git:https://github.com/architawr/bb-plugin-dictation-shortcuts.git@^0.3.0
-```
+## Requirements
 
 Requires an available voice service in **Settings → AI services → Voice input**. The plugin uses that service; its existing account requirements and charges still apply.
 

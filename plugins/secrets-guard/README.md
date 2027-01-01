@@ -4,6 +4,22 @@
 файлов Claude Code на 10, 30 или 60 минут — для этого чата, для чата с
 субтредами или глобально.
 
+## Git и установка
+
+Эту версию поддерживает организация [avm-bb](https://github.com/avm-bb). [Исходники плагина](https://github.com/avm-bb/bb-marketplace/tree/main/plugins/secrets-guard) находятся в [bb-marketplace](https://github.com/avm-bb/bb-marketplace) в ветке `main`.
+
+Если магазин `mesteriis` ещё не подключён, добавьте его один раз.
+
+```sh
+bb marketplace add git:github.com/avm-bb/bb-marketplace@main
+```
+
+Установите плагин из этого магазина.
+
+```sh
+bb plugin install makosh-secrets-guard@mesteriis
+```
+
 ## Окно
 
 - Закрыто: строка «Кому» (сегменты «Этот чат», «С субтредами», «Глобально») и

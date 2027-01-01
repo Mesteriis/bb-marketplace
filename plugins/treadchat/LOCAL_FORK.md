@@ -1,18 +1,36 @@
 # Plugin provenance
 
+Maintained repository: https://github.com/avm-bb/makosh-treadchat
+
+Branch: `main`
+
+Marketplace: [avm-bb/bb-marketplace](https://github.com/avm-bb/bb-marketplace/tree/main/plugins/treadchat)
+
 Upstream: https://github.com/smsunarto/bb-plugins
 
 Upstream directory: `plugins/genui`
 
-Base revision: `fc12842e87495f2a6370dbc0d21893e49b27a258`
+Base revision: [bcdff7af843a5543faadd710a20b87b703c4505f](https://github.com/smsunarto/bb-plugins/tree/bcdff7af843a5543faadd710a20b87b703c4505f/plugins/genui)
 
-Maintained fork: https://github.com/Mesteriis/smsunarto-bb-plugins
+## Review upstream changes
 
-Branch: `marketplace/genui`
+Run the first command once in a fresh clone. Existing clones can check the URL with `git remote get-url upstream`.
+
+```sh
+git remote add upstream https://github.com/smsunarto/bb-plugins.git
+git fetch --no-tags upstream main
+split=$(git subtree split --prefix=plugins/genui upstream/main)
+git log --oneline HEAD.."$split"
+git diff HEAD..."$split"
+```
+
+Review the split history before integrating it on a topic branch. Keep local changes and test the package before updating the marketplace.
+
+## Import history
 
 Imported into `bb-marketplace/plugins/genui` with git subtree and moved to `plugins/treadchat` on 2026-12-07.
 
-Rebranding (the owner's decision of 2026-12-07, an exception to the rule that imported plugins keep their branding): the plugin is published as Makosh TreadChat, id `makosh-treadchat` (package `bb-plugin-makosh-treadchat`), CLI `bb treadchat`, gallery "TreadChat Gallery". It took the id of the earlier Makosh TreadChat thread-workspace plugin, which was deleted. Upstream authors, the Apache-2.0 license and notices are retained; the in-app `genui.*` API, the `ui`/`app` fences and the fork branch `marketplace/genui` keep their names.
+Rebranding (the owner's decision of 2026-12-07, an exception to the rule that imported plugins keep their branding): the plugin is published as Makosh TreadChat, id `makosh-treadchat` (package `bb-plugin-makosh-treadchat`), CLI `bb treadchat`, gallery "TreadChat Gallery". It took the id of the earlier Makosh TreadChat thread-workspace plugin, which was deleted. Upstream authors, the Apache-2.0 license and notices are retained; the in-app `genui.*` API, the `ui`/`app` fences and the legacy import history keep their names.
 
 When Source Control is absent, Changes reads the reply thread's working tree
 through Makosh Git's read-only threadChanges RPC. The file list, scoped

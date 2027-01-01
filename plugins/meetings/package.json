@@ -7,7 +7,7 @@
     "bbPluginSdk": ">=0.6.37"
   },
   "bb": {
-    "name": "Meetings",
+    "name": "Makosh Meetings",
     "description": "Record Zoom, Google Meet, Telemost and Jitsi (bot on Linux, or local recording on macOS Apple silicon) with local transcription, summary templates, action items and MCP.",
     "branding": {
       "icon": "./assets/icon.svg"
@@ -56,10 +56,10 @@
   "description": "Multi-platform meeting notetaker for bb: Zoom, Google Meet, Telemost and Jitsi (Linux bot + macOS local recording); local transcription, templates, analysis, Q&A and MCP.",
   "license": "MIT",
   "author": "AiXenix (https://aixenix.com)",
-  "homepage": "https://github.com/AiXenix/bb-plugin-meetings#readme",
+  "homepage": "https://github.com/avm-bb/makosh-meetings/tree/marketplace/meetings#readme",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/AiXenix/bb-plugin-meetings.git"
+    "url": "git+https://github.com/avm-bb/makosh-meetings.git"
   },
   "files": [
     "dist/",
@@ -115,6 +115,6 @@
     "test:platforms": "node --test runtime/bot/platform-adapters.browser.test.mjs"
   },
   "bugs": {
-    "url": "https://github.com/AiXenix/bb-plugin-meetings/issues"
+    "url": "https://github.com/avm-bb/bb-marketplace/issues"
   }
 }

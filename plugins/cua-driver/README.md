@@ -1,4 +1,4 @@
-# Computer Use for bb
+# Makosh Computer Use
 
 Computer use for [bb](https://getbb.app) agents, powered by
 [Cua Driver](https://cua.ai/docs) from Cua AI, Inc.
@@ -12,6 +12,24 @@ Driver everywhere, or turn it off.
 
 This is a community plugin. It is not affiliated with or endorsed by Cua AI,
 Inc. or the bb team. See [NOTICE.md](NOTICE.md) for attribution.
+
+## Git and installation
+
+The [avm-bb](https://github.com/avm-bb) organization maintains this version. The [plugin source](https://github.com/avm-bb/bb-marketplace/tree/main/plugins/cua-driver) is on the `main` branch of [bb-marketplace](https://github.com/avm-bb/bb-marketplace). BB still uses `cua-driver` for commands and settings.
+
+[Upstream](https://github.com/juanbermudez/bb-plugin-cua-driver) · [Fork notes](https://github.com/avm-bb/bb-marketplace/blob/main/plugins/cua-driver/LOCAL_FORK.md)
+
+If you have not added the `mesteriis` marketplace yet, run this once.
+
+```sh
+bb marketplace add git:github.com/avm-bb/bb-marketplace@main
+```
+
+Install the plugin from that marketplace.
+
+```sh
+bb plugin install cua-driver@mesteriis
+```
 
 ## What you get
 
@@ -49,13 +67,7 @@ Inc. or the bb team. See [NOTICE.md](NOTICE.md) for attribution.
 
   Install docs: <https://cua.ai/docs/how-to-guides/driver/install>.
 
-## Install
-
-```sh
-bb plugin install https://github.com/juanbermudez/bb-plugin-cua-driver
-# or pin a release range
-bb plugin install git:https://github.com/juanbermudez/bb-plugin-cua-driver.git@^0.1.0
-```
+## Local development
 
 From a checkout:
 

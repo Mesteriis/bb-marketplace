@@ -2,6 +2,11 @@
 import { readFileSync, existsSync } from "node:fs";
 import { resolve, join } from "node:path";
 import { fileURLToPath } from "node:url";
+
+const revision = /^[a-f0-9]{40}$/;
+const repository = /^https:\/\/github\.com\/[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+\.git$/;
+const isPluginId = value => typeof value === "string" && /^[a-z0-9][a-z0-9-]*$/.test(value);
+
 export function validateSubtrees(root) {
   const read = (p) => JSON.parse(readFileSync(join(root, p), "utf8"));
   const registry = read("subtrees.json");
@@ -12,18 +17,34 @@ export function validateSubtrees(root) {
   for (const p of registry.plugins) {
     if (seen.has(p.id)) problems.push(`duplicate subtree: ${p.id}`);
     seen.add(p.id);
-    if (p.prefix !== `plugins/${p.id}`) problems.push(`invalid prefix: ${p.id}`);
-    if (!/^https:\/\/github\.com\/Mesteriis\/[A-Za-z0-9_.-]+\.git$/.test(p.fork)) problems.push(`invalid maintained fork: ${p.id}`);
-    if (!/^https:\/\/github\.com\/[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+\.git$/.test(p.upstream)) problems.push(`invalid upstream: ${p.id}`);
-    if (p.branch !== `marketplace/${p.id}`) problems.push(`invalid maintained branch: ${p.id}`);
-    if (!/^[a-f0-9]{40}$/.test(p.commit)) problems.push(`invalid commit: ${p.id}`);
-    for (const remote of [p.remote, p.upstreamRemote]) {
-      if (!/^(plugin|upstream)-[a-z0-9-]+$/.test(remote) || remotes.has(remote)) problems.push(`invalid or duplicate remote: ${remote}`);
+    const validPrefix = isPluginId(p.id) && p.prefix === `plugins/${p.id}`;
+    if (!validPrefix) problems.push(`invalid prefix: ${p.id}`);
+    const entry = catalog.plugins.find((item) => item.source?.git?.subdir === p.prefix);
+    if (entry && !/^Makosh \S/.test(entry.displayName)) problems.push(`missing Makosh display name: ${p.id}`);
+    const standalone = p.maintenance === "standalone";
+    const aggregate = p.maintenance === "aggregate";
+    if (!standalone && !aggregate && p.maintenance !== "fork") problems.push(`invalid maintenance mode: ${p.id}`);
+    if (aggregate) {
+      if ("fork" in p || "remote" in p || "branch" in p) problems.push(`aggregate has a maintained remote: ${p.id}`);
+    } else {
+      const repo = isPluginId(entry?.id) && `makosh-${entry.id.replace(/^makosh-/, "")}`;
+      if (!repo || p.fork !== `https://github.com/avm-bb/${repo}.git`) problems.push(`invalid maintained fork: ${p.id}`);
+      if (p.branch !== (standalone ? "main" : `marketplace/${p.id}`)) problems.push(`invalid maintained branch: ${p.id}`);
+    }
+    if (!repository.test(p.upstream)) problems.push(`invalid upstream: ${p.id}`);
+    const validDirectory = standalone
+      ? typeof p.upstreamSubdir === "string" && p.upstreamSubdir.split("/").every(part => /^[a-zA-Z0-9_-][a-zA-Z0-9_.-]*$/.test(part))
+      : p.upstreamSubdir === ".";
+    if (!validDirectory) problems.push(`invalid upstream directory: ${p.id}`);
+    if (!revision.test(p.upstreamRevision)) problems.push(`invalid upstream revision: ${p.id}`);
+    if (!revision.test(p.commit)) problems.push(`invalid commit: ${p.id}`);
+    for (const role of aggregate ? ["upstream"] : ["plugin", "upstream"]) {
+      const remote = role === "plugin" ? p.remote : p.upstreamRemote;
+      if (remote !== `${role}-${p.id}` || remotes.has(remote)) problems.push(`invalid or duplicate remote: ${remote}`);
       remotes.add(remote);
     }
-    if (!existsSync(join(root, p.prefix, "package.json"))) problems.push(`missing package: ${p.id}`);
-    const entry = catalog.plugins.find((entry) => entry.source?.git?.subdir === p.prefix);
-    if (!entry || entry.source.git.ref !== "main" || entry.source.git.url !== "https://github.com/Mesteriis/bb-marketplace.git") problems.push(`missing maintained catalog source: ${p.id}`);
+    if (!validPrefix || !existsSync(join(root, p.prefix, "package.json"))) problems.push(`missing package: ${p.id}`);
+    if (!entry || entry.source.git.ref !== "main" || entry.source.git.url !== "https://github.com/avm-bb/bb-marketplace.git") problems.push(`missing maintained catalog source: ${p.id}`);
   }
   return problems;
 }

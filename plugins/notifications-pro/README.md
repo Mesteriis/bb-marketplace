@@ -1,9 +1,27 @@
-# Notifications Pro
+# Makosh Notifications Pro
 
 Standalone BB plugin for desktop notifications, Dock/app badge counts, phone
 Web Push (home-screen PWA), and an in-app notification center. Separate from
 [Sidebar Pro](https://github.com/kr3t3n/bb-plugin-sidebar-pro). Optional mute
 integration with [Labels Pro](https://github.com/kr3t3n/bb-plugin-labels-pro).
+
+## Git and installation
+
+The [avm-bb](https://github.com/avm-bb) organization maintains this version. The [plugin source](https://github.com/avm-bb/bb-marketplace/tree/main/plugins/notifications-pro) is on the `main` branch of [bb-marketplace](https://github.com/avm-bb/bb-marketplace). BB still uses `notifications-pro` for commands and settings.
+
+[Upstream](https://github.com/kr3t3n/bb-plugin-notifications-pro) · [Fork notes](https://github.com/avm-bb/bb-marketplace/blob/main/plugins/notifications-pro/LOCAL_FORK.md)
+
+If you have not added the `mesteriis` marketplace yet, run this once.
+
+```sh
+bb marketplace add git:github.com/avm-bb/bb-marketplace@main
+```
+
+Install the plugin from that marketplace.
+
+```sh
+bb plugin install notifications-pro@mesteriis
+```
 
 ## Features
 

@@ -6,8 +6,14 @@
     "bb": ">=0.38",
     "bbPluginSdk": ">=0.4.6"
   },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/avm-bb/bb-marketplace.git",
+    "directory": "plugins/image-preview"
+  },
+  "homepage": "https://github.com/avm-bb/bb-marketplace/tree/main/plugins/image-preview#readme",
   "bb": {
-    "name": "Image Preview",
+    "name": "Makosh Image Preview",
     "description": "Turn chat images into compact previews with an accessible click-to-expand lightbox.",
     "branding": {
       "icon": "Image"

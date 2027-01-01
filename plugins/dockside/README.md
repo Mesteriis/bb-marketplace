@@ -5,7 +5,7 @@
   <img src="assets/logo.svg" width="72" height="72" alt="" />
 </picture>
 
-# Dockside
+# Makosh Dockside
 
 **Stable projects, clear attention, inline agents.**
 
@@ -38,6 +38,24 @@ states.
 
 You clear the list with two email verbs: **snooze** a thread until a wake time, or
 **settle** it when you are done. Both shelves collapse to one counted header.
+
+## Git and installation
+
+The [avm-bb](https://github.com/avm-bb) organization maintains this version. The [plugin source](https://github.com/avm-bb/bb-marketplace/tree/main/plugins/dockside) is on the `main` branch of [bb-marketplace](https://github.com/avm-bb/bb-marketplace). BB still uses `dockside` for commands and settings.
+
+[Standalone repository](https://github.com/avm-bb/makosh-dockside/tree/main) · [Upstream](https://github.com/MateoCerquetella/bb-plugins/tree/main/plugins/dockside) · [Fork notes](https://github.com/avm-bb/bb-marketplace/blob/main/plugins/dockside/LOCAL_FORK.md)
+
+If you have not added the `mesteriis` marketplace yet, run this once.
+
+```sh
+bb marketplace add git:github.com/avm-bb/bb-marketplace@main
+```
+
+Install the plugin from that marketplace.
+
+```sh
+bb plugin install dockside@mesteriis
+```
 
 ## Dockside in action
 
@@ -74,45 +92,6 @@ installation when updating to avoid showing two strips.
 <p align="center">
   <img src="docs/media/dockside-subagents.png" alt="Expanded Dockside release family with three child agents and Codex, Claude, and Codex provider marks" width="634" />
 </p>
-
-## Install
-
-Dockside is available as an immutable Git release. Install the compatible range
-from the reviewed monorepo subdirectory:
-
-```sh
-bb plugin install git:https://github.com/MateoCerquetella/bb-plugins.git@^0.1.0 \
-  --subdirectory plugins/dockside \
-  --tag-prefix dockside/
-```
-
-The range currently resolves [`dockside/v0.1.8`](https://github.com/MateoCerquetella/bb-plugins/tree/dockside/v0.1.8),
-which adds workspace grouping by Projects, Status, or Environment, the Failed
-filter, and per-project filtering on top of mobile active-thread navigation.
-The [BB Community marketplace entry](https://github.com/get-bb/marketplace/pull/162)
-is live, so you can also install Dockside by name:
-
-```sh
-bb plugin install dockside
-```
-
-The Git command above remains the source-verifiable install path. Do not use the
-unrelated npm package with the same name.
-
-**For development from source** — clone the repo and install the plugin as a
-local path source:
-
-```sh
-git clone https://github.com/mateocerquetella/bb-plugins.git
-cd bb-plugins
-bun install
-bun run --filter 'bb-plugin-dockside' build
-bb plugin install ./plugins/dockside
-```
-
-The source-development path needs Bun and the `bb` CLI. The release command does
-not: BB resolves the monorepo plugin through `--subdirectory` and builds the
-selected immutable tag through its normal managed install pipeline.
 
 ## Requirements
 
@@ -255,12 +234,14 @@ silhouette rather than in brand color — by design.
 
 ## Develop from source
 
-Install from source as shown under [Install](#install), then check a change
-with:
+From the plugin directory in a local checkout, run the following commands.
 
 ```sh
-bun run --filter 'bb-plugin-dockside' typecheck
-bun run --filter 'bb-plugin-dockside' test
+npm ci
+npm run typecheck
+npm test
+npm run build
+bb plugin install .
 ```
 
 The test script needs Node 22.6+.

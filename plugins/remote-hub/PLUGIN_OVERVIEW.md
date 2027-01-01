@@ -36,4 +36,4 @@ Cmd+V types the clipboard (RDP, VM). No remote resize, Kerberos. NLA, strict TLS
 
 ## Source
 
-Requires BB 0.49 or later. MIT licensed at https://github.com/Mesteriis/makosh-bb.
+Requires BB 0.49 or later. MIT licensed at https://github.com/avm-bb/bb-marketplace/tree/main/plugins/remote-hub.

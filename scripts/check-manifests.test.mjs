@@ -84,3 +84,16 @@ test("an OCI package may not declare variables that change the docker command", 
   assert.doesNotMatch(checkCollection(dockerCollection("oci", undefined, [{ name: "API_KEY" }])), /запрещена/);
   assert.doesNotMatch(checkCollection(dockerCollection("npm", undefined, [{ name: "HOME" }])), /запрещена/);
 });
+
+test("the BB catalog accepts the organization source and rejects the previous owner", () => {
+  const check = (url) => checkCollection({
+    "subtrees.json": JSON.stringify({plugins: [{prefix:"plugins/demo"}]}),
+    ".bb/plugins.json": JSON.stringify({plugins: [{name:"demo", source:"./plugins/demo"}]}),
+    "plugins/demo/package.json": JSON.stringify({name:"bb-plugin-demo", version:"1.0.0", bb:{name:"Demo", description:"Example"}}),
+    "marketplace.json": JSON.stringify({name:"mesteriis", plugins: [{
+      id:"demo", displayName:"Demo", description:"Example", source:{git:{url,ref:"main",subdir:"plugins/demo"}},
+    }]}),
+  });
+  assert.equal(check("https://github.com/avm-bb/bb-marketplace.git"), "");
+  assert.match(check("https://github.com/Mesteriis/bb-marketplace.git"), /source must point to the maintained aggregate/);
+});

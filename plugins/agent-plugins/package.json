@@ -10,8 +10,13 @@
     "bb": ">=0.44",
     "bbPluginSdk": ">=0.5.29"
   },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/avm-bb/makosh-agent-plugins.git"
+  },
+  "homepage": "https://github.com/avm-bb/makosh-agent-plugins/tree/main#readme",
   "bb": {
-    "name": "Agent Plugins",
+    "name": "Makosh Agent Plugins",
     "description": "Install Agent Plugins (skills + MCP) once; flow to every provider.",
     "branding": {
       "icon": "Puzzle"

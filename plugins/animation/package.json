@@ -5,15 +5,17 @@
   "license": "MIT",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/MacHatter1/bb-plugin-animation.git"
+    "url": "git+https://github.com/avm-bb/bb-marketplace.git",
+    "directory": "plugins/animation"
   },
   "type": "module",
   "engines": {
     "bb": ">=0.43",
     "bbPluginSdk": ">=0.4.88"
   },
+  "homepage": "https://github.com/avm-bb/bb-marketplace/tree/main/plugins/animation#readme",
   "bb": {
-    "name": "Animation",
+    "name": "Makosh Animation",
     "description": "Play technical diagrams as a sequence of beats, then export a looping HTML page.",
     "branding": {
       "icon": "./assets/icon.svg"

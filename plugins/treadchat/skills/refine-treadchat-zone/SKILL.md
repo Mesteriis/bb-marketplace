@@ -1,6 +1,6 @@
 ---
 name: refine-treadchat-zone
-description: Use when the TreadChat zone ("Waiting for you") fell short in this thread and the owner wants it improved, such as "the zone should have shown this", "why didn't that show above the composer", "the view can't do what I need", "file feedback on the zone", or "refine treadchat zone". Works out what went wrong, offers alternatives, and files an anonymized issue on Mesteriis/bb-marketplace.
+description: Use when the TreadChat zone ("Waiting for you") fell short in this thread and the owner wants it improved, such as "the zone should have shown this", "why didn't that show above the composer", "the view can't do what I need", "file feedback on the zone", or "refine treadchat zone". Works out what went wrong, offers alternatives, and files an anonymized issue on avm-bb/bb-marketplace.
 ---
 <!-- Adapted from Impromptu UI (MIT, Daniel Bachhuber): skills/refine-impromptu-ui/SKILL.md -->
 
@@ -81,7 +81,7 @@ own issue, and link each to the others in its list of alternatives.
 ## 3. Check for an existing issue
 
 ```bash
-gh issue list -R Mesteriis/bb-marketplace --state all --search "<keywords>" --limit 10
+gh issue list -R avm-bb/bb-marketplace --state all --search "<keywords>" --limit 10
 ```
 
 Try two or three phrasings of the change itself, such as "select several
@@ -131,7 +131,7 @@ looking for anything that came from the thread rather than from you.
 Once the user confirms:
 
 ```bash
-gh issue create -R Mesteriis/bb-marketplace \
+gh issue create -R avm-bb/bb-marketplace \
   --title "<title>" --body-file <draft.md> --label <enhancement|bug>
 ```
 
@@ -147,5 +147,5 @@ If `gh` is not installed or not signed in, give the user a link that opens
 the form already filled in instead:
 
 ```
-https://github.com/Mesteriis/bb-marketplace/issues/new?title=<url-encoded title>&body=<url-encoded body>&labels=<label>
+https://github.com/avm-bb/bb-marketplace/issues/new?title=<url-encoded title>&body=<url-encoded body>&labels=<label>
 ```

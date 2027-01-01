@@ -2,7 +2,7 @@
 
 <img src="docs/logo.svg" width="96" height="96" alt="Animation logo">
 
-# Animation
+# Makosh Animation
 
 ### Explain how a system behaves, one beat at a time.
 
@@ -14,7 +14,7 @@ Play it in BB, embed it in chat, or export one HTML page to share.
 ![Plugin SDK ≥ 0.4.88](https://img.shields.io/badge/plugin%20sdk-%E2%89%A5%200.4.88-1e3a8a)
 ![TypeScript](https://img.shields.io/badge/TypeScript-strict-3178c6?logo=typescript&logoColor=white)
 
-[Features](#features) · [Install](#install) · [Where to find it](#where-to-find-it) · [How it works](#how-it-works) · [CLI](#cli) · [Development](#development)
+[Features](#features) · [Install](#git-and-installation) · [Where to find it](#where-to-find-it) · [How it works](#how-it-works) · [CLI](#cli) · [Development](#development)
 
 <br>
 
@@ -26,6 +26,24 @@ Play it in BB, embed it in chat, or export one HTML page to share.
 
 > [!NOTE]
 > The screenshots are real BB captures populated with fictional demo data.
+
+## Git and installation
+
+The [avm-bb](https://github.com/avm-bb) organization maintains this version. The [plugin source](https://github.com/avm-bb/bb-marketplace/tree/main/plugins/animation) is on the `main` branch of [bb-marketplace](https://github.com/avm-bb/bb-marketplace). BB still uses `animation` for commands and settings.
+
+[Upstream](https://github.com/MacHatter1/bb-plugin-animation) · [Fork notes](https://github.com/avm-bb/bb-marketplace/blob/main/plugins/animation/LOCAL_FORK.md)
+
+If you have not added the `mesteriis` marketplace yet, run this once.
+
+```sh
+bb marketplace add git:github.com/avm-bb/bb-marketplace@main
+```
+
+Install the plugin from that marketplace.
+
+```sh
+bb plugin install animation@mesteriis
+```
 
 ## The problem
 
@@ -120,21 +138,17 @@ a worked example to copy.
 </table>
 </div>
 
-## Install
+## Getting started
 
-```sh
-bb plugin install git:https://github.com/MacHatter1/bb-plugin-animation --yes
-```
-
-That's it. Open any `.scene.json` file, or create one from a thread's
+Open any `.scene.json` file, or create one from a thread's
 **Actions → New animation**.
 
 <details>
 <summary><b>Install from a local clone</b></summary>
 
 ```sh
-git clone https://github.com/MacHatter1/bb-plugin-animation
-cd bb-plugin-animation
+git clone https://github.com/avm-bb/bb-marketplace.git
+cd bb-marketplace/plugins/animation
 npm install && bb plugin build
 bb plugin install path:$PWD --yes
 ```

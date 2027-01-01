@@ -47,7 +47,7 @@
   "description": "Task-focused sidebar with branch snoozing, subthread status, plan progress and a project notes tab for Makosh Notes.",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/Mesteriis/makosh-bb.git",
+    "url": "git+https://github.com/avm-bb/bb-marketplace.git",
     "directory": "plugins/sidebar"
   }
 }

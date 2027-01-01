@@ -4,6 +4,22 @@ A focused task board for [BB](https://github.com/get-bb/bb): persistent local
 tasks plus Jira Cloud and Jira Server/Data Center issues, in one List and
 Kanban view.
 
+## Git and installation
+
+The [avm-bb](https://github.com/avm-bb) organization maintains this version. The [plugin source](https://github.com/avm-bb/bb-marketplace/tree/main/plugins/taskboard) is on the `main` branch of [bb-marketplace](https://github.com/avm-bb/bb-marketplace).
+
+If you have not added the `mesteriis` marketplace yet, run this once.
+
+```sh
+bb marketplace add git:github.com/avm-bb/bb-marketplace@main
+```
+
+Install the plugin from that marketplace.
+
+```sh
+bb plugin install makosh-taskboard@mesteriis
+```
+
 ## What it does
 
 - **Local task CRUD** — create, edit, move and delete tasks that persist in the

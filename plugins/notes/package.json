@@ -33,7 +33,7 @@
   "license": "MIT",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/Mesteriis/bb-marketplace.git",
+    "url": "git+https://github.com/avm-bb/bb-marketplace.git",
     "directory": "plugins/notes"
   },
   "scripts": {

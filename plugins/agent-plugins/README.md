@@ -1,6 +1,4 @@
-# Agent Plugins for BB
-
-> Install from the [BB Community marketplace](https://github.com/get-bb/marketplace/pull/84) (entry pending review).
+# Makosh Agent Plugins
 
 Install [Agent Plugins](https://agent-plugins.org) once in BB and use them everywhere — skills become `/skill` commands and MCP capabilities flow to Codex and other BB providers through one canonical bridge.
 
@@ -8,26 +6,29 @@ This is the Agent Plugins/spec-plugin integration for BB. It is not a Claude mar
 
 Supports local paths, Git, and npm. MCP stdio, Streamable HTTP, and legacy SSE are handled by the official `@modelcontextprotocol/client` SDK.
 
+## Git and installation
+
+The [avm-bb](https://github.com/avm-bb) organization maintains this version. The [plugin source](https://github.com/avm-bb/bb-marketplace/tree/main/plugins/agent-plugins) is on the `main` branch of [bb-marketplace](https://github.com/avm-bb/bb-marketplace). BB still uses `agent-plugins` for commands and settings.
+
+[Standalone repository](https://github.com/avm-bb/makosh-agent-plugins/tree/main) · [Upstream](https://github.com/patleeman/bb-plugins/tree/main/packages/bb-plugin-agent-plugins) · [Fork notes](https://github.com/avm-bb/bb-marketplace/blob/main/plugins/agent-plugins/LOCAL_FORK.md)
+
+If you have not added the `mesteriis` marketplace yet, run this once.
+
+```sh
+bb marketplace add git:github.com/avm-bb/bb-marketplace@main
+```
+
+Install the plugin from that marketplace.
+
+```sh
+bb plugin install agent-plugins@mesteriis
+```
+
 ## Staged preview
 
 ![Live BB screenshot of the Agent Plugins manager](assets/staged-preview.png)
 
 Captured from the running BB application with a live installed-plugin record.
-
-## Install
-
-```sh
-# from the bb-plugins workspace
-pnpm install
-bb plugin build packages/bb-plugin-agent-plugins
-bb plugin install ./packages/bb-plugin-agent-plugins --yes
-```
-
-Or install directly from git:
-
-```sh
-bb plugin install git:https://github.com/patleeman/bb-plugins.git --subdirectory packages/bb-plugin-agent-plugins --yes
-```
 
 ## Use
 
@@ -90,7 +91,7 @@ Implements Agent Plugins 1.0.0 + 1.1.0 draft (tolerant closed `plugin.json`, per
 ## Development
 
 ```sh
-pnpm --filter bb-plugin-agent-plugins typecheck
-pnpm --filter bb-plugin-agent-plugins test
-bb plugin build packages/bb-plugin-agent-plugins
+npm ci
+npm run check
+npm run build
 ```

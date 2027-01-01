@@ -41,6 +41,7 @@ test("the pages answer with what a reviewer looks for", async () => {
   assert.ok(html.includes('<meta name="google-site-verification" content="abc123">'));
   assert.ok(html.includes('href="/privacy"'));
   assert.ok(html.includes("Mail &lt;b&gt;inside&lt;/b&gt; BB"));
+  assert.ok(html.includes('href="https://github.com/avm-bb/bb-marketplace"'));
   assert.ok(html.includes("by Ann &amp; Co"));
   const privacy = await (await fetch(`${base}/privacy/`)).text();
   assert.ok(privacy.includes("Google API Services User Data Policy"));

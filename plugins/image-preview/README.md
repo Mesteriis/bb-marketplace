@@ -1,4 +1,4 @@
-# Image Preview
+# Makosh Image Preview
 
 `bb-plugin-image-preview` turns images in BB chat messages into compact,
 clickable thumbnails. Click or press Enter/Space on a thumbnail to open a
@@ -10,7 +10,25 @@ are left unchanged. Local image links into the open thread’s storage load thro
 BB’s thread file endpoint. Other local files keep their normal open-file action.
 If a thumbnail cannot load, the original link remains available.
 
-## Install
+## Git and installation
+
+The [avm-bb](https://github.com/avm-bb) organization maintains this version. The [plugin source](https://github.com/avm-bb/bb-marketplace/tree/main/plugins/image-preview) is on the `main` branch of [bb-marketplace](https://github.com/avm-bb/bb-marketplace). BB still uses `image-preview` for commands and settings.
+
+[Upstream](https://github.com/Dwite/bb-plugin-image-preview) · [Fork notes](https://github.com/avm-bb/bb-marketplace/blob/main/plugins/image-preview/LOCAL_FORK.md)
+
+If you have not added the `mesteriis` marketplace yet, run this once.
+
+```sh
+bb marketplace add git:github.com/avm-bb/bb-marketplace@main
+```
+
+Install the plugin from that marketplace.
+
+```sh
+bb plugin install image-preview@mesteriis
+```
+
+## Local development
 
 ```sh
 npm install

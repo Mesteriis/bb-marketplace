@@ -1,6 +1,7 @@
 # Releasing
 
-Each plugin is released on its own, from a Git tag named `<plugin>/vX.Y.Z`
+The `mesteriis` marketplace follows `main` in [avm-bb/bb-marketplace](https://github.com/avm-bb/bb-marketplace).
+A separately tagged release uses a Git tag named `<plugin>/vX.Y.Z`
 (for example `mail/v0.1.0`). BB reads these tags directly: a user who installed
 a range such as `^0.1.0` gets the highest tag the range allows, and
 `bb plugin update` moves them forward.
@@ -16,8 +17,8 @@ plugin if the tag later moves, so fix a bad release with a new version.
    version and date.
 3. If the short description or the surfaces changed, update `bb.description`,
    `PLUGIN_OVERVIEW.md`, and the entry in `marketplace.json` together.
-4. If the new version leaves the catalog range (a `0.x` minor bump does),
-   widen `source.git.range` in `marketplace.json`.
+4. Check that the catalog entry points to the package directory on `main`.
+   Keep its installed ID stable when changing the display name.
 5. Run the checks:
 
    ```sh
@@ -38,27 +39,20 @@ publishes a GitHub release with generated notes.
 
 ## Where users install from
 
-- **Git, directly.**
+Add the marketplace once, then use a catalog ID with `@mesteriis`.
 
-  ```sh
-  bb plugin install git:https://github.com/Mesteriis/makosh-bb.git@^0.1.0 --plugin mail --tag-prefix mail/
-  ```
+```sh
+bb marketplace add git:github.com/avm-bb/bb-marketplace@main
+bb plugin install makosh-mail@mesteriis
+```
 
-- **The Makosh marketplace.** `marketplace.json` at the repository root is a
-  BB marketplace named `makosh`. It lists every plugin with its tag range, so
-  a release inside the range needs no catalog change.
+For a direct Git installation of Mail, select its directory in the same repository.
 
-  ```sh
-  bb marketplace add git:github.com/Mesteriis/makosh-bb@main
-  bb plugin install makosh-mail@makosh
-  ```
+```sh
+bb plugin install git:https://github.com/avm-bb/bb-marketplace.git@main --subdirectory plugins/mail
+```
 
-- **The BB Community marketplace.** A plugin gets there through a pull request
-  to <https://github.com/get-bb/marketplace>, prepared with BB's
-  `submit-a-plugin` skill. Each entry needs a category, a vendored icon,
-  screenshots at least 1200 pixels wide, and a copy of `PLUGIN_OVERVIEW.md`.
-  Submit a plugin once it does something a user would install it for; no
-  Makosh plugin has been submitted yet.
+These are alternative sources for the same plugin. Check an existing installation with `bb plugin source makosh-mail` before changing its source. Publishing here does not submit a plugin to the [BB Community marketplace](https://github.com/get-bb/marketplace).
 
 ## Building in CI
 

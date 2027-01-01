@@ -1,4 +1,4 @@
-# bb-plugin-sql
+# Makosh SQL
 
 SQLTools-style Postgres panel for [bb](https://get-bb.dev): manage connections,
 browse schemas/tables, and run SQL from a panel or agent tools.
@@ -18,24 +18,31 @@ browse schemas/tables, and run SQL from a panel or agent tools.
 > **0.5 controlled write.** Confirm before DML/DDL; DROP / DELETE / unsafe UPDATE
 > may require typing the table name. Admin statements (SET/VACUUM/…) stay blocked.
 
-## Install
+## Git and installation
 
-From a local checkout:
+The [avm-bb](https://github.com/avm-bb) organization maintains this version. The [plugin source](https://github.com/avm-bb/bb-marketplace/tree/main/plugins/sql) is on the `main` branch of [bb-marketplace](https://github.com/avm-bb/bb-marketplace). BB still uses `sql` for commands and settings.
 
-```bash
-bb plugin install ~/code/9-Tools/bb-plugin-sql --yes && bb plugin reload sql
+[Upstream](https://github.com/yazydzhi/bb-plugin-sql) · [Fork notes](https://github.com/avm-bb/bb-marketplace/blob/main/plugins/sql/LOCAL_FORK.md)
+
+If you have not added the `mesteriis` marketplace yet, run this once.
+
+```sh
+bb marketplace add git:github.com/avm-bb/bb-marketplace@main
 ```
 
-For live reload while developing:
+Install the plugin from that marketplace.
 
-```bash
-cd ~/code/9-Tools/bb-plugin-sql && bb plugin install . --yes && bb plugin dev
+```sh
+bb plugin install sql@mesteriis
 ```
 
-Once published to GitHub (semver tags):
+## Local development
 
-```bash
-bb plugin install git:https://github.com/yazydzhi/bb-plugin-sql.git@^0.1.0
+From the plugin directory, install your checkout and start live reload.
+
+```sh
+bb plugin install .
+bb plugin dev
 ```
 
 ## Usage

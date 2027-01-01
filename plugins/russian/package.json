@@ -6,8 +6,9 @@
     "bb": ">=0.50",
     "bbPluginSdk": ">=0.6.157"
   },
+  "homepage": "https://github.com/avm-bb/makosh-russian/tree/marketplace/russian#readme",
   "bb": {
-    "name": "Russian",
+    "name": "Makosh Russian",
     "description": "Автоматически переводит описания, пояснения и подсказки BB на русский, сохраняя названия, команды и код.",
     "branding": {
       "icon": "./assets/russian.svg"
@@ -60,9 +61,9 @@
   },
   "repository": {
     "type": "git",
-    "url": "https://github.com/g94590/bb-plugin-russian.git"
+    "url": "git+https://github.com/avm-bb/makosh-russian.git"
   },
   "bugs": {
-    "url": "https://github.com/g94590/bb-plugin-russian/issues"
+    "url": "https://github.com/avm-bb/bb-marketplace/issues"
   }
 }

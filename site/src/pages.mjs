@@ -1,6 +1,6 @@
 // The four pages, as plain HTML strings. Everything that is not a literal
 // of this file goes through esc().
-const REPO = "https://github.com/Mesteriis/bb-marketplace";
+const REPO = "https://github.com/avm-bb/bb-marketplace";
 export const EFFECTIVE = "20 November 2026";
 
 export function esc(value) {
@@ -86,8 +86,8 @@ export function homePage(site, catalog) {
 <ul class="grid">${own.map(card).join("")}</ul>
 </section>
 <section aria-labelledby="others">
-<h2 id="others">The whole marketplace</h2>
-<p class="measure">The marketplace also carries ${others.length} independent plugins by other authors. They are kept as forks in step with their upstream repositories, under their own names and licenses; where we changed one, the change is in its history.</p>
+<h2 id="others">Makosh editions of community plugins</h2>
+<p class="measure">The <a href="https://github.com/avm-bb">avm-bb organization</a> also maintains adaptations of ${others.length} plugins from other authors. Each plugin retains its license and attribution. The <a href="${REPO}/blob/main/subtrees.json">source registry</a> links each one to its upstream project.</p>
 <ul class="grid">${others.map(card).join("")}</ul>
 <p class="note tail">Install from BB: add the marketplace <code>${REPO}</code>, then pick a plugin. Source and licenses: <a href="${REPO}">${REPO.replace("https://", "")}</a>.</p>
 </section>`,

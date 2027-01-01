@@ -1,4 +1,4 @@
-# bb-plugin-read-aloud
+# Makosh Read Aloud
 
 Speak any chat message out loud, with a streaming neural voice and a real
 transport: seek, speed, pause, stop.
@@ -12,13 +12,25 @@ playback speed, and stop.
 No API key, no metering, and **no external binary** — synthesis speaks
 Microsoft Edge's Read Aloud protocol directly over a WebSocket.
 
-## Install
+## Git and installation
 
-```bash
-bb plugin install <this directory or git url>
+The [avm-bb](https://github.com/avm-bb) organization maintains this version. The [plugin source](https://github.com/avm-bb/bb-marketplace/tree/main/plugins/read-aloud-local) is on the `main` branch of [bb-marketplace](https://github.com/avm-bb/bb-marketplace). BB still uses `read-aloud-local` for commands and settings.
+
+[Standalone repository](https://github.com/avm-bb/makosh-read-aloud-local/tree/main) · [Upstream](https://github.com/csells/bb-plugins/tree/main/plugins/read-aloud) · [Fork notes](https://github.com/avm-bb/bb-marketplace/blob/main/plugins/read-aloud-local/LOCAL_FORK.md)
+
+If you have not added the `mesteriis` marketplace yet, run this once.
+
+```sh
+bb marketplace add git:github.com/avm-bb/bb-marketplace@main
 ```
 
-That is the whole setup. Verify with:
+Install the plugin from that marketplace.
+
+```sh
+bb plugin install read-aloud-local@mesteriis
+```
+
+## Verify the installation
 
 ```bash
 bb read-aloud status

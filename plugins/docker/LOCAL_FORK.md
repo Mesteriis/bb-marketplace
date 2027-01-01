@@ -1,13 +1,31 @@
 # Plugin provenance
 
+Maintained repository: https://github.com/avm-bb/makosh-docker
+
+Branch: `main`
+
+Marketplace: [avm-bb/bb-marketplace](https://github.com/avm-bb/bb-marketplace/tree/main/plugins/docker)
+
 Upstream: https://github.com/grikomsn/bb-plugins
 
 Upstream directory: `packages/bb-plugin-docker`
 
-Base revision: `32562d76ef59e06e866bf9b71145d5fb94d48506`
+Base revision: [32562d76ef59e06e866bf9b71145d5fb94d48506](https://github.com/grikomsn/bb-plugins/tree/32562d76ef59e06e866bf9b71145d5fb94d48506/packages/bb-plugin-docker)
 
-Maintained fork: https://github.com/Mesteriis/grikomsn-bb-plugins
+## Review upstream changes
 
-Branch: `marketplace/docker`
+Run the first command once in a fresh clone. Existing clones can check the URL with `git remote get-url upstream`.
 
-Imported into `bb-marketplace/plugins/docker` with git subtree. Original branding and licenses are retained.
+```sh
+git remote add upstream https://github.com/grikomsn/bb-plugins.git
+git fetch --no-tags upstream main
+split=$(git subtree split --prefix=packages/bb-plugin-docker upstream/main)
+git log --oneline HEAD.."$split"
+git diff HEAD..."$split"
+```
+
+Review the split history before integrating it on a topic branch. Keep local changes and test the package before updating the marketplace.
+
+## Import history
+
+Imported into `bb-marketplace/plugins/docker` with git subtree. The upstream authors, licenses and notices are retained.

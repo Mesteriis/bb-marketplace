@@ -3,14 +3,13 @@
   "version": "0.4.0",
   "license": "MIT",
   "author": "gpambrozio (https://github.com/gpambrozio)",
-  "homepage": "https://github.com/gpambrozio/bb-plugins/tree/main/skills#readme",
+  "homepage": "https://github.com/avm-bb/makosh-skills/tree/main#readme",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/gpambrozio/bb-plugins.git",
-    "directory": "skills"
+    "url": "git+https://github.com/avm-bb/makosh-skills.git"
   },
   "bugs": {
-    "url": "https://github.com/gpambrozio/bb-plugins/issues"
+    "url": "https://github.com/avm-bb/bb-marketplace/issues"
   },
   "type": "module",
   "engines": {
@@ -39,7 +38,7 @@
     "!**/*.test.tsx"
   ],
   "bb": {
-    "name": "Skills",
+    "name": "Makosh Skills",
     "description": "See every skill a thread's agent can use, where each one comes from and what it says, and add one to the chat from the panel or composer.",
     "branding": {
       "icon": "Zap"

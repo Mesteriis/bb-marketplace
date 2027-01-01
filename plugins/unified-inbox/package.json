@@ -6,8 +6,13 @@
     "bb": ">=0.47",
     "bbPluginSdk": ">=0.6.79"
   },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/avm-bb/makosh-unified-inbox.git"
+  },
+  "homepage": "https://github.com/avm-bb/makosh-unified-inbox/tree/marketplace/unified-inbox#readme",
   "bb": {
-    "name": "Unified Inbox",
+    "name": "Makosh Unified Inbox",
     "description": "One inbox for Gmail, WhatsApp, Messages, and LinkedIn on this machine.",
     "branding": {
       "icon": "./assets/inbox.svg",

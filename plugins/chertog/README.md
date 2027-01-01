@@ -9,6 +9,22 @@ This version is stage A of the brief in one window: existing BB threads and a
 controlled test frame in tiles, two or more named layouts, saving through the
 plugin's RPC.
 
+## Git and installation
+
+The [avm-bb](https://github.com/avm-bb) organization maintains this version. The [plugin source](https://github.com/avm-bb/bb-marketplace/tree/main/plugins/chertog) is on the `main` branch of [bb-marketplace](https://github.com/avm-bb/bb-marketplace).
+
+If you have not added the `mesteriis` marketplace yet, run this once.
+
+```sh
+bb marketplace add git:github.com/avm-bb/bb-marketplace@main
+```
+
+Install the plugin from that marketplace.
+
+```sh
+bb plugin install chertog@mesteriis
+```
+
 ## Names
 
 The package is `bb-plugin-chertog` and the plugin id BB derives from it is

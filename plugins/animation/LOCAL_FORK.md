@@ -6,8 +6,6 @@ Upstream directory: `.`
 
 Base revision: `0d252709a38be293a029c4facce9b9388dc847d8`
 
-Maintained fork: https://github.com/Mesteriis/bb-plugin-animation
+Maintained in [avm-bb/bb-marketplace](https://github.com/avm-bb/bb-marketplace/tree/main/plugins/animation) on `main`. Track upstream changes with `upstream-animation`.
 
-Branch: `marketplace/animation`
-
-Imported into `bb-marketplace/plugins/animation` with git subtree. Original branding and licenses are retained.
+Imported into `bb-marketplace/plugins/animation` with git subtree. The upstream authors, licenses and notices are retained.

@@ -6,6 +6,22 @@ canvas, Rust-помощник с настоящими PTY и отдельным 
 проверенный IPC. Профили, сохранённые учётные данные, agent tools и CLI —
 следующие этапы.
 
+## Git и установка
+
+Эту версию поддерживает организация [avm-bb](https://github.com/avm-bb). [Исходники плагина](https://github.com/avm-bb/bb-marketplace/tree/main/plugins/remote-hub) находятся в [bb-marketplace](https://github.com/avm-bb/bb-marketplace) в ветке `main`.
+
+Если магазин `mesteriis` ещё не подключён, добавьте его один раз.
+
+```sh
+bb marketplace add git:github.com/avm-bb/bb-marketplace@main
+```
+
+Установите плагин из этого магазина.
+
+```sh
+bb plugin install makosh-remote-hub@mesteriis
+```
+
 ## Что работает
 
 - Интерфейс в трёх видах: страница «Рабочий стол» (до двух сессий рядом; список подключений и открытых

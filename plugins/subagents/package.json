@@ -8,13 +8,14 @@
     "name": "y5k",
     "url": "https://github.com/imyeskela"
   },
-  "homepage": "https://github.com/imyeskela/bb-plugin-subagents#readme",
+  "homepage": "https://github.com/avm-bb/bb-marketplace/tree/main/plugins/subagents#readme",
   "bugs": {
-    "url": "https://github.com/imyeskela/bb-plugin-subagents/issues"
+    "url": "https://github.com/avm-bb/bb-marketplace/issues"
   },
   "repository": {
     "type": "git",
-    "url": "https://github.com/imyeskela/bb-plugin-subagents.git"
+    "url": "git+https://github.com/avm-bb/bb-marketplace.git",
+    "directory": "plugins/subagents"
   },
   "keywords": [
     "bb",
@@ -34,7 +35,7 @@
     "bbPluginSdk": ">=0.4.34"
   },
   "bb": {
-    "name": "Subagents",
+    "name": "Makosh Subagents",
     "description": "Inspect native subagents and child threads that belong to the current chat.",
     "branding": {
       "icon": "./assets/subagents.svg"

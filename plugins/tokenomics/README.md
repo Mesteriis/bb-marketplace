@@ -1,8 +1,26 @@
-# Tokenomics
+# Makosh Tokenomics
 
 See what your threads cost in tokens and time, how each turn compared with Claude's forecast, and whether your limits will last.
 
 ![The bb window with Tokenomics' title bar button open: the current session 52% of about 300M tokens and on pace to run out at 3:56 PM, 1h 54m before it resets, and the past day's tokens per hour running on to the reset with hatched bars. Below it, a thread with a sparkline and 28M tokens in its header, and a red meter above its composer reading 620K context with a Compact button](screenshots/page--window-with-limits.png)
+
+## Git and installation
+
+The [avm-bb](https://github.com/avm-bb) organization maintains this version. The [plugin source](https://github.com/avm-bb/bb-marketplace/tree/main/plugins/tokenomics) is on the `main` branch of [bb-marketplace](https://github.com/avm-bb/bb-marketplace). BB still uses `tokenomics` for commands and settings.
+
+[Standalone repository](https://github.com/avm-bb/makosh-tokenomics/tree/main) · [Upstream](https://github.com/danielbachhuber/bb-plugins/tree/main/bb-plugin-tokenomics) · [Fork notes](https://github.com/avm-bb/bb-marketplace/blob/main/plugins/tokenomics/LOCAL_FORK.md)
+
+If you have not added the `mesteriis` marketplace yet, run this once.
+
+```sh
+bb marketplace add git:github.com/avm-bb/bb-marketplace@main
+```
+
+Install the plugin from that marketplace.
+
+```sh
+bb plugin install tokenomics@mesteriis
+```
 
 ## Key features
 

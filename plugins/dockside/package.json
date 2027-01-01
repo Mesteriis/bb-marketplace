@@ -4,14 +4,13 @@
   "description": "Project-first threads, inline agents, and mobile active-thread navigation.",
   "license": "MIT",
   "author": "Mateo Cerquetella",
-  "homepage": "https://github.com/mateocerquetella/bb-plugins/tree/main/plugins/dockside#readme",
+  "homepage": "https://github.com/avm-bb/makosh-dockside/tree/main#readme",
   "bugs": {
-    "url": "https://github.com/mateocerquetella/bb-plugins/issues"
+    "url": "https://github.com/avm-bb/bb-marketplace/issues"
   },
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/mateocerquetella/bb-plugins.git",
-    "directory": "plugins/dockside"
+    "url": "git+https://github.com/avm-bb/makosh-dockside.git"
   },
   "keywords": [
     "bb",
@@ -32,7 +31,7 @@
     "bbPluginSdk": ">=0.4.21"
   },
   "bb": {
-    "name": "Dockside",
+    "name": "Makosh Dockside",
     "description": "Project-first threads, inline agents, and mobile active-thread navigation.",
     "branding": {
       "icon": "./assets/icon.svg",
@@ -80,7 +79,7 @@
     "typescript": "^7.0.0"
   },
   "scripts": {
-    "dev": "bun ../../scripts/dev-plugin.ts",
+    "dev": "bb plugin dev .",
     "build": "env -u BB_CLI bb plugin build .",
     "typecheck": "tsc --noEmit",
     "test": "node --test --experimental-strip-types test/*.test.ts",

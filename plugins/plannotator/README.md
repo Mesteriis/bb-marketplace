@@ -1,6 +1,24 @@
-# bb-plugin-plannotator
+# Makosh Plannotator
 
 This is a thin BB adapter around the official [Plannotator](https://github.com/backnotprop/plannotator) runtime. Plannotator owns the review experience; BB launches it in the thread's right panel and sends the decision to the agent as a new thread message.
+
+## Git and installation
+
+The [avm-bb](https://github.com/avm-bb) organization maintains this version. The [plugin source](https://github.com/avm-bb/bb-marketplace/tree/main/plugins/plannotator) is on the `main` branch of [bb-marketplace](https://github.com/avm-bb/bb-marketplace). BB still uses `plannotator` for commands and settings.
+
+[Standalone repository](https://github.com/avm-bb/makosh-plannotator/tree/main) · [Upstream](https://github.com/patleeman/bb-plugins/tree/main/packages/bb-plugin-plannotator) · [Fork notes](https://github.com/avm-bb/bb-marketplace/blob/main/plugins/plannotator/LOCAL_FORK.md)
+
+If you have not added the `mesteriis` marketplace yet, run this once.
+
+```sh
+bb marketplace add git:github.com/avm-bb/bb-marketplace@main
+```
+
+Install the plugin from that marketplace.
+
+```sh
+bb plugin install plannotator@mesteriis
+```
 
 ## Staged preview
 
@@ -8,12 +26,7 @@ This is a thin BB adapter around the official [Plannotator](https://github.com/b
 
 Captured from the running BB application with the bundled runtime selected.
 
-## Install
-
-```sh
-bb plugin install /Users/patrick/workingdir/bb-plugins/packages/bb-plugin-plannotator --yes
-bb plugin reload plannotator
-```
+## Runtime
 
 There is no separate Plannotator installation. On the first review, the plugin downloads the pinned official Plannotator release for the current OS/CPU, verifies its SHA-256 digest, and caches it under BB's plugin data directory. Later reviews use the cached runtime.
 
