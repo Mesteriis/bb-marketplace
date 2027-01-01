@@ -2,9 +2,19 @@ import { INTRODUCTION_PIPELINE } from "../../core/domain/introduction.ts";
 import type { Issue } from "./issue.ts";
 import { useState } from "react";
 import { editor as t, kinds, words as w } from "../i18n/ru/pipeline.ts";
-import type { Definition, Stage } from "../pipeline/port.ts";
+import type { Definition, Role, Stage } from "../pipeline/port.ts";
 import { problemAt, blank } from "./definition.ts";
 import { StageForm, Count, type Options } from "./stage-form.tsx";
+
+function suggestedRole(stages: readonly Stage[], options: Options): Role | undefined {
+  const analyst = stages.findIndex(stage => stage.kind === "agent" && stage.roles[0]?.roleId === "imperium-analyst" && /(?:^|\/)requirements\.md$/u.test(stage.produces ?? ""));
+  const fanout = stages.find((stage, index) => index > analyst + 1 && stage.kind === "fanout" && stages[index - 1]?.kind === "plan");
+  if (analyst < 0 || !fanout) return undefined;
+  const acceptor = options.roles.find(role => role.roleId === "imperium-acceptor");
+  const tester = fanout.verify.find(verify => verify.kind === "agent" && verify.roleId === "imperium-tester");
+  const model = tester?.kind === "agent" ? tester.model : options.models[0];
+  return { roleId: acceptor?.roleId ?? "", roleTitle: acceptor?.name ?? "", model: model ?? { providerId: "", modelId: "" } };
+}
 
 export function Scheme({
   d,
@@ -31,6 +41,7 @@ export function Scheme({
   const [index, select] = useState(0);
   const at = Math.min(index, d.stages.length - 1);
   const stage = d.stages[at];
+  const suggestion = suggestedRole(d.stages, options);
   const problems = d.stages.map((_, i) => problemAt(d.stages, i));
   function update(stages: Stage[], next: number) {
     edit({ ...d, stages });
@@ -55,8 +66,9 @@ export function Scheme({
               {i + 1}　{s.title || kinds[s.kind]}
             </b>
             <small>
-              {s.roles.map((r) => r.roleTitle).join(", ")} {s.produces && " → " + s.produces}
+              {s.live?.roleTitle || s.roles.map((r) => r.roleTitle).join(", ")} {s.produces && " → " + s.produces}
             </small>
+            {!fixed && s.kind === "owner" && !s.live && suggestion && <small>Можно добавить живую приёмку</small>}
             {issues
               .filter((item) => item.key === s.key)
               .map((item, j) => (
@@ -100,6 +112,7 @@ export function Scheme({
               }
               fixed={fixed}
               options={options}
+              suggestedLive={suggestion}
               problem={problems[at]}
             />
             <div className="ip-actions">

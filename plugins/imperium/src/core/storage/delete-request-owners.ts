@@ -9,9 +9,11 @@ type Index = Map<string, Owners>;
 // via — принадлежность строки, named — её идентификаторы, refs — ссылки без передачи принадлежности.
 export const REQUEST_RULES = [
   ["pipeline_run", { campaign_id: "campaign" }, { campaign_id: "pipeline_run", main_thread: "thread" }],
+  ["project_scheme_proposal", { campaign_id: "campaign" }],
   ["coordinator_session", { campaign_id: "campaign" }, { id: "coordinator_session", thread_id: "thread" }],
   ["task", { campaign_id: "campaign" }, { id: "task" }, { parent_id: "task", current_assignment_id: "assignment", current_attempt_id: "execution_attempt" }],
   ["pipeline_card", { campaign_id: "campaign", task_id: "task" }, { task_id: "pipeline_card" }, { subject_task_id: "task" }],
+  ["review_finding", { task_id: "pipeline_card" }, {}, { answered_by: "pipeline_card" }],
   ["requirement", { campaign_id: "campaign" }, { id: "requirement" }, { contract_rev_id: "product_contract_revision" }],
   ["product_contract_revision", { campaign_id: "campaign" }, { id: "product_contract_revision" }, { accepted_by_decision_id: "decision" }],
   ["decision", { campaign_id: "campaign" }, { id: "decision" }],
@@ -20,6 +22,8 @@ export const REQUEST_RULES = [
   ["question", { campaign_id: "campaign" }, { id: "question" }],
   ["assignment", { task_id: "task" }, { id: "assignment" }, { context_bundle_id: "context_bundle" }],
   ["execution_attempt", { task_id: "task", assignment_id: "assignment" }, { id: "execution_attempt", thread_id: "thread", effective_config_id: "effective_agent_config" }],
+  ["live_run", { campaign_id: "pipeline_run", attempt_id: "execution_attempt" }, { attempt_id: "live_run" }],
+  ["live_shot", { attempt_id: "live_run" }, { id: "live_shot" }],
   ["remote_dispatch", { attempt_id: "execution_attempt", assignment_id: "assignment" }, { dispatch_id: "remote_dispatch", thread_id: "thread" }],
   ["criterion", { task_id: "task" }, { id: "criterion" }],
   ["evidence", { task_id: "task" }, { id: "evidence" }, { contract_rev_id: "product_contract_revision", superseded_by: "evidence" }],
@@ -73,7 +77,7 @@ export function ownedFields(index: Index, input: Readonly<Record<string, unknown
   return combined(...Object.entries(types).map(([field, type]) => tagged(index, type, input[field])));
 }
 
-export const REQUEST_PROJECT_TABLES: ReadonlySet<string> = new Set(["task", "artifact"]);
+export const REQUEST_PROJECT_TABLES: ReadonlySet<string> = new Set(["task", "artifact", "project_scheme_proposal"]);
 export const CAMPAIGN_REFS = { contract_rev_id: "product_contract_revision" };
 
 type Row = Record<string, SqlValue> & { rid: number };

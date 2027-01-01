@@ -10,7 +10,7 @@ import { join } from "node:path";
 import { z } from "zod";
 import { CheckCommand } from "../../core/domain/pipeline-commands.ts";
 import { configWithoutScratch, createGitLaunch, GIT_DIRECTORIES, hostConfigDetails, inspectRepo, RepoGitRefused, type CollectDeps, type GitLaunch } from "./projects-repo-facts-host.ts";
-import { assertSpecialistCopy, commitWork, copyChanges, inspectCardCopy, readCopyChangedPaths } from "./request-branch-card.ts";
+import { assertSpecialistCopy, commitWork, copyChanges, inspectCardCopy, readCopyChangedPaths, schemeGraphBasis } from "./request-branch-card.ts";
 import {
   bounded, BRANCH_NAME, BRANCH_PREFIX, changes, CONTENT_FILE, createRequestGit, createRequestGitLaunch, filtered, IDENTITY, KEY, listed, MAX_FILES, ownerAuthor, refuse,
   isDiscussionFile, isRequestFilePath, MAX_REQUEST_TEXT, REQUEST_BRANCH_REFUSALS, resolved, SHA, worktrees, written, type Change, type Git, type Identity, type Place,
@@ -106,8 +106,8 @@ export const requestBranchContract = {
   },
   checkRequestResult: {
     input: z.discriminatedUnion("phase", [
-      z.strictObject({ ...target, phase: z.literal("prepare"), head: commit }),
-      z.strictObject({ ...target, phase: z.literal("run"), copy: resultCopy, head: commit, command: CheckCommand }),
+      z.strictObject({ ...target, phase: z.literal("prepare"), head: commit, baselineOf: commit.optional() }),
+      z.strictObject({ ...target, phase: z.literal("run"), copy: resultCopy, head: commit, command: CheckCommand, projectCheck: z.literal(true).optional() }),
       z.strictObject({ ...target, phase: z.literal("discard"), copy: resultCopy }),
     ]),
     output: z.union([resultCheck, refusal]),
@@ -145,6 +145,12 @@ export const requestBranchContract = {
   readCopyChangedPaths: {
     input: z.strictObject({ ...target, path: z.string().min(1), since: commit }),
     output: z.union([z.strictObject({ ok: z.literal(true), paths: z.array(z.string()).max(20_000) }), refusal]),
+  },
+  schemeGraphBasis: {
+    input: z.union([z.strictObject({ ...target, path: z.string().min(1), head: commit.optional() }),
+      z.strictObject({ ...target, base: commit, head: commit })]),
+    output: z.union([z.strictObject({ ok: z.literal(true), base: commit, paths: z.array(z.string()).max(20_000),
+      added: z.array(z.string()).max(20_000), inherited: commit.optional() }), refusal]),
   },
   inspectCardCopy: {
     input: z.strictObject({ ...target, path: z.string().min(1), submission: submission.optional(), result: mergedResult.optional() }),
@@ -520,7 +526,7 @@ export function createRequestBranchHandlers(deps: RequestBranchDeps = {}) {
     checkRequestResult: (input: z.infer<typeof requestBranchContract.checkRequestResult.input>, context: Context) =>
       input.phase === "run" ? runResultCommand(input, context)
         : input.phase === "discard" ? discardResultCopy(input.copy, context)
-        : answered(input, deps, context, (place) => prepareResultCopy(place, input.request, input.head, context, place.command, deps.launch ?? createGitLaunch())),
+        : answered(input, deps, context, (place) => prepareResultCopy(place, input.request, input.head, context, place.command, deps.launch ?? createGitLaunch(), input.baselineOf)),
     commitCardWork: (input: z.infer<typeof requestBranchContract.commitCardWork.input>, context: Context) =>
       on(input, context, (place) => commitWork(
         place, input.path, input.message, input.author ?? IDENTITY, context.experimental_paths.tempDir ?? context.experimental_paths.dataDir, input.keep, input.since,
@@ -535,6 +541,8 @@ export function createRequestBranchHandlers(deps: RequestBranchDeps = {}) {
       on(input, context, (place) => copyChanges(place, input.path, input.since, context, input.submittedHead)),
     readCopyChangedPaths: (input: z.infer<typeof requestBranchContract.readCopyChangedPaths.input>, context: Context) =>
       answered(input, deps, context, (place) => readCopyChangedPaths(place, input.path, input.since), configWithoutScratch),
+    schemeGraphBasis: (input: z.infer<typeof requestBranchContract.schemeGraphBasis.input>, context: Context) =>
+      answered(input, deps, context, (place) => schemeGraphBasis(place, input), configWithoutScratch),
     inspectCardCopy: (input: z.infer<typeof requestBranchContract.inspectCardCopy.input>, context: Context) =>
       on(input, context, (place) => inspectCardCopy(place, input.path, input.submission, input.result)),
     tidyRequestRef: (input: z.infer<typeof requestBranchContract.tidyRequestRef.input>, context: Context) =>

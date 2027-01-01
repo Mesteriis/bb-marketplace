@@ -1,0 +1,8 @@
+quiet....................................................................Passed
+sample check.............................................................Failed
+- hook id: check
+- exit code: 1
+
+diagnostic from hook
+
+skip me..............................................(no files to check)Skipped

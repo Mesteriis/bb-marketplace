@@ -67,11 +67,35 @@ it("удаляет заявку, её ссылки и квитанции, ост
   expect(readJournal(st.port, new Set(["p"]), { projectId: "p" })).toMatchObject({ ok: true, value: { rows: [] } });
 });
 
+it("при удалении заявки убирает исходные сверки и основания ревью только этой заявки", () => {
+  st.port.run(`INSERT INTO meta(key,value,created_at,updated_at,created_by) VALUES
+    ('pipeline:card-check-baseline:request-erase:one','{}',1,1,'seed'),
+    ('pipeline:card-check-base:card-erase','{}',1,1,'seed'),
+    ('pipeline:card-check-reviewed:card-erase','{}',1,1,'seed'),
+    ('pipeline:card-check-baseline:remain:two','{}',1,1,'seed'),
+    ('pipeline:card-check-base:keep-card','{}',1,1,'seed'),
+    ('pipeline:card-check-reviewed:keep-card','{}',1,1,'seed')`);
+  expect(remove()).toEqual({ ok: true, value: { ok: true } });
+  expect(st.port.all("SELECT key FROM meta WHERE key LIKE 'pipeline:card-check-%' ORDER BY key")).toEqual([
+    { key: "pipeline:card-check-base:keep-card" },
+    { key: "pipeline:card-check-baseline:remain:two" },
+    { key: "pipeline:card-check-reviewed:keep-card" },
+  ]);
+});
+
 it.each([
   ["running", "run_not_closed"], ["paused", "run_not_closed"], ["waiting_owner", "run_not_closed"],
 ] as const)("отказывает в состоянии %s", (state, code) => {
   st.port.run("UPDATE pipeline_run SET state=? WHERE campaign_id='request-erase'", [state]);
   expect(remove()).toEqual({ ok: true, value: { ok: false, code } });
+});
+
+it("не удаляет доделываемую заявку, после остановки удаляет её запись режима", () => {
+  st.port.run("UPDATE pipeline_run SET state='running',finish_started=1 WHERE campaign_id='request-erase'");
+  expect(remove()).toEqual({ ok: true, value: { ok: false, code: "run_not_closed" } });
+  st.port.run("UPDATE pipeline_run SET state='stopped',finish_started=0 WHERE campaign_id='request-erase'");
+  expect(remove()).toEqual({ ok: true, value: { ok: true } });
+  expect(st.port.get("SELECT finish_started FROM pipeline_run WHERE campaign_id='request-erase'")).toBeUndefined();
 });
 
 it("отказывает при неизвестном исходе внешней операции", () => {
@@ -245,6 +269,15 @@ it("структурная принадлежность сохраняет сс�
   expect(other()).toEqual(before);
 });
 
+it("при удалении заявки исчезает и сохранённая сводка проверки", () => {
+  st.port.run(`INSERT INTO check_run(run_id,task_id,attempt_id,run_no,command_id,candidate,simulated,complete,version_sources_json,created_at,updated_at,created_by)
+    VALUES ('removed-check','card-erase','attempt-erase',1,'cmd',NULL,0,0,'{}',1,1,'seed')`);
+  st.port.run(`INSERT INTO check_command_output(run_id,criterion_id,command,exit_code,timed_out,tail,duration_ms,created_at,updated_at,created_by,digest_json)
+    VALUES ('removed-check','removed-criterion','npm test',1,0,'',12,1,1,'seed','{"failed":1}')`);
+  expect(remove()).toEqual({ ok: true, value: { ok: true } });
+  expect(st.port.all("SELECT digest_json FROM check_command_output WHERE run_id='removed-check'")).toEqual([]);
+});
+
 it("общее событие остаётся видимым, но без текста удалённой заявки", () => {
   expect(uow.run(tx => appendEvent(tx, { id: "shared", originNodeId: "node", actor: { kind: "user", id: "owner" },
     action: "task.update", result: "ok", confidence: "observed", sourceTs: 1, receivedTs: 1,
@@ -275,7 +308,7 @@ it.each([
   ["check_command_output", "run_id", "'a','criterion','true',0,0,'',1"],
   ["check_run_basis", "subject_id", "'review','a','run',1"],
 ] as const)("схема 20 защищает %s от замены через rowid", (table, key, values) => {
-  st.port.run(`INSERT INTO ${table} VALUES (${values},1,1,'seed'${table === "check_run" ? ",NULL" : ""})`);
+  st.port.run(`INSERT INTO ${table} VALUES (${values},1,1,'seed'${table === "check_run" || table === "check_command_output" ? ",NULL" : ""})`);
   const columns = st.port.all<{ name: string }>(`PRAGMA table_info(${table})`).map(({ name }) => name);
   const clone = columns.map(column => column === key ? "'b'" : table === "check_run" && column === "run_no" ? "2" : column).join(",");
   expect(() => st.port.run(`INSERT OR REPLACE INTO ${table} (rowid,${columns.join(",")}) SELECT rowid,${clone} FROM ${table}`)).toThrow(`${table} is append-only`);
@@ -318,15 +351,45 @@ it("сохраняет пакет контекста, пока на него с�
 it("убирает все формы служебных меток заявки и оставляет метку соседа", () => {
   st.port.run(`INSERT INTO execution_attempt(id,task_id,assignment_id,attempt_no,node_id,fence_epoch,fence_attempt,execution_state,created_at,updated_at,created_by)
     VALUES ('attempt-erase','card-erase','a0',1,'node',1,1,'stopped',1,1,'seed')`);
+  st.port.run("INSERT INTO project_passport(project_id,updated_at,updated_by) VALUES ('p',1,'seed')");
+  st.port.run("INSERT INTO project_rule(project_id,id,state,text,rev) VALUES ('p','fixed-rule','active','Проверяй закрытие',1)");
   st.port.run(`INSERT INTO meta(key,value,created_at,updated_at,created_by) VALUES
     ('specialist:card-erase','{}',1,1,'seed'), ('pipeline:whole-check:request-erase:head','{}',1,1,'seed'),
+    ('pipeline:whole-check:request-erase:passport-base','base',1,1,'seed'), ('pipeline:whole-check:request-erase:passport-pending','{}',1,1,'seed'),
     ('pipeline:change-intake:request-erase','{}',1,1,'seed'), ('attempt-role:attempt-erase','{}',1,1,'seed'),
     ('attempt-role-catalog:attempt-erase','{}',1,1,'seed'), ('attempt-role-pending:attempt-erase','{}',1,1,'seed'),
     ('attempt-role-report:attempt-erase','{}',1,1,'seed'), ('specialist:keep-card','{}',1,1,'seed'),
+    ('watch:tries:launch:card-erase:1','1',1,1,'seed'),
     ('task_graph_rev:request-erase','2',1,1,'seed')`);
   expect(remove()).toEqual({ ok: true, value: { ok: true } });
   expect(st.port.all("SELECT key FROM meta WHERE key LIKE '%-erase%' OR key LIKE 'specialist:%'"))
     .toEqual([{ key: "specialist:keep-card" }]);
+  expect(st.port.all("SELECT project_id FROM project_passport")).toEqual([{ project_id: "p" }]);
+  expect(st.port.all("SELECT project_id,id,text FROM project_rule")).toEqual([{ project_id: "p", id: "fixed-rule", text: "Проверяй закрытие" }]);
+});
+
+it("закрытую заявку можно удалить, пока сверка ищет поздний тред после подтверждённого отсутствия", () => {
+  st.port.run(`INSERT INTO pipeline_card(task_id,campaign_id,stage_key,kind,round,created_at,updated_at,created_by)
+    VALUES ('card-erase','request-erase','build','work',1,1,1,'seed')`);
+  st.port.run(`INSERT INTO execution_attempt(id,task_id,assignment_id,attempt_no,node_id,fence_epoch,fence_attempt,execution_state,created_at,updated_at,created_by)
+    VALUES ('attempt-erase','card-erase','a0',1,'node',1,1,'failed_infra',1,1,'seed')`);
+  st.port.run(`INSERT INTO remote_dispatch(dispatch_id,cluster_id,assignment_id,attempt_id,epoch,fence_epoch,fence_attempt,correlation_id,payload_hash,side,state,created_at,updated_at,created_by)
+    VALUES ('late-erase','cl','a0','attempt-erase',1,1,1,'launch-erase','hash','executor','unknown',1,1,'seed')`);
+  st.port.run(`INSERT INTO outbox(id,kind,effect_class,payload_json,dedupe_key,state,created_at,updated_at,created_by)
+    VALUES ('spawn-erase','thread.spawn','mutating','{"metadata":{"attemptId":"attempt-erase"}}','dispatch:spawn:late-erase','unknown',1,1,'seed')`);
+  st.port.run(`INSERT INTO meta(key,value,created_at,updated_at,created_by) VALUES
+    ('dispatch_card_absence:late-erase','1',1,1,'seed'), ('dispatch_card_list:late-erase','ids',1,1,'seed'),
+    ('dispatch_first_miss:late-erase','1',1,1,'seed'), ('dispatch_retry_from:attempt-erase','late-erase',1,1,'seed'),
+    ('dispatch_card_list:other-dispatch','ids',1,1,'seed')`);
+  expect(describeRequestDeletion(st.port, "request-erase")).toEqual({ ok: false, code: "effect_unsettled" });
+  expect(uow.run(tx => appendEvent(tx, { id: "absent", originNodeId: "node", actor: { kind: "system", id: "orchestration" },
+    action: "dispatch.absent_confirmed", result: "absent_confirmed", confidence: "reconciled", sourceTs: 2, receivedTs: 2,
+    correlationId: "launch-erase", entityRefs: [{ type: "remote_dispatch", id: "late-erase", rev: 1 }] })).ok).toBe(true);
+  expect(remove()).toEqual({ ok: true, value: { ok: true } });
+  expect(st.port.all("SELECT 1 FROM outbox WHERE id = 'spawn-erase'")).toEqual([]);
+  expect(st.port.all("SELECT key FROM meta WHERE key LIKE 'dispatch_%' ORDER BY key"))
+    .toContainEqual({ key: "dispatch_card_list:other-dispatch" });
+  expect(st.port.all("SELECT key FROM meta WHERE key LIKE '%-erase' AND key LIKE 'dispatch_%'")).toEqual([]);
 });
 
 it("убирает inbox для всех штатных видов BB по треду или попытке", () => {

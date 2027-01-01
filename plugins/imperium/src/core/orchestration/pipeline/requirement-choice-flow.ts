@@ -8,7 +8,7 @@ import type { SqlReader } from "../../storage/sql-port.ts";
 import type { Tx } from "../../storage/unit-of-work.ts";
 import { parseProductChoices, satisfiesPatches } from "./product-choice.ts";
 
-const INVALID = { ok: false, code: "product_choice_invalid" } as const;
+const invalid = (detail: string) => ({ ok: false, code: "product_choice_invalid", detail }) as const;
 const UNAPPLIED = { ok: false, code: "product_choice_unapplied" } as const;
 const INSTRUCTION = "Владелец выбрал вариант. Внеси эти поправки в требования, убери раздел «Существенный выбор» и сдай тот же файл.";
 
@@ -20,8 +20,8 @@ export function checkProductDraft(tx: Tx, ctx: QuestionContext, runId: string, r
   if (old?.selections && old.revision.taskId === revision.taskId) {
     return { result: selectedDraft(source, parsed, proposal.kind, old.groups, old.selections) };
   }
-  if (proposal.kind === "none") return { result: old && !old.selections ? INVALID : parsed };
-  if (proposal.kind === "invalid") return { result: INVALID };
+  if (proposal.kind === "none") return { result: old && !old.selections ? invalid("владельцу уже задан вопрос, верни раздел без изменений") : parsed };
+  if (proposal.kind === "invalid") return { result: invalid(proposal.detail) };
   return offer(tx, ctx, runId, revision, proposal.groups, parsed);
 }
 
@@ -38,7 +38,7 @@ function offer(tx: Tx, ctx: QuestionContext, runId: string, { taskId, round, hea
   const baseline = inputs.flatMap(input => input.requirements).map(({ id, title, check, expected }) => ({ id, title, check, expected }));
   const offered = offerRequirementChoice(tx, ctx, runId, { taskId, round, head }, groups,
     { basisInput: inputs, baseline, assumptions: [...result.assumptions ?? []] });
-  if (offered === "different") return { result: INVALID };
+  if (offered === "different") return { result: invalid("раздел отличается от вопроса, уже показанного владельцу") };
   return offered === "opened" ? { result, opened: true as const } : { result };
 }
 

@@ -1,4 +1,5 @@
 import { readIntroductionOptions } from "../../storage/pipeline-introduction.ts";
+import { LIVE_STEP } from "../../domain/live.ts";
 import { specialistCauseLabel } from "../../domain/pipeline-specialist.ts";
 import { currentSpecialist, type SpecialistMark } from "../../storage/pipeline-specialist.ts";
 // К8 (T1575, contract.md, стыки 1 и 13): надзор за тредами карточек заявки. Никого не пускает и не принимает: пишет то, что
@@ -195,8 +196,7 @@ interface Work {
   readonly provider: string | null;
   /** Ядро уже считает тред пропавшим: читать нечего. */
   readonly gone?: string;
-  /** Тред мог быть создан, а сверка его не нашла: второй пуск — только по слову владельца. */
-  readonly final?: boolean;
+  readonly launchIssue?: LaunchIssue;
   /** Проверяющая работа в `review` без вердикта. */
   readonly handedIn?: boolean;
   readonly submitted?: boolean;
@@ -211,21 +211,40 @@ interface Task {
   readonly provider: string | null;
   /** Пуск снят до отправки: это решение, а не сбой. */
   readonly withdrawn: number;
-  /** У сверки ядра есть открытый вопрос о запуске этой попытки. */
-  readonly settled: number;
+  readonly launchIssue: LaunchIssue | null;
 }
+
+type LaunchIssue = "unreadable" | "uncertain" | "retry" | "previous_thread";
+/** Причина меняется отдельно от состояния попытки; её же наблюдает адаптер тактов. Алиас a — текущая попытка. */
+export const LAUNCH_ISSUE = `CASE WHEN a.execution_state = 'dispatching' AND a.thread_id IS NULL AND EXISTS (
+  SELECT 1 FROM meta m JOIN question q ON q.id = 'question:dispatch.reconcile_stuck:' || m.value
+  WHERE m.key = 'dispatch_retry_from:' || a.id AND q.status = 'open'
+) THEN 'unreadable' WHEN a.execution_state = 'failed_infra' AND EXISTS (
+  SELECT 1 FROM remote_dispatch d WHERE d.attempt_id = a.id AND d.state = 'rejected' AND d.last_error_code = 'AdapterRejected: spawn_retry_blocked'
+) THEN 'previous_thread' WHEN a.execution_state = 'unknown' AND a.thread_id IS NULL THEN (
+  SELECT CASE
+    WHEN q.id = 'question:dispatch.reconcile_stuck:' || d.dispatch_id THEN 'unreadable'
+    WHEN q.id = 'question:dispatch.unknown_attempt_state:' || a.id
+      AND EXISTS (SELECT 1 FROM meta WHERE key = 'dispatch_card_absence:' || d.dispatch_id)
+      AND EXISTS (SELECT 1 FROM assignment s JOIN task t ON t.id = a.task_id
+        WHERE s.id = a.assignment_id AND t.current_assignment_id = s.id AND s.side_effecting = 0 AND s.retry_on_absence = 1
+          AND t.availability <> 'paused') THEN 'retry'
+    ELSE 'uncertain' END
+  FROM remote_dispatch d JOIN question q ON q.status = 'open' AND q.id IN (
+    'question:dispatch.unknown_attempt_state:' || a.id, 'question:dispatch.forged_thread_blocks_retry:' || a.id,
+    'question:attempt.host_mismatch:' || a.id, 'question:dispatch.reconcile_stuck:' || d.dispatch_id,
+    'question:binding_conflict:' || d.dispatch_id, 'question:duplicate_thread_needs_owner:' || d.dispatch_id)
+  WHERE d.attempt_id = a.id AND d.state = 'unknown'
+  ORDER BY CASE WHEN q.id = 'question:dispatch.unknown_attempt_state:' || a.id THEN 1 ELSE 0 END, q.id LIMIT 1
+) END`;
 
 const TASKS = "SELECT c.task_id AS task, t.phase AS phase, a.id AS attempt, a.execution_state AS state, a.thread_id AS thread, a.provider_id AS provider, " +
   "EXISTS (SELECT 1 FROM remote_dispatch d WHERE d.attempt_id = a.id AND d.state = 'rejected' AND d.last_error_code IN ('stop_before_send', 'stop_requested', 'frozen')) AS withdrawn, " +
-  "EXISTS (SELECT 1 FROM question q WHERE q.status = 'open' AND (q.id IN ('question:dispatch.unknown_attempt_state:' || a.id, " +
-  "'question:dispatch.forged_thread_blocks_retry:' || a.id, 'question:attempt.host_mismatch:' || a.id) OR EXISTS (SELECT 1 FROM remote_dispatch d " +
-  "WHERE d.attempt_id = a.id AND q.id IN ('question:dispatch.reconcile_stuck:' || d.dispatch_id, 'question:binding_conflict:' || d.dispatch_id, " +
-  "'question:duplicate_thread_needs_owner:' || d.dispatch_id)))) AS settled " +
+  `${LAUNCH_ISSUE} AS launchIssue ` +
   "FROM pipeline_card c JOIN task t ON t.id = c.task_id LEFT JOIN execution_attempt a ON a.id = t.current_attempt_id WHERE c.campaign_id = ?";
 const LIVE: ReadonlySet<string> = new Set(["dispatching", "running", "awaiting_input"]);
 /** Состояния, в которых треда у попытки нет или о нём ничего не известно. */
 const MISSING: Readonly<Record<string, string>> = { lost: "Попытка потеряна: тред пропал", unknown: "Исход пуска неизвестен: тред не найден" };
-const UNRESOLVED = "Исход пуска неизвестен: сверка тред не нашла";
 const DEAD: ReadonlySet<string> = new Set(["failed_infra", "failed_agent"]);
 
 /** За автором и проверяющим смотрим до конца хода, в котором они сдали работу. */
@@ -233,11 +252,12 @@ const due = (card: PipelineCard, { phase }: Task): boolean =>
   (card.kind === "verify" ? phase !== "cancelled" && phase !== "accepted" && phase !== "archived" : phase === "work" || phase === "review");
 
 /** Что известно о попытке без чтения треда; `undefined` — ни треда, ни повода разбирать. */
-function ending({ state, thread, withdrawn, settled }: Task): Pick<Work, "dead" | "halted" | "gone" | "final"> | undefined {
+function ending({ state, thread, withdrawn, launchIssue }: Task): Pick<Work, "dead" | "halted" | "gone" | "launchIssue"> | undefined {
   const halted = haltedBy(state, withdrawn);
   if (halted !== undefined) return { dead: false, halted };
   // host не ответил на создание: тред, может быть, жив, и повтор запрещает сама сверка — ждём, чем она кончится.
-  if (state === "unknown" && thread === null) return settled === 0 ? undefined : { dead: false, gone: UNRESOLVED, final: true };
+  if (launchIssue !== null && thread === null) return { dead: false, launchIssue };
+  if (state === "unknown" && thread === null) return undefined;
   const gone = MISSING[state!];
   if (gone !== undefined) return { dead: false, gone };
   if (DEAD.has(state!)) return { dead: true };
@@ -266,6 +286,7 @@ function works(reader: SqlReader, campaignId: string): Work[] {
   const byId = new Map(cards.map((card) => [card.task_id, card]));
   const tasks = new Map(reader.all<Task>(TASKS, [campaignId]).map((task) => [task.task, task]));
   return cards.flatMap((card) => {
+    if (card.step === LIVE_STEP) return [];
     const shown = card.kind === "verify" ? byId.get(card.subject_task_id!) : card;
     return workOf(card, tasks.get(card.task_id)!, shown) ?? [];
   });
@@ -273,7 +294,7 @@ function works(reader: SqlReader, campaignId: string): Work[] {
 
 /** Нынешние попытки карточек, чей пуск отложен из-за главного треда или состояния заявки. */
 const UNSENT = "SELECT c.task_id AS task FROM pipeline_card c JOIN task t ON t.id = c.task_id " +
-  "JOIN execution_attempt a ON a.id = t.current_attempt_id WHERE c.campaign_id = ? AND a.execution_state = 'failed_infra' AND a.thread_id IS NULL " +
+  `JOIN execution_attempt a ON a.id = t.current_attempt_id WHERE c.campaign_id = ? AND c.step IS NOT ${LIVE_STEP} AND a.execution_state = 'failed_infra' AND a.thread_id IS NULL ` +
   "AND EXISTS (SELECT 1 FROM remote_dispatch d WHERE d.attempt_id = a.id AND d.state = 'rejected' " +
   "AND (instr(d.last_error_code, ?) > 0 OR instr(d.last_error_code, ?) > 0 OR instr(d.last_error_code, ?) > 0))";
 
@@ -290,7 +311,7 @@ function requeueUnsent(tx: Tx, ports: WatchPorts, campaign: string): void {
 
 const FROZEN_BEFORE_SEND = `SELECT c.task_id AS task, COALESCE(c.subject_task_id, c.task_id) AS shown, a.node_id AS node
   FROM pipeline_card c JOIN task t ON t.id = c.task_id JOIN execution_attempt a ON a.id = t.current_attempt_id
-  WHERE c.campaign_id = ? AND t.phase IN ('ready', 'work') AND a.execution_state = 'failed_infra' AND a.thread_id IS NULL
+  WHERE c.campaign_id = ? AND c.step IS NOT ${LIVE_STEP} AND t.phase IN ('ready', 'work') AND a.execution_state = 'failed_infra' AND a.thread_id IS NULL
   AND EXISTS (SELECT 1 FROM remote_dispatch d WHERE d.attempt_id = a.id AND d.state = 'rejected' AND d.last_error_code = 'frozen')
   AND NOT EXISTS (SELECT 1 FROM event e WHERE e.action = 'request_stop' AND e.result = 'ok'
     AND json_extract(e.payload_json, '$.attempt_id') = a.id)`;
@@ -316,6 +337,9 @@ const submitted = (card: PipelineCard, { phase }: Pick<Task, "phase">): boolean 
 /** Вопрос про эту ли работу: у проверяющей он помечен её задачей. */
 const ownMark = ({ card, shown }: Work): boolean => (card.kind === "verify" ? shown.wait_params?.task === card.task_id : shown.wait_params?.task === undefined);
 
+const isLaunchMark = ({ shown }: Work): boolean => shown.wait_reason === "thread_failed"
+  && (shown.wait_params?.launch_issue !== undefined || shown.wait_params?.text === "Исход пуска неизвестен: сверка тред не нашла");
+
 const AUTHOR_REMINDER = "Империум: отчёта по задаче нет. Закончил — отчитайся и передай на проверку; не можешь — напиши, что мешает.";
 
 interface Write {
@@ -333,7 +357,7 @@ interface Write {
   readonly workDeadline?: true;
 }
 
-function ask({ tx, ports, work: { card, shown }, text, limit, rateLimit, workDeadline }: Write, reason: WaitReason): void {
+function ask({ tx, ports, work: { card, shown, launchIssue }, text, limit, rateLimit, workDeadline }: Write, reason: WaitReason): void {
   if (card.stage_key === "ex-merge" && readIntroductionOptions(tx, card.campaign_id) !== undefined) {
     return abandonReviewMerge(tx, ports, card);
   }
@@ -343,6 +367,7 @@ function ask({ tx, ports, work: { card, shown }, text, limit, rateLimit, workDea
     ...(text === undefined ? {} : { text }),
     ...(rateLimit === undefined ? {} : { rate_limit: rateLimit }),
     ...(workDeadline ? { work_deadline: 1 } : {}),
+    ...(launchIssue === undefined ? {} : { launch_issue: launchIssue === "retry" ? "uncertain" : launchIssue }),
   };
   patchCard(tx, shown.task_id, { asked_round: shown.round, wait_reason: reason, wait_params: params, wait_since: by.now }, by);
 }
@@ -361,7 +386,7 @@ function unmark({ tx, ports, campaign, work: { card, shown, attempt } }: Write):
 
 /** Замена проверяющей, что ждёт пуска, а задача её осталась в `review`: так застряли пуски до этой правки. */
 const STUCK_REVIEWS = "SELECT c.task_id AS task, c.subject_task_id AS subject, a.id AS attempt FROM pipeline_card c JOIN task t ON t.id = c.task_id " +
-  "JOIN execution_attempt a ON a.id = t.current_attempt_id WHERE c.campaign_id = ? AND c.kind = 'verify' AND c.verdict IS NULL AND t.phase = 'review' " +
+  `JOIN execution_attempt a ON a.id = t.current_attempt_id WHERE c.campaign_id = ? AND c.step IS NOT ${LIVE_STEP} AND c.kind = 'verify' AND c.verdict IS NULL AND t.phase = 'review' ` +
   "AND a.execution_state = 'queued' AND NOT EXISTS (SELECT 1 FROM remote_dispatch d WHERE d.attempt_id = a.id)";
 
 /** Такие пуски оживают сами: задача возвращается в `work`, вопрос об отклонённом пуске этой работы снимается. */
@@ -540,14 +565,15 @@ const APPLY: Readonly<Record<Move, (write: Write) => void>> = {
 const WATCHED_RUNS: ReadonlySet<string> = new Set(["running", "paused", "waiting_owner"]);
 
 async function seenBy(ports: WatchPorts, work: Work): Promise<ThreadSeen | undefined> {
+  if (work.launchIssue !== undefined) return { status: "gone", final: true, asking: false };
   if (work.halted !== undefined) return { status: "halted", asking: false };
-  if (work.gone !== undefined) return { status: "gone", gone: work.gone, final: work.final, asking: false };
+  if (work.gone !== undefined) return { status: "gone", gone: work.gone, asking: false };
   return work.dead ? { status: "failed", asking: false } : ports.thread(work.thread!);
 }
 
 const blindKey = (attempt: string): string => `watch:blind:${attempt}`;
 const failKey = (attempt: string): string => `watch:failed:${attempt}`;
-const RETRY_CAUSES = ["failed", "gone", "restart"] as const;
+const RETRY_CAUSES = ["failed", "gone", "restart", "launch"] as const;
 type RetryCause = typeof RETRY_CAUSES[number];
 
 function retryCause(seen: ThreadSeen): RetryCause {
@@ -782,6 +808,17 @@ function applyTo(tx: Tx, ports: WatchPorts, campaign: string, attempt: string, s
     return undefined;
   }
   const write: Write = { tx, ports, campaign, work, text, failure: seen.failure, gone: seen.gone, retryCause: retryCause(seen) };
+  const mark = markOf(work);
+  if (work.launchIssue !== undefined) {
+    applyLaunchIssue(write, run, work.launchIssue);
+    return undefined;
+  }
+  if (work.thread !== null && mark?.own && isLaunchMark(work)) {
+    unmark(write);
+    return undefined;
+  }
+  // Пока читался старый снимок без треда, сверка могла привязать найденный.
+  if (seen.final === true && seen.gone === undefined) return undefined;
   const reminder = work.card.reminded_round === work.card.round
     ? rememberDelivery(tx, latestReminder(tx, attempt), delivery, ports.now())
     : undefined;
@@ -792,6 +829,33 @@ function applyTo(tx: Tx, ports: WatchPorts, campaign: string, attempt: string, s
   const look = lookAt(tx, ports, run, work, seen, reminder);
   if (specialist !== undefined && specialistStopped(write, specialist, look, deadline)) return undefined;
   return applyWatchMove(write, run, look, deadline, refresh);
+}
+
+function applyLaunchIssue(write: Write, run: PipelineRun, issue: LaunchIssue): void {
+  const { tx, ports, work } = write;
+  if (run.state === "paused" || work.submitted) return;
+  const mark = markOf(work);
+  if (mark && (!mark.own || !isLaunchMark(work))) return;
+  const key = triesKey(work.card, "launch");
+  if (issue === "retry" && triesOf(tx, key) === 0
+    && watchMove(tx, run, work, "relaunch") === "relaunch"
+    && requeueWork(tx, ports, work.card.task_id)) {
+    metaSet(tx, key, "1", ports.now(), ACTOR);
+    if (mark) unmark(write);
+  } else if (work.shown.wait_params?.launch_issue !== (issue === "retry" ? "uncertain" : issue)) {
+    ask(write, "thread_failed");
+  }
+}
+
+/** У решения сверки уже есть все факты. Его можно показать, пока обычный такт ждёт чужие треды. */
+export function settleLaunchIssues(ports: WatchPorts, campaign: string): void {
+  written(ports, (tx) => {
+    const run = readRun(tx, campaign);
+    if (run === undefined || run.version === null || (run.state !== "running" && run.state !== "waiting_owner")) return;
+    for (const work of works(tx, campaign)) {
+      if (work.launchIssue !== undefined) applyLaunchIssue({ tx, ports, campaign, work, text: undefined }, run, work.launchIssue);
+    }
+  });
 }
 
 const written = <T>(ports: WatchPorts, change: (tx: Tx) => T): void => {

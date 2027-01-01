@@ -84,7 +84,7 @@ export function ImportSettings({ port }: { port: ImportPort }) {
     </li>)}</ul>}
     {page?.next && <button type="button" disabled={busy} onClick={() => more(page.next!)}>{t("backup.history.more")}</button>}
     {selected && <>
-      <ImportedRequest data={selected} />
+      <ImportedRequest key={selected.request.id} data={selected} liveShot={port.liveShot} />
       {deleting ? <div data-part="confirm-buttons">
         <button type="button" disabled={busy} onClick={() => remove(selected.request.id)}>{t("backup.history.confirm_delete")}</button>
         <button type="button" disabled={busy} onClick={() => confirmDelete(false)}>{t("common.cancel")}</button>

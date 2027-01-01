@@ -14,6 +14,18 @@ export interface QualityStep {
   readonly byLanguage: Readonly<Record<string, { readonly complexity?: number }>>;
 }
 
+/** Порядок исполнения сохраняет индексы закреплённой версии и оценок плана. */
+export function verificationOrder(steps: readonly { readonly kind: string }[]): number[] {
+  const order = steps.map((_, index) => index);
+  const quality = steps.findIndex(({ kind }) => kind === "quality");
+  const commands = steps.findIndex(({ kind }) => kind === "commands");
+  if (commands >= 0 && quality > commands) {
+    order.splice(quality, 1);
+    order.splice(commands, 0, quality);
+  }
+  return order;
+}
+
 /** К вливаемой вершине привязаны качество и последний шаг команд. */
 export function headBoundSteps(steps: readonly { readonly kind: string }[]): number[] {
   const kinds = steps.map((step) => step.kind);

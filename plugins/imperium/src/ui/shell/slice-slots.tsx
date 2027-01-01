@@ -10,7 +10,7 @@ import { useId, useEffect, useRef, useState, type ReactNode, type RefObject } fr
 import { boardT } from "../board/card.tsx";
 import { DiagnosticsSection } from "../diagnostics/section.tsx";
 import { BackupSettings } from "../owner/backup-settings.tsx";
-import { CodeGraphSettings } from "../settings/code-graph-settings.tsx";
+import { CodeGraphSection } from "../settings/code-graph-section.tsx";
 import { ConfirmSettings } from "../owner/confirm-settings.tsx";
 import type { OwnerPorts, NodePort, PaneStatus, RosterPort, S1Port, SafetyPort } from "../ports.ts";
 import { RosterPane } from "../roster/roster-pane.tsx";
@@ -137,8 +137,8 @@ function withSections(slots: ShellSlots, { creation, beforeLeave, pipeline, targ
       <div data-part="settings" hidden={section !== "diagnostics"}>
         {section === "diagnostics" && owner && <ConfirmSettings group={group} port={owner.confirm} session={owner.session} />}
         {section === "diagnostics" && owner?.backup && <BackupSettings group={group} port={owner.backup} />}
-        {section === "diagnostics" && projectId !== null && projects?.codeGraph &&
-          <CodeGraphSettings projectId={projectId} port={projects.codeGraph}/>}
+        {section === "diagnostics" && projects?.codeGraph &&
+          <CodeGraphSection projectId={projectId} projects={projects} port={projects.codeGraph} group={group}/>}
         <details ref={launch} name={group} data-part="launch-controls"><summary>{boardT("board.confirm.launch")}</summary>
           <HeaderStatus bind={projects && actions && <FirstAction store={store} port={projects} actions={actions} />} store={store} port={slice.header} projects={projects} task={task} safety={slice.safety} onDiagnostics={store.askDiagnostics} />
         </details>

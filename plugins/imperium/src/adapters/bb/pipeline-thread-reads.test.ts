@@ -1,7 +1,7 @@
 // К8 (T1575): чтения треда для надзора — статус, фоновая работа, запросы и последнее событие.
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { TransportsContext } from "./imperium-start.ts";
-import { turnStates, threadWatchReads } from "./pipeline-thread-reads.ts";
+import { liveTurnEnded, turnStates, threadWatchReads } from "./pipeline-thread-reads.ts";
 import { backgroundWork } from "./threads.ts";
 
 interface Host {
@@ -33,6 +33,14 @@ const reads = (host: Host) => {
 };
 
 describe("чтения треда для надзора", () => {
+  it("для простоя приёмщика ищет явное событие конца хода", async () => {
+    const list = vi.fn().mockResolvedValueOnce([]).mockResolvedValueOnce([{ type: "turn/completed" }]).mockRejectedValueOnce(new Error("нет чтения"));
+    const ended = liveTurnEnded({ sdk: { threads: { events: { list } } } } as unknown as TransportsContext["bb"]);
+    expect(await ended("acceptor")).toBe(false);
+    expect(await ended("acceptor")).toBe(true);
+    expect(await ended("acceptor")).toBe(false);
+    expect(list).toHaveBeenCalledWith({ threadId: "acceptor", types: ["turn/completed"], limit: 1, signal: expect.any(AbortSignal) });
+  });
   it("проверяет фоновую работу треда за пределами первых пятидесяти строк окружения", async () => {
     const rows = [...Array.from({ length: 50 }, (_, index) => ({ id: `other-${index}` })),
       { id: "th", activity: { activeBackgroundAgentCount: 0 } }];

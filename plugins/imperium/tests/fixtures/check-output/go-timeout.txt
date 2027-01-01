@@ -1,0 +1,38 @@
+=== RUN   TestGood
+--- PASS: TestGood (0.00s)
+PASS
+ok  	example.test/digest/one	0.077s
+=== RUN   TestDeadline
+panic: test timed out after 100ms
+	running tests:
+		TestDeadline (0s)
+
+goroutine 33 [running]:
+testing.(*M).startAlarm.func1()
+	/work:2802 +0x2cc
+created by time.goFunc
+	/work:215 +0x38
+
+goroutine 1 [chan receive]:
+testing.(*T).Run(0x2dc435b6c008, {0x10283fddb?, 0x11944650027fa9e0?}, 0x102993ef8)
+	/work:2109 +0x3bc
+testing.runTests.func1(0x2dc435b6c008)
+	/work:2585 +0x40
+testing.tRunner(0x2dc435b6c008, 0x2dc435b22c48)
+	/work:2036 +0xc4
+testing.runTests({0x102841d4b, 0x13}, {0x10284310d, 0x17}, 0x2dc435b28270, {0x1029b52d0, 0x1, 0x1}, {0x8080808017556f04?, 0x102840b0f?, ...})
+	/work:2583 +0x3f0
+testing.(*M).Run(0x2dc435b266e0)
+	/work:2443 +0x578
+main.main()
+	_testmain.go:46 +0x80
+
+goroutine 20 [chan receive]:
+example.test/digest/two.TestDeadline(0x2dc435b6c248?)
+	/work/two/check_test.go:3 +0x30
+testing.tRunner(0x2dc435b6c248, 0x102993ef8)
+	/work:2036 +0xc4
+created by testing.(*T).Run in goroutine 1
+	/work:2101 +0x3a8
+FAIL	example.test/digest/two	0.281s
+FAIL

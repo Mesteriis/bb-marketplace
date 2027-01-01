@@ -18,7 +18,7 @@ const CATALOG = [
   "controller.transfer_plan", "controller.transfer_commit",
   "special.assassinorum.propose", "special.assassinorum.authorize", "special.assassinorum.create",
   "upstream.check", "upstream.decide",
-  "project.bind", "project.unbind", "project.introduce",
+  "project.bind", "project.unbind", "project.introduce", "project.scheme.compose",
   // P3B-13.
   "reconcile.resolve", "revoke_authority", "campaign.create", "attempt.start", "effects.release", "check.run", "criteria.modify",
   "node.admit_local", "role.create", "role.resources.set", "role.save", "role.copy",
@@ -33,7 +33,7 @@ const CATALOG = [
 
 describe("operation-actions", () => {
   it("таблица покрывает каталог ADR-0006 §3 целиком и без лишних", () => {
-    expect(CATALOG).toHaveLength(96);
+    expect(CATALOG).toHaveLength(97);
     expect(Object.keys(OPERATION_ACTIONS).sort()).toEqual([...CATALOG].sort());
   });
   it("каждое действие таблицы есть в закрытом словаре прав", () => {
@@ -44,7 +44,7 @@ describe("operation-actions", () => {
       "campaign.resume": "task.resume", "task.transition": "task.update",
       "node.admit_local": "node.admit", "role.create": "profile.edit", "role.resources.set": "profile.edit", "role.save": "profile.edit", "role.copy": "profile.edit", "review.reject": "review.verify", "upstream.decide": "upstream.accept",
       "controller.transfer_commit": "controller.transfer", "node.quarantine_release": "node.admit",
-      "mcp.grant": "grant.expand", "mcp.revoke": "mcp.bind", "project.unbind": "project.bind", "project.introduce": "project.bind", "profile.create": "profile.edit", "profile.publish": "profile.publish",
+      "mcp.grant": "grant.expand", "mcp.revoke": "mcp.bind", "project.unbind": "project.bind", "project.introduce": "project.bind", "project.scheme.compose": "campaign.create", "profile.create": "profile.edit", "profile.publish": "profile.publish",
       "profile.import": "profile.edit", "view.filter": "task.view", "view.history": "history.view", "view.search": "task.view",
       "pipeline.run.create": "campaign.create", "pipeline.run.start": "campaign.create", "pipeline.run.resume": "campaign.create", "pipeline.run.accept": "campaign.create", "pipeline.run.choose": "campaign.create",
       "pipeline.run.return": "campaign.create", "pipeline.run.repeat": "campaign.create",
@@ -65,7 +65,7 @@ describe("operation-actions", () => {
   it("T557-07: полный литерал таблицы — подмена действия любой строки краснит тест", () => {
     expect(OPERATION_ACTIONS).toEqual({
       "freeze_new": "freeze_new", "launch.unfreeze": "freeze_new", "request_stop": "request_stop",
-      "project.bind": "project.bind", "project.unbind": "project.bind", "project.introduce": "project.bind",
+      "project.bind": "project.bind", "project.unbind": "project.bind", "project.introduce": "project.bind", "project.scheme.compose": "campaign.create",
       "task.create": "task.create", "task.update": "task.update", "task.transition": "task.update", "task.assign": "task.assign",
       "task.accept": "acceptance.record",
       "task.handoff": "task.handoff", "task.pause": "task.pause", "task.resume": "task.resume", "task.cancel": "task.cancel", "task.archive": "task.archive",

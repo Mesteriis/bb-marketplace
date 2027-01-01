@@ -1,14 +1,17 @@
 // К1-seed (T1575): встроенные конвейеры и их роли появляются в хранилище сами. Заводится только отсутствующее: роль, правленую
 // владельцем и архив посев не трогает. Структурное обновление знакомства сохраняет настройки владельца.
 import { SPECIALIST_ROLE } from "../../domain/pipeline-specialist.ts";
+import { defaultRoleToolset } from "../../domain/role-toolset-defaults.ts";
 import { outsideTemplate, roleNameKey, type RightsTemplate } from "../../organization/role.ts";
 import type { ModelCatalog, ModelChoice } from "../../ports/roster.ts";
 import { canonicalJson } from "../../storage/hash-chain.ts";
 import { appendEvent } from "../../storage/journal.ts";
-import { BUILTIN_ROLE_AUTHOR, insertRole, readRole, roleKeyTaken } from "../../storage/profiles.ts";
+import { BUILTIN_ROLE_AUTHOR, insertRole, isBuiltinRole, readRole, roleKeyTaken } from "../../storage/profiles.ts";
+import { createRoleVersion, readRoleVersion, saveRoleVersion } from "../../storage/role-versions.ts";
 import type { Tx } from "../../storage/unit-of-work.ts";
-import { DEVELOPMENT_ROLES, DEVELOPMENT_TITLE, developmentPipeline, type ModelFamily } from "./builtin-development.ts";
+import { DEVELOPMENT_ROLES, DEVELOPMENT_TITLE, developmentPipeline, withPinnedOwnerLive, type ModelFamily } from "./builtin-development.ts";
 import { EXISTING_PROJECT_ROLES, EXISTING_PROJECT_TITLE, existingProjectPipeline } from "./builtin-existing-project.ts";
+import { INTRODUCTION_SCHEME_STAGE, SCHEME_PIPELINE, SCHEME_ROLES, SCHEME_TITLE, projectSchemePipeline } from "./builtin-scheme.ts";
 import { checkDefinition } from "./definition.ts";
 import { NEW_PROJECT_ROLES, NEW_PROJECT_TITLE, newProjectPipeline } from "./builtin-new-project.ts";
 import { readPipeline, readPipelines, readVersion, readVersionAuthor, saveVersion } from "./store.ts";
@@ -49,6 +52,7 @@ export const BUILTINS = {
     build: (model: (family: ModelFamily) => ModelRef) => newProjectPipeline(model),
   },
   "existing-project": { title: EXISTING_PROJECT_TITLE, roles: EXISTING_PROJECT_ROLES, build: existingProjectPipeline },
+  [SCHEME_PIPELINE]: { title: SCHEME_TITLE, roles: SCHEME_ROLES, build: projectSchemePipeline },
 } as const;
 export type BuiltinId = keyof typeof BUILTINS;
 type Builtin = (typeof BUILTINS)[BuiltinId];
@@ -127,6 +131,24 @@ function freeName(tx: Tx, name: string, title: string): string {
   return candidate;
 }
 
+function defaultRoleVersion(tx: Tx, input: SeedInput, id: string, fresh: boolean): void {
+  const toolset = defaultRoleToolset(id);
+  if (!toolset || !isBuiltinRole(tx, id)) return;
+  const previous = readRoleVersion(tx, id)!;
+  if (previous.version !== 1 || previous.strict !== undefined || previous.builtins !== undefined || previous.bridge !== undefined || previous.duties ||
+    previous.instructions || previous.selected.skills.length || previous.selected.servers.length) return;
+  const { strict, builtins, skills, servers, bridge } = toolset;
+  const by = { at: input.now, by: SEEDER };
+  const edit = { duties: "", instructions: "", strict, builtins, bridge, selected: { skills, servers }, toolsetOrigin: "default" as const };
+  if (fresh) {
+    const { hash: _hash, ...body } = previous;
+    createRoleVersion(tx, { ...body, ...edit }, by);
+  } else if (readRole(tx, id)?.rev === 1) {
+    const current = saveRoleVersion(tx, previous, edit, by);
+    record(tx, input, "role.toolset_defaulted", { type: "agent_role", id, rev: current.version });
+  }
+}
+
 /** Отсутствующие роли; права каждой — внутри шаблона её ведомства, иначе не заводится ни одна. */
 function seedRoles(tx: Tx, input: SeedInput, builtin: Pick<Builtin, "title"> & { readonly roles: readonly (typeof SPECIALIST_ROLE | Builtin["roles"][number])[] }): Extract<Seeded, { ok: false }> | undefined {
   const absent = builtin.roles.filter((role) => readRole(tx, role.id) === undefined);
@@ -136,6 +158,7 @@ function seedRoles(tx: Tx, input: SeedInput, builtin: Pick<Builtin, "title"> & {
   for (const role of absent) {
     const name = freeName(tx, role.name, builtin.title);
     insertRole(tx, { id: role.id, name, nameKey: roleNameKey(name), department: role.department, permissions: role.permissions }, { at: input.now, by: BUILTIN_ROLE_AUTHOR });
+    defaultRoleVersion(tx, input, role.id, true);
     record(tx, input, "role.seeded", { type: "agent_role", id: role.id, rev: 1 });
   }
   return undefined;
@@ -161,8 +184,9 @@ function publish(tx: Tx, input: SeedInput, builtin: Builtin, existing: Pipeline 
   const head = existing === undefined ? undefined : readVersion(tx, existing.id, existing.head_version)!;
   const models = head === undefined ? found : advanced(writtenModels(head), found);
   const built = builtin.build((family) => ({ provider_id: PROVIDER, model_id: models.get(family)! }));
-  if (head !== undefined && same(head, built.definition)) return { ok: true, outcome: "current" };
-  return publishVersion(tx, input, built, existing, SEEDER);
+  const definition = head === undefined || built.id !== "development" ? built.definition : withPinnedOwnerLive(built.definition, head);
+  if (head !== undefined && same(head, definition)) return { ok: true, outcome: "current" };
+  return publishVersion(tx, input, { ...built, definition }, existing, SEEDER);
 }
 
 function publishVersion(tx: Tx, input: SeedInput, built: ReturnType<Builtin["build"]>, existing: Pipeline | undefined, author: string): Seeded {
@@ -177,12 +201,12 @@ function publishVersion(tx: Tx, input: SeedInput, built: ReturnType<Builtin["bui
 
 function upgradeEditedIntroduction(tx: Tx, input: SeedInput, pipeline: Pipeline): Seeded | undefined {
   const head = readVersion(tx, pipeline.id, pipeline.head_version)!;
-  if (head.stages.some(stage => stage.key === "ex-merge")) return undefined;
+  if (head.stages.some(stage => stage.key === INTRODUCTION_SCHEME_STAGE)) return undefined;
   const sonnet = newestModel(claudeModels(input.catalog ?? { models: [], unreadable: [] }), "sonnet")
     ?? writtenModels(head).get("sonnet") ?? "sonnet";
   const built = existingProjectPipeline(() => ({ provider_id: PROVIDER, model_id: sonnet }));
-  const merge = built.definition.stages.find(stage => stage.key === "ex-merge")!;
-  const definition = { stages: [...head.stages.slice(0, -1), merge, ...head.stages.slice(-1)], limits: head.limits };
+  const previous = new Map(head.stages.map(stage => [stage.key, stage]));
+  const definition = { stages: built.definition.stages.map(stage => previous.get(stage.key) ?? stage), limits: head.limits };
   if (!checkDefinition(definition, undefined, pipeline.id).ok) return undefined;
   const author = readVersionAuthor(tx, pipeline.id, pipeline.head_version)!;
   return seedRoles(tx, input, BUILTINS["existing-project"]) ?? publishVersion(tx, input, { ...built, definition }, pipeline, author);
@@ -191,6 +215,7 @@ function upgradeEditedIntroduction(tx: Tx, input: SeedInput, pipeline: Pipeline)
 /** Неполный каталог даёт заготовку конвейера. При отказе чтения без доступного каталога запись откладывается. */
 export function seedBuiltin(tx: Tx, input: SeedInput, id: BuiltinId): Seeded {
   const builtin = BUILTINS[id];
+  if (id === "development") for (const role of builtin.roles) defaultRoleVersion(tx, input, role.id, false);
   // Запасная роль не держит обычный посев, даже если её ведомство недоступно.
   if (id === "development") seedRoles(tx, input, { title: builtin.title, roles: [SPECIALIST_ROLE] });
   const existing = readPipeline(tx, id);

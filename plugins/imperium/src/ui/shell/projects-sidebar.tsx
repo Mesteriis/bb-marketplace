@@ -23,14 +23,14 @@ const STYLE = `
 [data-part="projects-sidebar"] [data-part="blocked"] { color: var(--warning-text, var(--foreground)); }
 `;
 
-export function ProjectsSidebar({ store, port, feed, campaign }: { readonly campaign?: CampaignFormPort; readonly store: UiStore; readonly port: ProjectsPort; readonly feed?: WorkFeed | undefined }) {
+export function ProjectsSidebar({ store, port, feed, campaign, detailsBinding }: { readonly detailsBinding?: string; readonly campaign?: CampaignFormPort; readonly store: UiStore; readonly port: ProjectsPort; readonly feed?: WorkFeed | undefined }) {
   const work = useWork(feed);
   const title = shellT("shell.strip.projects");
   return (
     <nav data-part="projects-sidebar" aria-label={title}>
       <style>{STYLE}</style>
       <h2>{title}</h2>
-      <ProjectsPane sidebar campaign={campaign} store={store} port={port} work={work} />
+      <ProjectsPane sidebar detailsBinding={detailsBinding} campaign={campaign} store={store} port={port} work={work} />
     </nav>
   );
 }

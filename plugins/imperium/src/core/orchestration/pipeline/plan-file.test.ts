@@ -1,6 +1,6 @@
 import { beforeAll, describe, expect, it } from "vitest";
 import { startGraphCore } from "../../../../tests/support/rust-graph.ts";
-import { parsePlan } from "./plan-file.ts";
+import { parsePlan, planReviewFlags } from "./plan-file.ts";
 import { readPlan } from "./plans.ts";
 
 let core: Awaited<ReturnType<typeof startGraphCore>>;
@@ -10,6 +10,15 @@ const card = (key: string, over: Record<string, unknown> = {}) =>
   ({ key, title: `Задача ${key}`, what: "Сделать", after: [], commands: ["go test ./..."], ...over });
 const parse = (cards: unknown, over: { maxCards?: number; roles?: readonly string[]; verifyCount?: number } = {}) =>
   parsePlan(JSON.stringify({ cards }), { core, maxCards: 10, roles: ["developer", "tester"], ...over });
+
+it("показывает первые 20 флагов плана и число остальных", () => {
+  const cards = Array.from({ length: 22 }, (_, index) => ({ key: `a${String(index + 1).padStart(2, "0")}`, after: [], covers: [] }));
+  const outcome = planReviewFlags(cards);
+  expect(outcome).toEqual({ flags: [
+    "empty:a01", "empty:a02", "empty:a03", "empty:a04", "empty:a05", "empty:a06", "empty:a07", "empty:a08", "empty:a09", "empty:a10",
+    "empty:a11", "empty:a12", "empty:a13", "empty:a14", "empty:a15", "empty:a16", "empty:a17", "empty:a18", "empty:a19", "empty:a20",
+  ], omitted: 2 });
+});
 
 describe("план исследования", () => {
   const roles = ["imperium-product", "imperium-code", "imperium-tech", "imperium-scout"] as const;
@@ -52,6 +61,17 @@ describe("план исследования", () => {
 });
 
 describe("plan.json техлида", () => {
+  it("сохраняет необязательные ссылки на изменения схемы и возвращает неизвестную", () => {
+    const read = (items: unknown[]) => parsePlan(JSON.stringify({ cards: items }), {
+      core, maxCards: 10, roles: ["developer"], schemeChanges: ["block:api"],
+    });
+    expect(read([card("a", { schemeChanges: ["block:api"] }), card("b")])).toMatchObject({
+      ok: true, cards: [{ key: "a", schemeChanges: ["block:api"] }, { key: "b" }],
+    });
+    expect(read([card("a", { schemeChanges: ["block:absent"] })])).toEqual({
+      ok: false, code: "unknown_scheme_change", key: "a", ids: ["block:absent"],
+    });
+  });
   const revision = { taskId: "analyst", round: 1, head: "head", path: "docs/requirements.md", fileHash: "hash" };
   const checked = (items: unknown[]) => parsePlan(JSON.stringify({ cards: items }), {
     core, maxCards: 10, roles: ["developer"], requirements: { revision, ids: ["R1", "R2"] },
@@ -82,6 +102,16 @@ describe("plan.json техлида", () => {
       .toEqual({ ok: false, code: "shape", key: "b", field: "covers" });
     expect(checked([card("a", { covers: ["R9"], after: ["ghost"] })]))
       .toEqual({ ok: false, code: "unknown_after", key: "a" });
+  });
+
+  it("в плане с уровнями пропущенное покрытие карточки считается пустым, если требования покрыты", () => {
+    const read = (items: unknown[]) => parsePlan(JSON.stringify({ cards: items }), {
+      core, maxCards: 10, roles: ["developer"], requirements: { revision: { ...revision, hasLevels: true }, ids: ["R1", "R2"] },
+    });
+    expect(read([card("a", { covers: ["R1", "R2"] }), card("b")])).toMatchObject({
+      ok: true, cards: [{ key: "a", covers: ["R1", "R2"] }, { key: "b", covers: [] }],
+    });
+    expect(read([card("a", { covers: ["R1"] }), card("b")])).toEqual({ ok: false, code: "uncovered_requirements", ids: ["R2"] });
   });
 
   it("закрепляет редакцию, покрытия и независимый пробел оценки F1", () => {

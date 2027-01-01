@@ -31,7 +31,7 @@ export function Count({
     </label>
   );
 }
-function Assign({ options, role, edit, remove, errors }: { errors: Issue[]; options: Options; role: Role; edit: (r: Role) => void; remove: () => void }) {
+function Assign({ options, role, edit, remove, errors }: { errors: Issue[]; options: Options; role: Role; edit: (r: Role) => void; remove?: () => void }) {
   const { roles, models } = options;
   const idx = models.findIndex((m) => m.providerId === role.model.providerId && m.modelId === role.model.modelId);
   const previous = role.model.modelId ? `${role.model.providerId} · ${role.model.modelId}` : t.select;
@@ -74,9 +74,26 @@ function Assign({ options, role, edit, remove, errors }: { errors: Issue[]; opti
           ))}
         </select>
       </label>
-      <button onClick={remove}>{t.removeRole}</button>
+      {remove && <button onClick={remove}>{t.removeRole}</button>}
     </div>
   );
+}
+
+function LiveSettings({ live, options, issues, set, suggested }: {
+  live: Stage["live"]; options: Options; issues: Issue[]; set: (live: Stage["live"]) => void; suggested?: Role;
+}) {
+  if (!live) return suggested && <button type="button" onClick={() => set({ ...suggested, returns: 2, cardMinutes: 30 })}>Добавить живую приёмку</button>;
+  const numberError = (field: string) => issues.find(issue => issue.field === `live.${field}`)?.text;
+  return <section className="ip-check" aria-label="Живая приёмка">
+    <h4>Живая приёмка</h4>
+    <Assign role={live} options={options} edit={role => set({ ...live, ...role })}
+      errors={issues.filter(({ field }) => field === "live.role_id" || field === "live.model")} />
+    <div className="ip-actions" style={{ alignItems: "end" }}>
+      <Count title="Возвраты живой приёмки" min={0} max={10} value={live.returns} error={numberError("returns")} set={returns => set({ ...live, returns })} />
+      <Count title="Срок живой приёмки, минуты" max={1440} value={live.cardMinutes} error={numberError("card_minutes")} set={cardMinutes => set({ ...live, cardMinutes })} />
+    </div>
+    <button type="button" onClick={() => set(undefined)}>Убрать живую приёмку</button>
+  </section>;
 }
 export function StageForm({
   s,
@@ -85,6 +102,7 @@ export function StageForm({
   problem,
   issues = [],
   fixed = false,
+  suggestedLive,
 }: {
   s: Stage;
   set: (p: Partial<Stage>) => void;
@@ -92,6 +110,7 @@ export function StageForm({
   problem?: string;
   issues?: Issue[];
   fixed?: boolean;
+  suggestedLive?: Role;
 }) {
   function assignment(group: "roles" | "verify", index: number) {
     return issues.filter(({ field }) => {
@@ -121,7 +140,7 @@ export function StageForm({
             const kind = e.target.value as Stage["kind"];
             set({
               kind,
-              ...(kind === "owner" ? {} : { decision: undefined }),
+              ...(kind === "owner" ? {} : { decision: undefined, live: undefined }),
               roles: kind === "owner" ? [] : s.roles.length ? s.roles : [emptyRole()],
               verify: kind === "owner" ? [] : s.verify.filter((v) => kind === "fanout" || v.kind !== "commands"),
               waitOwner: kind === "owner" || (s.kind !== "owner" && s.waitOwner),
@@ -135,6 +154,7 @@ export function StageForm({
           ))}
         </select>
       </label>
+      {s.kind === "owner" && !fixed && <LiveSettings live={s.live} options={options} issues={issues} set={live => set({ live })} suggested={suggestedLive} />}
       {s.kind !== "owner" && (
         <>
           {message("roles") && <span role="alert">{message("roles")}</span>}

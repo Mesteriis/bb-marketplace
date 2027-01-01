@@ -35,8 +35,13 @@ export const reportFailure = (report: Report | undefined): string | undefined =>
 /** Нынешняя попытка задачи отчиталась. */
 export const hasReported = (reader: SqlReader, taskId: string): boolean => lastTaskReport(reader, taskId) !== undefined;
 
+export const questionWords = (words: string): string => words.slice(0, NOTE);
+
 /** Последние слова исполнителя о задаче — для вопроса владельцу. */
-export const lastWords = (reader: SqlReader, taskId: string): string | undefined => lastTaskReport(reader, taskId)?.summary?.slice(0, NOTE) ?? undefined;
+export function lastWords(reader: SqlReader, taskId: string): string | undefined {
+  const summary = lastTaskReport(reader, taskId)?.summary;
+  return summary == null ? undefined : questionWords(summary);
+}
 /** Исполнитель сообщил, что проверил не всё. */
 export const unchecked = (reader: SqlReader, taskId: string): string | undefined => said(reader, taskId, UNCHECKED);
 

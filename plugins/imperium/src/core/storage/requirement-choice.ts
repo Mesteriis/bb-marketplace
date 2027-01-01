@@ -120,6 +120,6 @@ export function requirementChoiceWords(reader: SqlReader, runId: string, taskId?
   const patches = selectedPatches(saved.groups, saved.selections);
   if (!patches) return undefined;
   return patches.map((patch) => "title" in patch
-    ? `### ${patch.id} ${patch.title}\nПроверка — ${patch.check}\nОжидается — ${patch.expected}`
+    ? `### ${patch.id} ${patch.title}\nПроверка — ${patch.check}\nОжидается — ${patch.expected}${patch.level ? `\nДоказательство — ${patch.level}` : ""}`
     : `Убери пункт ${patch.id}.`).join("\n\n");
 }

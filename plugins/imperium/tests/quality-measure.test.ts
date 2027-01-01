@@ -542,7 +542,7 @@ describe("переводы карточки из Git", () => {
     write("i18n/ru.json", "{}");
     const result = await check();
     const report_json = JSON.stringify({ ...result.report, blocked: result.blocked });
-    const sql: SqlReader = { get: <T>() => ({ report_json }) as T, all: () => [] };
+    const sql: SqlReader = { all: <T>() => [{ report_json }] as T[], get: () => undefined };
     const lines = qualityFailureText(sql, { task_id: "card", round: 1, step: 0 }).split("\n");
     expect(lines).toHaveLength(20);
     expect(lines[0]).toBe("i18n/ru.json — key100 (ru): нет перевода");

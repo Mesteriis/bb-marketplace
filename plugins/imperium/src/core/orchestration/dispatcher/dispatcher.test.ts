@@ -457,3 +457,99 @@ describe("напоминание надзора и определённый от
     expect(row("m")?.state).toBe("failed");
   });
 });
+
+it("делит восемь секунд подготовки между пусками и пропускает остановку вперёд", async () => {
+  for (const id of ["a", "b", "c"]) put({ id, kind: "thread.spawn", effectClass: "mutating" });
+  put({ id: "z", kind: "thread.stop", effectClass: "idempotent", payload: { threadId: "other" } });
+  const budgets: (number | undefined)[] = [];
+  const spawnThread: ThreadsPort["spawnThread"] = async (_request, options) => {
+    budgets.push(options?.toolsetBudget?.());
+    options?.onToolsetPreparation?.(true);
+    await Promise.resolve();
+    calls.push("spawn");
+    options?.onToolsetPreparation?.(false);
+    now += 5_500;
+    return { ok: true, value: okThread as never };
+  };
+  const d = mk({ spawnClaimAtCall: true, threads: { ...threads, spawnThread } });
+  d.start();
+  await d.tick();
+  expect(budgets).toEqual([8_000, 2_500, 0]);
+  expect(calls).toEqual(["stop", "spawn", "spawn", "spawn"]);
+  expect(row("z")?.state).toBe("done");
+});
+
+it("занятая локальная копия возвращает пуск в очередь без сверки треда", async () => {
+  put({ kind: "thread.spawn", effectClass: "mutating" });
+  script.spawn = async () => ({ ok: false, error: adapterError("AdapterUnavailable", "toolset_busy", { beforeCreation: true }) });
+  const d = mk();
+  d.start();
+  expect(await d.tick()).toMatchObject({ unknown: 0, failed: 0, retried: 1 });
+  expect(row()).toMatchObject({ state: "pending", next_at: 11_000 });
+});
+
+it("остановка, пришедшая во время подготовки, исполняется до её ответа", async () => {
+  put({ id: "spawn", kind: "thread.spawn", effectClass: "mutating" });
+  let preparing!: () => void;
+  let continueSpawn!: () => void;
+  const entered = new Promise<void>(resolve => { preparing = resolve; });
+  const held = new Promise<void>(resolve => { continueSpawn = resolve; });
+  const spawnThread: ThreadsPort["spawnThread"] = async (_request, options) => {
+    options?.onToolsetPreparation?.(true);
+    preparing();
+    await held;
+    options?.onToolsetPreparation?.(false);
+    return { ok: true, value: okThread as never };
+  };
+  const d = mk({ spawnClaimAtCall: true, threads: { ...threads, spawnThread } });
+  d.start();
+  const running = d.tick();
+  await entered;
+  try {
+    put({ id: "stop", kind: "thread.stop", effectClass: "idempotent", payload: { threadId: "other" } });
+    expect(await d.stopsWhilePreparing()).toMatchObject({ done: 1 });
+    expect(row("stop")?.state).toBe("done");
+    expect(row("spawn")?.state).toBe("pending");
+  } finally { continueSpawn(); await running; }
+});
+
+it("ждущие машину пуски не закрывают очередь пуску на доступной машине", async () => {
+  for (let n = 1; n <= 25; n += 1) put({ id: `a${String(n).padStart(2, "0")}`, kind: "thread.spawn", effectClass: "mutating" });
+  put({ id: "b", kind: "thread.spawn", effectClass: "mutating" });
+  let n = 0;
+  const spawnThread: ThreadsPort["spawnThread"] = async (_request, options) => {
+    n += 1;
+    if (n <= 25) return { ok: false, error: adapterError("AdapterUnavailable", "toolset_busy", { beforeCreation: true }) };
+    expect(options?.refuseAfterPreparation?.()).toBeUndefined();
+    return { ok: true, value: okThread as never };
+  };
+  const d = mk({ spawnClaimAtCall: true, threads: { ...threads, spawnThread } });
+  d.start();
+  await d.tick();
+  expect(row("b")?.state).toBe("done");
+});
+
+it("долгая сверка повтора не задерживает пуск другой карточки", async () => {
+  put({ id: "a-repeat", kind: "thread.spawn", effectClass: "mutating" });
+  put({ id: "b-ordinary", kind: "thread.spawn", effectClass: "mutating", payload: { ...SPAWN_PAYLOAD, title: "Справка API" } });
+  let finish!: (verdict: () => undefined) => void;
+  const waiting = new Promise<() => undefined>(resolve => { finish = resolve; });
+  const queued: (() => void)[] = [];
+  const d = mk({
+    spawnClaimAtCall: true, repeatSpawn: intent => intent.id === "a-repeat" ? () => waiting : undefined,
+    defer: (_delay, run) => { queued.push(run); },
+    threads: { ...threads, async spawnThread(request, options) {
+      const refusal = options?.refuseAfterPreparation?.();
+      if (refusal) return { ok: false, error: adapterError("AdapterRejected", refusal, { beforeCreation: true }) };
+      return threads.spawnThread(request);
+    } },
+  });
+  d.start();
+  expect(await d.tick()).toMatchObject({ done: 1 });
+  expect(row("a-repeat")).toMatchObject({ state: "pending", attempts: 0 });
+  expect(row("b-ordinary")).toMatchObject({ state: "done", attempts: 1 });
+  finish(() => undefined);
+  await vi.waitFor(() => expect(queued).toHaveLength(1));
+  queued[0]!();
+  await vi.waitFor(() => expect(row("a-repeat")).toMatchObject({ state: "done", attempts: 1 }));
+});

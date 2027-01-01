@@ -47,7 +47,8 @@ function revisedRequirements(base: Pick<ImpactBase, "text" | "requirements" | "h
       edits.push({ before: before!, after: null, reason: operation.reason });
       continue;
     }
-    const after = { id, title: operation.title, check: operation.check, expected: operation.expected, notes: before?.notes ?? [], missing: [] };
+    const after = { id, title: operation.title, check: operation.check, expected: operation.expected,
+      ...(before?.level ? { level: before.level } : {}), notes: before?.notes ?? [], missing: [] };
     items.set(id, after);
     edits.push({ before: before ?? null, after, ...(operation.kind === "edit" ? { reason: operation.reason } : {}) });
   }
@@ -64,6 +65,9 @@ const nextCard = (action: PositionChange): ProposedCard | undefined => {
   if (action.kind === "remove") return action.compensation;
   return action.kind === "compatible" ? undefined : action.card;
 };
+
+const nextKey = (action: PositionChange): string | undefined =>
+  nextCard(action)?.key ?? (action.kind === "remove" ? action.into : undefined);
 
 function indexActions(base: ImpactBase, positions: ChangeProposal["positions"]) {
   const current = new Set(base.plan.map(card => card.key));
@@ -86,21 +90,29 @@ function indexActions(base: ImpactBase, positions: ChangeProposal["positions"]) 
 type Actions = NonNullable<ReturnType<typeof indexActions>>;
 
 function planCard(card: PlanCard, active: ReadonlySet<string>): ProposedCard {
-  const { role, label, estimateGaps: _gaps, covers, paths, ...rest } = card;
+  const { role, label, estimateGaps: _gaps, covers, paths, schemeChanges, ...rest } = card;
   return { ...rest, after: [...rest.after], commands: [...rest.commands], ...(role === null ? {} : { role }), ...(label === null ? {} : { label }),
-    covers: covers?.filter(id => active.has(id)) ?? [], ...(paths === undefined ? {} : { paths: [...paths] }) };
+    covers: covers?.filter(id => active.has(id)) ?? [], ...(paths === undefined ? {} : { paths: [...paths] }),
+    ...(schemeChanges === undefined ? {} : { schemeChanges: [...schemeChanges] }) };
 }
 
 function nextPlan(base: ImpactBase, { actions, added }: Actions, requirements: readonly RequirementItem[]) {
   const active = new Set(requirements.map(item => item.id));
   const redirects = new Map([...actions].filter(([, action]) => action.kind !== "compatible")
-    .map(([key, action]) => [key, nextCard(action)?.key]));
+    .map(([key, action]) => [key, nextKey(action)]));
   const cards = base.plan.flatMap(card => {
     const action = actions.get(card.key);
     if (!action || action.kind === "compatible") return [planCard(card, active)];
     return nextCard(action) ?? [];
   }).concat(added.map(action => action.card));
-  return cards.map(card => ({ ...card, after: card.after.flatMap(key => redirects.has(key) ? redirects.get(key) ?? [] : key) }));
+  // Объединённая карточка ждёт всех, кого ждали прежние; связи внутри объединения и повторы исчезают.
+  const joined = mergedCards(base, actions);
+  return cards.map(card => {
+    const members = joined.get(card.key);
+    const moved = (keys: readonly string[]) => keys.flatMap(key => redirects.has(key) ? redirects.get(key) ?? [] : key);
+    if (!members) return { ...card, after: [...new Set(moved(card.after))] };
+    return { ...card, after: [...new Set([...card.after.filter(key => key === card.key), ...moved([...card.after, ...members.flatMap(one => one.after)]).filter(key => key !== card.key)])] };
+  });
 }
 
 function interfaceRoots(base: ImpactBase, changes: ChangeProposal["interfaces"]): string[] | undefined {
@@ -140,10 +152,35 @@ function position(card: PlanCard, action: ReturnType<Actions["actions"]["get"]>,
   if (action.kind === "replace") return { ...parts, group: "rework", effect: fact?.merged === "included" ? "correct" : "replace",
     reason: action.reason, nextKey: action.card.key };
   return { ...parts, group: "remove", effect: action.compensation ? "compensate" : "remove", reason: action.reason,
-    ...(action.compensation ? { nextKey: action.compensation.key } : {}) };
+    ...(nextKey(action) === undefined ? {} : { nextKey: nextKey(action)! }) };
 }
 
-function removalFault(base: ImpactBase, actions: Actions["actions"], items: readonly RequirementItem[]) {
+/** Ключ новой карточки → прежние, чья работа в неё перешла. */
+function mergedCards(base: ImpactBase, actions: Actions["actions"]): Map<string, PlanCard[]> {
+  const targets = new Set([...actions.values()].flatMap(action => action.kind === "remove" && action.into !== undefined ? action.into : []));
+  const found = new Map<string, PlanCard[]>();
+  for (const card of base.plan) {
+    const action = actions.get(card.key);
+    const into = action && nextKey(action);
+    if (into !== undefined && targets.has(into)) found.set(into, [...(found.get(into) ?? []), card]);
+  }
+  return found;
+}
+
+/** Работа переходит только в новую карточку этого же предложения вместе со всеми действующими требованиями и содержательной проверкой. */
+function mergeFault(base: ImpactBase, { actions, added }: Actions, active: ReadonlySet<string>) {
+  const proposed = new Map([...[...actions.values()].flatMap(action => nextCard(action) ?? []), ...added.map(action => action.card)].map(card => [card.key, card]));
+  for (const [into, members] of mergedCards(base, actions)) {
+    const target = proposed.get(into);
+    const covered: readonly unknown[] = Array.isArray(target?.covers) ? target.covers : [];
+    const lost = members.filter(card => !target || card.covers?.some(id => active.has(id) && !covered.includes(id)));
+    if (lost.length) return fail("invalid_proposal", lost.map(card => card.key));
+    if (members.some(card => card.commands.some(meaningfulCheck)) && !target?.commands?.some(meaningfulCheck)) return fail("meaningful_checks_required", [into]);
+  }
+}
+
+function removalFault(base: ImpactBase, all: Actions, items: readonly RequirementItem[]) {
+  const { actions } = all;
   const active = new Set(items.map(item => item.id));
   const facts = new Map(base.facts.map(fact => [fact.key, fact]));
   for (const card of base.plan) {
@@ -152,10 +189,15 @@ function removalFault(base: ImpactBase, actions: Actions["actions"], items: read
     const merged = facts.get(card.key)?.merged;
     if (merged === "unknown") return fail("unknown_merge", [card.key]);
     if (action.kind === "remove" && merged === "included" && !action.compensation) return fail("compensation_required", [card.key]);
+    if (action.kind === "remove" && action.into !== undefined) {
+      if (action.compensation) return fail("invalid_proposal", [card.key]);
+      continue;
+    }
     if (action.kind === "remove" && ((merged === "included") !== !!action.compensation || card.covers?.some(id => active.has(id)))) {
       return fail("invalid_proposal", [card.key]);
     }
   }
+  return mergeFault(base, all, active);
 }
 
 function impacted(base: ImpactBase, actions: Actions, plan: readonly PlanCard[], changed: ReadonlySet<string>, roots: string[]) {
@@ -164,7 +206,7 @@ function impacted(base: ImpactBase, actions: Actions, plan: readonly PlanCard[],
   if (unknown.length) return fail("analysis_incomplete", [...new Set(unknown)]);
   const direct = base.plan.filter(card => card.covers?.some(id => changed.has(id))).map(card => card.key);
   const next = [...actions.actions].filter(([, action]) => action.kind !== "compatible");
-  const starts = [...roots, ...direct, ...next.flatMap(([key, action]) => [key, nextCard(action)?.key ?? key]),
+  const starts = [...roots, ...direct, ...next.flatMap(([key, action]) => [key, nextKey(action) ?? key]),
     ...actions.added.map(action => action.card.key)];
   const affected = closure([...edgesOf(base.plan), ...edgesOf(plan), ...base.blocks], starts);
   const unreviewed = base.plan.filter(card => affected.has(card.key) && !actions.actions.has(card.key)).map(card => card.key);
@@ -194,7 +236,7 @@ export function analyzeImpact(base: ImpactBase, raw: unknown): ImpactResult {
   const checked = parsePlan(JSON.stringify({ cards }), { ...base.context,
     requirements: { ...base.context.requirements, ids: revision.requirements.map(item => item.id) } });
   if (!checked.ok) return checked;
-  const fault = removalFault(base, actions.actions, revision.requirements) ?? impacted(base, actions, checked.cards, revision.changed, roots);
+  const fault = removalFault(base, actions, revision.requirements) ?? impacted(base, actions, checked.cards, revision.changed, roots);
   if (fault) return fault;
   const actual = new Map(base.facts.map(fact => [fact.key, fact]));
   const next = new Map(checked.cards.map(card => [card.key, card]));

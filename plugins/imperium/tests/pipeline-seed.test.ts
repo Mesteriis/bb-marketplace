@@ -7,7 +7,7 @@ import { MIGRATION_DEFS } from "../src/core/storage/migrations/index.ts";
 import { insertRole, listRoles } from "../src/core/storage/profiles.ts";
 import { createUnitOfWork, type Tx, type UnitOfWork } from "../src/core/storage/unit-of-work.ts";
 import { createTestStorage, type TestStorage } from "./support/sqlite-port.ts";
-import { developmentPipeline } from "../src/core/orchestration/pipeline/builtin-development.ts";
+import { developmentPipeline, withPinnedOwnerLive } from "../src/core/orchestration/pipeline/builtin-development.ts";
 import { seedDevelopment, type SeedInput } from "../src/core/orchestration/pipeline/seed.ts";
 import { createRun, readPipelines, readRun, readVersion, saveVersion, startRun } from "../src/core/orchestration/pipeline/store.ts";
 import type { PipelineDefinition } from "../src/core/orchestration/pipeline/types.ts";
@@ -62,13 +62,14 @@ describe("первый посев", () => {
     expect(readPipelines(st.port)).toEqual([]);
   });
 
-  it("конвейер «Разработка», шесть ролей mechanicus и роль последнего захода", () => {
+  it("конвейер «Разработка», семь ролей mechanicus и роль последнего захода", () => {
     expect(seed()).toEqual({ ok: true, outcome: "installed" });
     expect(readPipelines(st.port)).toMatchObject([{ id: "development", name: "Разработка", state: "active", head_version: 1 }]);
     expect(listRoles(st.port).map((role) => [role.id, role.name, role.department, role.permissions.slice().sort()])).toEqual([
       ["imperium-analyst", "Аналитик", "mechanicus", [...AUTHOR].sort()],
       ["imperium-architect", "Архитектор", "mechanicus", [...AUTHOR].sort()],
       ["imperium-assassinorum", "Официо Ассасинорум", "assassinorum", [...AUTHOR].sort()],
+      ["imperium-acceptor", "Приёмщик", "mechanicus", ["result.report", "task.view"]],
       ["imperium-developer", "Разработчик", "mechanicus", [...AUTHOR].sort()],
       ["imperium-reviewer", "Ревьюер", "mechanicus", ["result.report", "review.request", "review.verify", "task.update", "task.view"]],
       ["imperium-tester", "Тестировщик", "mechanicus", [...AUTHOR, "review.verify"].sort()],
@@ -88,6 +89,25 @@ describe("первый посев", () => {
 });
 
 describe("повтор и чужие правки", () => {
+  it("даёт добавить живую приёмку версией 5, оставляя начатую на версии 4", () => {
+    const models = { sonnet: "claude-sonnet-5-6", opus: "claude-opus-5-6", haiku: "claude-haiku-5-5" };
+    const { definition: suggested } = developmentPipeline(family => ({ provider_id: "claude-code", model_id: models[family] }));
+    const current = withPinnedOwnerLive(suggested, { ...suggested, stages: [] });
+    write(tx => {
+      const by = { actor: "imperium", now: 1 };
+      for (let base = 0; base < 4; base++) expect(saveVersion(tx, { id: "development", name: "Разработка", definition: current, base_version: base }, by)).toMatchObject({ ok: true });
+      createRun(tx, { campaign_id: "existing", pipeline_id: "development", branch: "imperium/existing" }, by);
+      expect(startRun(tx, "existing", by, null)).toBe(true);
+    });
+    expect(seed()).toEqual({ ok: true, outcome: "current" });
+    expect(head().stages.at(-1)).not.toHaveProperty("live");
+    expect(write(tx => saveVersion(tx, { id: "development", name: "Разработка", definition: suggested, base_version: 4 }, { actor: "owner", now: 2 })))
+      .toEqual({ ok: true, version: 5 });
+    expect(readRun(st.port, "existing")).toMatchObject({ version: 4 });
+    expect(readVersion(st.port, "development", 4)?.stages.at(-1)).not.toHaveProperty("live");
+    expect(head().stages.at(-1)).toMatchObject({ live: { role: "imperium-acceptor", returns: 2, cardMinutes: 30 } });
+  });
+
   it("добавляет качество новой редакцией и оставляет начатую заявку на прежней", () => {
     const { definition } = developmentPipeline((family) => ({
       provider_id: "claude-code", model_id: family === "haiku" ? "claude-haiku-5-5" : `claude-${family}-5-6`,
@@ -147,7 +167,7 @@ describe("повтор и чужие правки", () => {
     st.port.run("UPDATE pipeline SET state = 'archived'");
     st.port.run("DELETE FROM agent_role WHERE id = 'imperium-tester'");
     expect(seed({ catalog: null })).toEqual({ ok: true, outcome: "archived" });
-    expect(listRoles(st.port)).toHaveLength(7);
+    expect(listRoles(st.port)).toHaveLength(8);
   });
 
   it("архивный конвейер не оживает и не получает версий", () => {
@@ -264,6 +284,6 @@ describe("отказ с причиной, а не пустой конвейер"
     expect(listRoles(st.port).map(({ id }) => id)).toEqual(["imperium-assassinorum"]);
     expect(st.port.all("SELECT id FROM pipeline")).toEqual([]);
     expect(seed()).toEqual({ ok: true, outcome: "installed" });
-    expect(listRoles(st.port)).toHaveLength(7);
+    expect(listRoles(st.port)).toHaveLength(8);
   });
 });

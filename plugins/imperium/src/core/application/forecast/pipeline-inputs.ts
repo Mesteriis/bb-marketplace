@@ -1,3 +1,4 @@
+import { verificationOrder } from "../../domain/pipeline-checks.ts";
 import type { EstimateTriple } from "../../domain/pipeline-plan-estimates.ts";
 import type {
   PipelineEstimate, PipelineForecastCard, PipelineForecastGate, PipelineForecastInput, PipelineForecastPool, PipelineForecastStep,
@@ -148,11 +149,17 @@ function forecastCheck(run: RunForecastFacts, kind: string | undefined, step: Pi
 }
 
 function stepsFor(node: Node, run: RunForecastFacts, assumptions: Assumptions): PipelineForecastStep[] {
+  if (run.finishStarted && !node.card?.started) {
+    assumptions.blockers.push({ code: "finish_started", ...(node.card ? { cardId: node.card.cardId } : {}), stageKey: node.stage.key });
+    return [specialStep("finish", { code: "finish_started", until_ms: null })];
+  }
   if (node.barrier) return [specialStep("finish", node.approval ? { code: "waiting_owner", until_ms: null, conditional: true } : undefined)];
   if (node.stage.kind === "owner") return ownerSteps(node, run, assumptions);
   const specs: StepSpec[] = [{ key: "author", role: "author", needs: ["authors", `stage:${node.stage.key}`] }];
   let agentChecks = 0;
-  for (const [index, check] of (node.stage.verify ?? []).entries()) {
+  const verify = node.stage.verify ?? [];
+  for (const index of verificationOrder(verify)) {
+    const check = verify[index]!;
     const role = check.kind === "agent" ? (agentChecks++ === 0 ? "review" : "test") : "check";
     specs.push({ key: `verify:${index + 1}`, role, needs: role === "check" ? [] : ["reviewers"], index });
   }

@@ -27,6 +27,7 @@ export interface IntroductionOptions {
   readonly bindingId?: string;
   readonly sourceKey?: string;
   readonly refresh?: true;
+  readonly scheme?: boolean;
   readonly map: boolean;
   readonly review: boolean;
   readonly commit: string;
@@ -52,6 +53,7 @@ export type InventoryAnswer =
   | { readonly ok: false; readonly code: "no_commits" | "git_unavailable" | "too_many_files" };
 
 export interface IntroductionFlags {
+  readonly scheme?: boolean;
   readonly map: boolean;
   readonly review: boolean;
 }
@@ -126,6 +128,7 @@ export function skippedStages(version: Parameters<typeof isIntroduction>[0], opt
   if (isIntroduction(version)) {
     if (options.refresh) for (const stage of ["ex-split", "ex-map"]) skipped.add(stage);
     if (!options.map) for (const stage of ["ex-read", "ex-map"]) skipped.add(stage);
+    if (!options.map || !options.scheme || options.refresh) skipped.add("ex-scheme");
     if (!options.review) for (const stage of ["ex-review", "ex-recheck", "ex-merge"]) skipped.add(stage);
   }
   return skipped;

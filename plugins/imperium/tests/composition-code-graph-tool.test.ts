@@ -425,3 +425,15 @@ it("impact без графа функций находит файл по име�
   expect(JSON.parse(reply.content[0].text)).toEqual({ scope: "file", note: "Граф функций недоступен. Последствия показаны по файлам.",
     results: [{ kind: "file", value: "src/Find.py" }, { kind: "file", value: "spec/test_routes.py" }, { kind: "test", value: "spec/test_routes.py" }], hidden: 0 });
 });
+
+it.each([["env-card", false], ["env-other", true]] as const)("user-копия доступна только по служебной записи %s", async (saved, denied) => {
+  const f = await fixture();
+  const thread = graphCard(f);
+  sql(f.h).run("INSERT INTO meta(key,value,created_at,updated_at,created_by) VALUES ('toolset-copy:fixture',?,1,1,'seed')",
+    [JSON.stringify({ name: "fixture", projectId: "p1", hostId: COPY.hostId, touched: 1, environmentId: saved })]);
+  f.locate.mockResolvedValue({ ...COPY, id: "env-card", projectId: "p1", heldBy: "user", status: "ready",
+    managed: true, isWorktree: true, workspaceProvisionType: "managed-worktree" });
+  const reply = await f.ask({ ask: "depends_on", target: "new.ts" }, thread);
+  expect(reply.isError).toBe(denied);
+  if (!denied) expect(JSON.parse(reply.content[0].text)).toEqual({ scope: "file", results: ["added.ts"], hidden: 0 });
+});

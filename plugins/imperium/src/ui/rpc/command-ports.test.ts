@@ -223,6 +223,22 @@ describe("порт проектов", () => {
     });
   });
 
+  it("читает паспорт владельца и отправляет только изменённые поля своего проекта", async () => {
+    const t = stand([], {
+      "view.project.passport": { check: { command: "make check", source: "Makefile: check", by: "code" }, run: null, checkOff: false },
+      "project.passport.set": { check: null, run: null, checkOff: false },
+    });
+    expect(t.port.passport).toBeDefined();
+    expect(await t.port.passport!.read("p1")).toEqual({
+      passport: { check: { command: "make check", source: "Makefile: check", by: "code" }, run: null, checkOff: false }, editable: true,
+    });
+    await t.port.passport!.save("p1", { check: null });
+    expect(t.calls).toEqual([
+      ["view.project.passport", { projectId: "p1" }],
+      ["project.passport.set", { projectId: "p1", check: null }],
+    ]);
+  });
+
   it("отвязка: область — проект привязки, ревизия — привязки; исход отдаётся строке", async () => {
     const t = stand([OK, REFUSED, LOST]);
     await t.port.list();

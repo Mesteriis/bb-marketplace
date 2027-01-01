@@ -1,3 +1,4 @@
+import { SCHEME_PIPELINE } from "../../domain/project-scheme.ts";
 import { activeRequestBinding } from "../../storage/pipeline-introduction.ts";
 import { INTRODUCTION_BINDING_LOST, INTRODUCTION_PIPELINE, isIntroduction } from "../../domain/introduction.ts";
 import { retireDamagedChoices } from "../../storage/change-alternatives.ts";
@@ -6,9 +7,11 @@ import { pendingChangeRevision, hasOpenProposal, damagedChange } from "../../sto
 // остановка. Пуски держит состояние заявки: шаг конвейера вне `running` ничего не пускает.
 // Записи прогона — за портом `ports/pipeline-runs.ts`.
 import { isReviewIdea } from "../../storage/review-ideas.ts";
+import { recordSchemeConflictIdeas } from "../scheme-conflict-ideas.ts";
 import { wasReplacedOffer } from "../../storage/pipeline-whole-check.ts";
 import { requirementsVersion } from "../../storage/pipeline-requirements.ts";
 import { z } from "zod";
+import { readBasis } from "../subject.ts";
 import type { ModelCatalog } from "../../ports/roster.ts";
 import type { RoleBody } from "../view/pipeline-facts.ts";
 import type { PipelineRunsPort, RunAuthor, RunState, RunStamp } from "../../ports/pipeline-runs.ts";
@@ -70,7 +73,7 @@ export const RUN_CREATE_PAYLOAD = z.strictObject({
 export const stamp = (ctx: OperationContext): RunStamp => ({ actor: ctx.actor.id, now: ctx.now });
 
 function ordinaryPipeline(ctx: OperationContext, id: string): void {
-  if (id === INTRODUCTION_PIPELINE) reject("pipeline_not_found");
+  if (id === INTRODUCTION_PIPELINE || id === SCHEME_PIPELINE) reject("pipeline_not_found");
   const row = ctx.tx.get<{ body_json: string }>(
     "SELECT v.body_json FROM pipeline p JOIN pipeline_version v ON v.pipeline_id = p.id AND v.version = p.head_version WHERE p.id = ?", [id],
   );
@@ -185,10 +188,11 @@ type Run = NonNullable<ReturnType<PipelineRunsPort<Tx>["run"]>>;
 /** Столько знаков пояснения принимает «Отдать в работу». */
 const MAX_PROMPT = 8000;
 const NO_PAYLOAD = z.strictObject({});
+export const RUN_PAUSE_PAYLOAD = z.strictObject({ finish_started: z.boolean().optional() });
 export const RUN_START_PAYLOAD = z.strictObject({ prompt: z.string().refine((value) => [...value].length <= MAX_PROMPT).optional() });
 export const RUN_RESUME_PAYLOAD = z.strictObject({ note: z.string().refine((value) => [...value].length <= 4000).optional() });
 
-type ControlBody = z.output<typeof RUN_START_PAYLOAD> & z.output<typeof RUN_RESUME_PAYLOAD>;
+type ControlBody = z.output<typeof RUN_START_PAYLOAD> & z.output<typeof RUN_RESUME_PAYLOAD> & z.output<typeof RUN_PAUSE_PAYLOAD>;
 
 interface Control {
   readonly from: readonly RunState[];
@@ -211,12 +215,19 @@ const CONTROLS = {
       launch(ctx, deps, id, run.pipeline_id);
     },
   },
-  pause: { from: ["running", "waiting_owner"], act: (ctx, deps, id) => deps.runs.pause(ctx.tx, id, stamp(ctx)) },
+  pause: {
+    from: ["running", "waiting_owner"], payload: RUN_PAUSE_PAYLOAD,
+    act: (ctx, deps, id, run, { finish_started }) => {
+      if (!finish_started) return deps.runs.pause(ctx.tx, id, stamp(ctx));
+      if (run.state !== "running" || damagedChange(ctx.tx, id)) reject("run_state_conflict", { state: run.state });
+      if (!run.finish_started) deps.runs.finishStarted(ctx.tx, id, stamp(ctx));
+    },
+  },
   resume: {
     from: ["paused", "waiting_owner", "running"], payload: RUN_RESUME_PAYLOAD,
     act: (ctx, deps, id, run, { note }) => {
       if (damagedChange(ctx.tx, id)) reject("run_state_conflict", { state: run.state });
-      if (run.state === "running" && run.wait_reason !== "run_stalled") reject("run_state_conflict", { state: run.state });
+      if (run.state === "running" && !run.finish_started && run.wait_reason !== "run_stalled") reject("run_state_conflict", { state: run.state });
       const survey = deps.runs.waitsForSurvey(ctx.tx, id);
       if (survey ? !note?.trim() : note !== undefined) reject("invalid_payload", { field: "note" });
       const to = deps.runs.resume(ctx.tx, id, stamp(ctx), note);
@@ -310,22 +321,30 @@ const accept = (deps: PipelineRunDeps): OperationHandler => (ctx) => {
   const { id, payload, run } = merged ? mergedTarget(ctx, deps) : acceptRunTarget(ctx, deps);
   if (!payload.merge && run.merging_head != null) return rejectTemporary("merge_pending");
   const marked = requirementsVersion(ctx.tx, id) === 1;
-  deps.runs.finish(ctx.tx, id, decided(payload.merge, seen, marked), stamp(ctx), undefined, marked ? ctx.envelope.command_id : undefined);
+  const conflicts = deps.runs.finish(ctx.tx, id, decided(payload.merge, seen, marked), stamp(ctx), undefined, marked ? ctx.envelope.command_id : undefined);
+  recordSchemeConflictIdeas(ctx.tx, { nodeId: deps.nodeId, runs: deps.runs, contract: deps.contract, newId: ctx.newId }, id, conflicts, ctx.now);
   const after = deps.runs.run(ctx.tx, id)!;
   return { entityRefs: [{ type: "pipeline_run", id, rev: after.rev }], newRev: after.rev, payload: { merge: payload.merge, to: after.state } };
 };
+
+function canChangeFinishMode({ actor, tx }: OperationContext): boolean {
+  if (actor.kind !== "user") return false;
+  const thread = actor.thread_ref;
+  return actor.via !== "cli" || thread === undefined || readBasis(tx, thread.nodeId, thread.localId).kind === "none";
+}
 
 const control = (deps: PipelineRunDeps, { from, act, payload, stop }: Control): OperationHandler => (ctx): OperationOutcome => {
   const { id, run, payload: body } = readTarget(ctx, deps, payload ?? NO_PAYLOAD);
   if (!stop && run.wait_reason === INTRODUCTION_BINDING_LOST) reject("introduction_binding_lost");
   ctx.checkRev(run.rev);
+  if ((run.finish_started || body.finish_started) && !canChangeFinishMode(ctx)) reject("owner_required");
   if (!from.includes(run.state)) reject("run_state_conflict", { state: run.state });
   act(ctx, deps, id, run, body);
   const after = deps.runs.run(ctx.tx, id)!;
-  return { entityRefs: [{ type: "pipeline_run", id, rev: after.rev }], newRev: after.rev, payload: { from: run.state, to: after.state } };
+  return { entityRefs: [{ type: "pipeline_run", id, rev: after.rev }], newRev: after.rev, payload: { from: run.state, to: after.state, ...(body.finish_started ? { finish_started: true } : {}) } };
 };
 
-const CONTROL_ERRORS = ["invalid_payload", "scope_required", "scope_mismatch", "campaign_not_found", "run_state_conflict", INTRODUCTION_BINDING_LOST] as const;
+const CONTROL_ERRORS = ["owner_required", "invalid_payload", "scope_required", "scope_mismatch", "campaign_not_found", "run_state_conflict", INTRODUCTION_BINDING_LOST] as const;
 
 const ACCEPT_ERRORS = [
   "invalid_payload", "scope_required", "scope_mismatch", "campaign_not_found", "run_not_ready", "choice_required", "repo_facts_unavailable",

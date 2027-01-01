@@ -1462,5 +1462,33 @@
         ]
       ]
     }
+  ],
+  "presentAfterOrdering": [
+    {
+      "start": 93,
+      "remove": 0,
+      "insert": [
+        [
+          "get",
+          "SELECT state FROM outbox WHERE dedupe_key = ? AND state NOT IN ('failed','cancelled')",
+          [
+            "watch.stop:at1"
+          ]
+        ]
+      ]
+    },
+    {
+      "start": 99,
+      "remove": 0,
+      "insert": [
+        [
+          "get",
+          "SELECT MAX(a.updated_at, COALESCE((SELECT MIN(e.source_ts) FROM event e JOIN json_each(e.entity_refs_json) ref\n    WHERE e.correlation_id = d.correlation_id AND e.action = 'dispatch.absent_confirmed'\n      AND json_extract(ref.value,'$.type') = 'remote_dispatch' AND json_extract(ref.value,'$.id') = d.dispatch_id), a.updated_at)) AS since FROM execution_attempt a JOIN task t ON t.id = a.task_id\n    JOIN remote_dispatch d ON d.attempt_id = a.id AND d.side = 'executor'\n    JOIN pipeline_card c ON c.task_id = t.id LEFT JOIN pipeline_run r ON r.campaign_id = c.campaign_id\n    WHERE a.id = ? AND (a.id IS NOT t.current_attempt_id OR t.phase IN ('cancelled','archived','accepted') OR r.state IN ('stopped','done'))",
+          [
+            "at1"
+          ]
+        ]
+      ]
+    }
   ]
 }

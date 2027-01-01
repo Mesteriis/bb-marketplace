@@ -1,3 +1,4 @@
+import { cliReply } from "./cli-output.ts";
 // T1531: раздел «Удержание» диагностики из состояния запуска — в том числе когда списки не прочитаны (D1065).
 import { describe, expect, it, vi } from "vitest";
 import { createTestStorage } from "../../../tests/support/sqlite-port.ts";
@@ -7,7 +8,7 @@ import { createAuxiliaryRpc, type ProjectsConnection, type ReadSources } from ".
 import type { TransportsContext } from "./imperium-start.ts";
 import { pipelinePass, startPipelineMonitor } from "./pipeline-monitor.ts";
 
-async function diagnosticsOf(status: Record<string, unknown>, input: Record<string, unknown>, scopes: unknown[] = []): Promise<unknown> {
+async function diagnosticsOf(status: Record<string, unknown>, input: Record<string, unknown>, scopes: unknown[] = [], section: "hold" | "start" = "hold"): Promise<unknown> {
   const st = createTestStorage();
   expect(runMigrations({ holdBreaking: false, port: st.port, host: st.host, defs: MIGRATION_DEFS, now: () => 0 }).ok).toBe(true);
   const context = {
@@ -22,7 +23,7 @@ async function diagnosticsOf(status: Record<string, unknown>, input: Record<stri
   const ids = { newCommandId: () => "id" };
   const reply = await createAuxiliaryRpc(context, {} as ProjectsConnection, sources, ids as never)["view.diagnostics"](input);
   st.close();
-  return (reply as { value: { hold: unknown } }).value.hold;
+  return (reply as { value: { hold: unknown; start: unknown } }).value[section];
 }
 
 const holdOf = (status: Record<string, unknown>) => diagnosticsOf(status, { nodeId: "n1" });
@@ -68,5 +69,14 @@ describe("раздел удержания диагностики", () => {
     ["удержанное режимом", { pending_held: ["o1"], mode_held: null }],
   ])("%s не прочитано — число неизвестно, а не 0", async (_name, lists) => {
     expect(await holdOf(lists)).toMatchObject({ heldCount: null });
+  });
+});
+
+it("диагностика своего узла показывает код полного набора главного треда", async () => {
+  const start = await diagnosticsOf({ main_toolset_fallback: "toolset_not_ignored", pending_held: [], mode_held: [] }, {}, [], "start");
+  expect(start).toMatchObject({ mainToolsetFallback: "toolset_not_ignored" });
+  expect(cliReply("diagnostics", { ok: true, value: { start } }, false)).toMatchObject({
+    exitCode: 0,
+    stdout: "Данные наблюдения за диспетчером пока недоступны.\nПричина полного набора главного треда — toolset_not_ignored.",
   });
 });

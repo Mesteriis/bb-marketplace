@@ -1,3 +1,5 @@
+import { wholeOfferState } from "./whole-check.ts";
+import { deleteProjectMap } from "../../storage/project-map.ts";
 // К6 (T1575, design.md §2): итог заявки пишет код — файл в ветке заявки, который владелец читает до «Принять и влить».
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { seedLaunchWorld } from "../../../../tests/support/launch-world.ts";
@@ -175,4 +177,16 @@ describe("итог заявки", () => {
     card("k1", {}, "Модель");
     expect(file().text).not.toContain("Служебное машины");
   });
+});
+
+it("называет в итоге удалённую карту и снятое предложение схемы", () => {
+  seeded();
+  run(tx => {
+    tx.run("INSERT OR IGNORE INTO project(id,name,created_at,updated_at,created_by) VALUES ('p1','Стенд',1,1,'seed')");
+    tx.run("INSERT INTO project_scheme_proposal(campaign_id,project_id,base_json,scheme_json,updated_at) VALUES ('c1','p1','{}','{}',1)");
+    tx.run("UPDATE pipeline_run SET state='waiting_owner',wait_reason='result_ready',wait_params_json='{}',wait_since=1 WHERE campaign_id='c1'");
+    deleteProjectMap(tx, "p1");
+  });
+  expect(wholeOfferState(st.port, readRun(st.port, "c1")!)).toBe("stale");
+  expect(file().text).toContain("## Сверка архитектурной схемы\n\n- Предложение схемы снято, потому что карта проекта удалена. Заявка продолжена без схемы.");
 });

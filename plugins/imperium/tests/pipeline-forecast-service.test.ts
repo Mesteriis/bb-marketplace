@@ -332,3 +332,20 @@ it("ответ старого круга отбрасывается, отказ 
     st.close();
   }
 });
+
+
+it("доделывание блокирует прогноз новых карточек и следующей стадии даже при полных оценках", () => {
+  const { input } = pipelineInputs({
+    ...FACTS, finishStarted: true, stages: [BUILD, END],
+    plans: [{ planTaskId: "plan-1", planRound: 1, stageKey: "plan", fanoutKey: "build",
+      cards: [work("history", [], 90), work("history-api", ["history"], 120), work("history-ui", ["history-api"], 180)] }],
+  }, 0, true);
+  expect(input.cards.filter(card => card.stage_key === "build" || card.stage_key === "end")
+    .map(card => card.steps[0]?.gate)).toEqual([
+    { code: "finish_started", until_ms: null },
+    { code: "finish_started", until_ms: null },
+    { code: "finish_started", until_ms: null },
+    { code: "finish_started", until_ms: null },
+    { code: "finish_started", until_ms: null },
+  ]);
+});

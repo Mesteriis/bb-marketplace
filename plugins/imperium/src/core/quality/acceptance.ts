@@ -1,3 +1,4 @@
+import { commandFailureReviews, type FailedCommandReview } from "../storage/pipeline-command-check.ts";
 // P7-06: что известно о задаче для приёмки — читается в транзакции команды. Полнота доказательств считается только по
 // последнему запуску проверки текущей попытки (P7-14), второго расчёта нет; содержимое сверяется свежим наблюдением той же
 // функцией кандидата; подтверждение проверки действует, пока названный им запуск остаётся последним.
@@ -26,6 +27,7 @@ export interface AcceptanceFacts {
   readonly evidence_complete: boolean;
   /** «Владелец смотрит сам» (D1184): критериев нет, проверять нечего — оба признака выше ложны и не требуются. */
   readonly without_check?: true;
+  readonly previous_failures_reviewed?: true;
   /** Первая причина по порядку D1000; нет поля — по качеству принять можно. */
   readonly refusal?: AcceptanceRefusal;
 }
@@ -207,9 +209,19 @@ function steppedFacts(reader: SqlReader, taskId: string): AcceptanceFacts | unde
   if (!hasMandatory(reader, taskId)) return ownerLooks(reader, taskId);
   const proof = proofOf(reader, taskId, taskEvidenceView(reader, taskId));
   if (proof === undefined) return undefined;
-  const refusal = !proof.proven ? requiresEvidence(reader, taskId, new Set(proof.missing))
+  const reviewed = proof.proven ? [] : acceptedFailures(reader, taskId);
+  const missing = new Set(proof.missing.filter(id => !reviewed.some(one => one.criterionId === id)));
+  const refusal = missing.size ? requiresEvidence(reader, taskId, missing)
     : openSubtask(reader, taskId) ? ({ code: "acceptance_open_subtask" } as const) : undefined;
-  return { review_complete: false, evidence_complete: proof.proven, without_check: true, ...(refusal === undefined ? {} : { refusal }) };
+  const basis = reviewed.length && refusal === undefined ? { previous_failures_reviewed: true as const } : { without_check: true as const };
+  return { review_complete: false, evidence_complete: proof.proven, ...basis, ...(refusal === undefined ? {} : { refusal }) };
+}
+
+function acceptedFailures(reader: SqlReader, taskId: string): readonly FailedCommandReview[] {
+  const { approved } = commandFailureReviews(reader, taskId);
+  if (!approved.length) return approved;
+  return approved.filter(basis => mandatoryCriteria(reader, taskId).some(({ id, version, expect }) =>
+    id === basis.criterionId && version === basis.criterionVersion && expect?.kind === "command" && expect.value === basis.command));
 }
 
 /** Признаки для приёмки; `undefined` — снимка нет: наблюдения нет, содержимое неизвестно либо доказательства противоречат. */
@@ -248,7 +260,7 @@ export const recordReview = (tx: Tx, input: BasisInput & { readonly commandId: s
  * Строка приёмки и запуск, по которому принято. Без запуска записывается только приёмка задачи без обязательного критерия
  * (D1184) — это и есть «без автоматической проверки»; у задачи с критерием без полного запуска приёмки не бывает.
  */
-export function recordAcceptance(tx: Tx, input: BasisInput & { readonly id: string }): RunBasis & { readonly without_check?: true } {
+export function recordAcceptance(tx: Tx, input: BasisInput & { readonly id: string; readonly byPipeline?: boolean }): RunBasis & { readonly without_check?: true; readonly previous_failures_reviewed?: readonly FailedCommandReview[] } {
   tx.run(
     "INSERT INTO acceptance (id, task_id, by_identity, result, created_at, updated_at, created_by) VALUES (?, ?, ?, 'pass', ?, ?, ?)",
     [input.id, input.taskId, input.by, input.now, input.now, input.by],
@@ -256,5 +268,6 @@ export function recordAcceptance(tx: Tx, input: BasisInput & { readonly id: stri
   if (!hasMandatory(tx, input.taskId)) return { without_check: true };
   const basis = writeBasis(tx, "acceptance", input.id, input);
   if (basis.run_id === undefined) throw new InvalidArgument("Приёмка без запуска проверки не записывается.", "acceptance_without_run");
-  return basis;
+  const previous = input.byPipeline ? acceptedFailures(tx, input.taskId) : [];
+  return previous.length ? { ...basis, previous_failures_reviewed: previous } : basis;
 }

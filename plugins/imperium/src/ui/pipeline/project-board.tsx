@@ -7,7 +7,7 @@ import { ProviderLimit } from "./provider-limit.tsx";
 import { projectQuestion, runQuestion } from "./question-source.ts";
 import { Focus, mark } from "./focus.tsx";
 import { modes, storedMode, Search, Picker, type Mode } from "./view-tools.tsx";
-import { focusWords as t } from "../i18n/ru/pipeline.ts";
+import { finishStartedWords, focusWords as t } from "../i18n/ru/pipeline.ts";
 import { MovingColumns } from "./motion.ts";
 import { StartField } from "./start-field.tsx";
 import type { UseExecutorThread } from "../right-pane/ports.ts";
@@ -161,6 +161,7 @@ function ProjectWorkBoard(props: Props) {
           </small>
           <b>{c.title}</b><CardForecast card={c} rev={c.runRev} runId={c.runId}/>{c.state==="quality" && <em>{states.quality}</em>}
           {c.waitingForSlot && <span>{w.waitingForSlot}</span>}
+          {c.heldForFinishStarted && <span>{finishStartedWords.held}</span>}
           {c.waitingForMain && <span>{w.waitingForMain(c.waitingForMain)}</span>}
           {c.state==="rework" && <em data-state="rework">{states.rework} · {w.round} {c.round}</em>}
           {(several || group) && <span className="ip-origin" title={origin(c)}>{origin(c)}</span>}

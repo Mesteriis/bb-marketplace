@@ -1,3 +1,4 @@
+import type { RecordOutside } from "../outside-review.ts";
 import { SPECIALIST_ROLE } from "../../domain/pipeline-specialist.ts";
 import { readSource } from "../../storage/profiles.ts";
 import { closeCardWaits } from "../../storage/pipeline-wait-events.ts";
@@ -52,6 +53,7 @@ export type ExecutorPinPort = (
 ) => { readonly reason?: string } | undefined;
 
 export interface TaskOperationDeps extends PauseDeps {
+  readonly recordOutside?: RecordOutside;
   readonly bindAnalysis?: BindAnalysis;
   /** Без порта возврат на доработку отклоняется: попытка без связи с исполнителем не создаётся. */
   readonly executorPin: ExecutorPinPort;
@@ -71,6 +73,7 @@ export interface TaskOperationDeps extends PauseDeps {
     readonly evidence_complete: boolean;
     /** Проверять нечего: задачу без критерия принимает владелец по отчёту (D1184). */
     readonly without_check?: true;
+    readonly previous_failures_reviewed?: true;
     /** Постоянный отказ качества со своим кодом; какой из причин быть первой, решает источник (D1000). */
     readonly refusal?: {
       readonly code: "acceptance_requires_criteria" | "acceptance_requires_evidence" | "acceptance_candidate_changed"
@@ -234,7 +237,8 @@ function verifiedAcceptance(ctx: OperationContext, deps: TaskOperationDeps, task
   if (typeof quality.review_complete !== "boolean" || typeof quality.evidence_complete !== "boolean") return unknownQuality();
   if (quality.refusal !== undefined) return reject(quality.refusal.code, quality.refusal.params);
   // Неполнота без названной причины — не факт, а сломанный источник.
-  if (quality.without_check !== true && (quality.review_complete !== true || quality.evidence_complete !== true)) return unknownQuality();
+  const reviewedFailures = isPipeline(ctx.actor) && quality.previous_failures_reviewed === true;
+  if (quality.without_check !== true && !reviewedFailures && (quality.review_complete !== true || quality.evidence_complete !== true)) return unknownQuality();
   return permission;
 }
 

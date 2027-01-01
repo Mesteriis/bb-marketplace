@@ -1,3 +1,5 @@
+import { createCardCheckBaseline } from "./check-card-baseline.ts";
+import { readRun, readVersion } from "../../core/orchestration/pipeline/store.ts";
 import { damagedChange } from "../../core/storage/applied-pipeline-change.ts";
 // P7-14, выходы (5), (6): наблюдение хоста — до команды проверки и (P7-06b) до `task.accept`. Порядок: предварительный допуск → строки базы → чтения
 // хоста → ячейка на время своего `execute`. Без допуска чтений хоста нет. Ячейка ставится и снимается без ожиданий между
@@ -15,7 +17,7 @@ import type { SubjectBoundary } from "../../core/application/transports/actor-re
 import { type CardCopy, type CheckObservation, type CommandRun, type FileAnswer, type ObservedCriterion, type ObservedEnvironment, type ObservedVersions, UNKNOWN_HOST_VERSION } from "../../core/ports/file-check.ts";
 import type { SqlReader } from "../../core/storage/sql-port.ts";
 import type { UnitOfWork } from "../../core/storage/unit-of-work.ts";
-import { commandHost, type CommandHost } from "./check-commands.ts";
+import { commandHost, runSteady, type CommandHost } from "./check-commands.ts";
 import { createHostReader, type HostRead } from "./host-read.ts";
 import { refused } from "./panel.ts";
 import { rememberedEnvironment } from "../../core/orchestration/pipeline/thread-environment.ts";
@@ -27,7 +29,7 @@ export interface CheckPrepareContext {
   /** `hosts` — host-вход плагина: им запускаются команды проверки (К4). */
   readonly bb: { readonly sdk: BbPluginApi["sdk"]; readonly hosts?: BbPluginApi["hosts"] };
   readonly application: Application;
-  readonly storage: { readonly uow: Pick<UnitOfWork, "read"> };
+  readonly storage: { readonly uow: Pick<UnitOfWork, "read" | "run"> };
   readonly permissions: Pick<PermissionGuard, "forExecute">;
   readonly clock: { now(): number };
   /** Без границы и проверки доказательства допуска нет — и чтений хоста тоже. */
@@ -59,6 +61,7 @@ interface Plan {
   readonly criteria: readonly { readonly id: string; readonly version: number; readonly path: string; readonly command: string | null }[];
   /** Только у карточки заявки. */
   readonly card?: CardCopies;
+  readonly taskId: string;
 }
 
 /** Вершина карточки и треды, в чьих копиях она может лежать: автора, затем его проверяющих работ. */
@@ -67,6 +70,8 @@ interface CardCopies {
   readonly head: string | null;
   readonly threads: readonly string[];
   readonly interrupted: boolean;
+  readonly measured: boolean;
+  readonly authors: readonly string[];
 }
 
 const REVIEWERS = "SELECT a.thread_id FROM pipeline_card c JOIN task t ON t.id = c.task_id " +
@@ -74,12 +79,19 @@ const REVIEWERS = "SELECT a.thread_id FROM pipeline_card c JOIN task t ON t.id =
   "WHERE c.kind = 'verify' AND c.subject_task_id = ? AND a.thread_id IS NOT NULL ORDER BY c.round DESC, c.no DESC";
 
 function cardCopies(reader: SqlReader, taskId: string, author: string): CardCopies | undefined {
-  const card = reader.get<{ campaign_id: string; head: string | null }>("SELECT campaign_id, head_commit AS head FROM pipeline_card WHERE task_id = ?", [taskId]);
+  const card = reader.get<{ campaign_id: string; stage_key: string; head: string | null }>("SELECT campaign_id, stage_key, head_commit AS head FROM pipeline_card WHERE task_id = ?", [taskId]);
   if (card === undefined) return undefined;
   const reviewers = reader.all<{ thread_id: string }>(REVIEWERS, [taskId]).map((row) => row.thread_id);
   const interrupted = reader.get(`SELECT 1 FROM pipeline_check p JOIN pipeline_card c ON c.task_id = p.task_id AND c.round = p.round
     WHERE p.task_id = ? AND p.commit_sha = c.head_commit AND p.outcome IS NULL AND p.rev > 1 LIMIT 1`, [taskId]) !== undefined;
-  return { campaignId: card.campaign_id, head: card.head, threads: [author, ...reviewers], interrupted };
+  const run = readRun(reader, card.campaign_id);
+  const stage = run?.version == null ? undefined
+    : readVersion(reader, run.pipeline_id, run.version)?.stages.find(({ key }) => key === card.stage_key);
+  const measured = stage !== undefined && stage.kind !== "owner" && stage.verify.some(({ kind }) => kind === "quality");
+  const authors = run ? reader.all<{ thread_id: string }>(
+    "SELECT thread_id FROM execution_attempt WHERE task_id = ? AND thread_id IS NOT NULL ORDER BY attempt_no", [taskId],
+  ).map(row => row.thread_id) : [];
+  return { campaignId: card.campaign_id, head: card.head, threads: [author, ...reviewers], interrupted, measured, authors };
 }
 
 interface Command {
@@ -96,7 +108,7 @@ function planOf(reader: SqlReader, store: CheckPrepareOptions["store"], taskId: 
   const card = cardCopies(reader, taskId, attempt.thread_id);
   return {
     ...(card === undefined ? {} : { card }),
-    commandId, attemptId: attempt.id, threadId: attempt.thread_id, attemptHostId: attempt.host_id ?? "", lastRunNo: store.lastRunNo(reader, taskId),
+    taskId, commandId, attemptId: attempt.id, threadId: attempt.thread_id, attemptHostId: attempt.host_id ?? "", lastRunNo: store.lastRunNo(reader, taskId),
     criteria: store.mandatoryCriteria(reader, taskId).map(({ id, version, expect }) =>
       ({ id, version, path: expect?.path ?? "", command: expect?.kind === "command" ? expect.value : null })),
   };
@@ -200,18 +212,35 @@ async function commandsOf(host: CommandHost, plan: Plan, environment: ObservedEn
   const runs = new Map<string, CommandRun | null>(wanted.map((criterion) => [criterion.id, null]));
   if (wanted.length === 0 || environment === null || environment.hostId !== plan.attemptHostId) return { runs, workspace: null, restoration: null };
   const { hostId, path } = environment;
-  if (run && head != null && plan.card?.interrupted) {
-    const retried = await host.retry(hostId, path, head, wanted.map(({ command }) => command!), plan.attemptId);
+  const guard = run && head != null && plan.card?.measured === true;
+  const before = guard ? await host.state(hostId, path) : null;
+  if (guard && before === null) return undefined;
+  let changed = guard && !before?.startsWith("git:" + head + ":");
+  let unread = false;
+  const checkedHost = !guard ? host : { run: async (...args: Parameters<CommandHost["run"]>) => {
+    const result = await host.run(...args);
+    const after = await host.state(hostId, path);
+    if (after === null) unread = true;
+    else if (after !== before) changed = true;
+    return changed || unread ? { ...result, exitCode: null } : result;
+  } };
+  if (!changed && run && head != null && plan.card?.interrupted) {
+    const retried = await host.retry(hostId, path, head, wanted.map(({ command }) => command!), plan.attemptId, guard);
     if (retried === null) return undefined;
     for (const [i, { id }] of wanted.entries()) runs.set(id, retried[i]!);
-  } else if (run) {
+  } else if (!changed && run) {
     const attemptId = plan.card === undefined ? undefined : plan.attemptId;
-    for (const { id, command } of wanted) runs.set(id, await host.run(hostId, path, command!, attemptId));
+    for (const { id, command } of wanted) {
+      runs.set(id, plan.card === undefined ? await host.run(hostId, path, command!) : await runSteady(checkedHost, hostId, path, command!, attemptId));
+      if (changed || unread) break;
+    }
   }
   const restoration = run && head != null ? await host.restore(hostId, path, head) : null;
-  if (restoration?.restored === false) return undefined;
   const workspace = await host.state(hostId, path);
-  if (restoration !== null && !workspace?.startsWith("git:" + head + ":")) return undefined;
+  if (guard && (changed || (workspace !== null && workspace !== before) || (restoration?.restored && restoration.kept !== undefined))) {
+    return { runs, workspace, restoration, changed: true };
+  }
+  if (unread || restoration?.restored === false || (restoration !== null && !workspace?.startsWith("git:" + head + ":"))) return undefined;
   return { runs, workspace, restoration };
 }
 
@@ -246,6 +275,7 @@ async function versionsOf(read: HostRead, sdk: BbPluginApi["sdk"], sdkVersion: s
 const ABANDONED = refused(operationError("check_not_prepared", {}, { retryable: true }));
 
 export function createCheckPrepare(options: CheckPrepareOptions) {
+  const baseline = createCardCheckBaseline();
   const read = createHostReader({ defaultTimeoutMs: options.timeoutMs ?? READ_TIMEOUT_MS });
   let current: CheckPrepareContext | undefined;
   let cell: CheckObservation | undefined;
@@ -255,7 +285,7 @@ export function createCheckPrepare(options: CheckPrepareOptions) {
   const rules = new Map<unknown, AdmissionRule>([["check.run", { name: "check.run", action: "check.run", goal: options.goal }]]);
   if (options.acceptGoal !== undefined) rules.set("task.accept", { name: "task.accept", action: "acceptance.record", goal: options.acceptGoal });
 
-  async function observe({ bb: { sdk, hosts }, clock, storage }: CheckPrepareContext, plan: Plan, run: boolean): Promise<CheckObservation | undefined> {
+  async function observe({ bb: { sdk, hosts }, clock, storage }: CheckPrepareContext, plan: Plan, run: boolean, stopped: () => boolean): Promise<CheckObservation | undefined> {
     const place: Place = { read, sdk, remembered: (threadId) => storage.uow.read((reader) => rememberedEnvironment(reader, threadId)) };
     const startedAt = clock.now();
     const host = commandHost(hosts);
@@ -269,8 +299,23 @@ export function createCheckPrepare(options: CheckPrepareOptions) {
     if (runId !== undefined && storage.uow.read(reader => damagedChange(reader, runId))) return undefined;
     const observed = await commandsOf(host, plan, found, run, chosen?.commit);
     if (observed === undefined) return undefined;
-    const { runs, workspace, restoration } = observed;
-    const keptCopy = restoration?.kept;
+    const { runs, workspace, restoration, changed } = observed;
+    const keptCopy = restoration?.restored ? restoration.kept : undefined;
+    const wanted = plan.card;
+    if (stopped()) return undefined;
+    const previousFailures = !run || changed || options.simulated || !wanted?.authors.length || !found || !chosen?.commit
+      ? [] : await baseline({
+        storage: storage.uow, now: () => clock.now(), taskId: plan.taskId, campaignId: wanted.campaignId, host, copy: found, head: chosen.commit, runs, stopped,
+        async *sources() {
+          for (const author of wanted.authors) {
+            const source = await environmentOf(place, author);
+            if (source !== null) yield source;
+          }
+        },
+      });
+    const after = previousFailures.length > 0 && found ? await host.state(found.hostId, found.path) : workspace;
+    if (previousFailures.length && after === null) return undefined;
+    const copyChanged = changed || after !== workspace;
     const files = await readCriteria(read, sdk, plan, found);
     const { environment } = files;
     const criteria = files.criteria.map((one) => (runs.has(one.criterionId) ? { ...one, read: null, run: runs.get(one.criterionId)! } : one));
@@ -278,14 +323,15 @@ export function createCheckPrepare(options: CheckPrepareOptions) {
     const { commandId, attemptId, threadId, attemptHostId, lastRunNo } = plan;
     return {
       commandId, attemptId, threadId, attemptHostId, lastRunNo, environment, criteria, versions, ...(runs.size === 0 ? {} : { workspace }),
-      ...(chosen === undefined ? {} : { copy: { commit: chosen.commit, refusal: chosen.refusal } }),
+      ...(chosen === undefined ? {} : { copy: copyChanged ? { commit: null, refusal: "copy_changed" } : { commit: chosen.commit, refusal: chosen.refusal } }),
+      ...(copyChanged || !previousFailures.length ? {} : { previousFailures }),
       ...(keptCopy === undefined ? {} : { keptCopy }),
       simulated: options.simulated ?? false, startedAt, finishedAt: clock.now(),
     };
   }
 
   /** Наблюдение для допущенной команды; отказ и повтор — без чтений хоста. */
-  async function prepare(ctx: CheckPrepareContext, rule: AdmissionRule, raw: unknown, evidence: ChannelEvidence): Promise<CheckObservation | undefined> {
+  async function prepare(ctx: CheckPrepareContext, rule: AdmissionRule, raw: unknown, evidence: ChannelEvidence, stopped: () => boolean): Promise<CheckObservation | undefined> {
     const { boundary, ownerProof } = ctx;
     if (boundary === undefined) return undefined;
     const deps: AdmissionDeps = { read: (fn) => ctx.storage.uow.read(fn), boundary, ownerProof, guard: ctx.permissions.forExecute, now: () => ctx.clock.now() };
@@ -295,7 +341,7 @@ export function createCheckPrepare(options: CheckPrepareOptions) {
     const plan = ctx.storage.uow.read((reader) => planOf(reader, options.store, command.scope!.task as string, command.command_id as string));
     if (plan === undefined) return undefined;
     const key = [rule.name, command.command_id, command.scope!.task].join("\0");
-    const pending = running.get(key) ?? observe(ctx, plan, rule.name === "check.run").finally(() => running.delete(key));
+    const pending = running.get(key) ?? observe(ctx, plan, rule.name === "check.run", stopped).finally(() => running.delete(key));
     running.set(key, pending);
     return pending;
   }
@@ -310,7 +356,7 @@ export function createCheckPrepare(options: CheckPrepareOptions) {
       if (current === undefined) throw new Error("check_prepare_not_started");
       const ctx = bb === undefined ? current : { ...current, bb };
       const rule = rules.get((raw as Command | null)?.name);
-      const seen = rule === undefined ? undefined : await prepare(ctx, rule, raw, evidence);
+      const seen = rule === undefined ? undefined : await prepare(ctx, rule, raw, evidence, cancelled);
       // Чтения хоста долгие: ушедший вызывающий и выгруженный плагин записи не получают.
       if (cancelled()) return ABANDONED;
       cell = seen;

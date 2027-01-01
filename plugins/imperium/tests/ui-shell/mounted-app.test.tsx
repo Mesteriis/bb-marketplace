@@ -56,6 +56,8 @@ function server(panel: Panel) {
     "view.team": () => ({ executors: { limit: 1, live: 0 }, reviewers: { limit: 1, live: null }, invalid: [], launch: { permissionMode: "accept-edits", allowedProjects: [], attestedProviders: [] } }),
     "view.diagnostics": () => ({}),
     "view.launch_gate": () => ({ allowed: true, reason: null }),
+    "view.project.passport": () => ({ check: null, run: null, checkOff: false }),
+    "view.project.rules": () => ({ rules: [], offers: [] }),
   };
   const log: string[] = [];
   const rpc = {

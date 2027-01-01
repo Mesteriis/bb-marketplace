@@ -68,6 +68,7 @@ async function mount(read:()=>Promise<unknown>) {
   const queries:unknown[]=[];
   const port=pipelinePort({call:async(method,input)=>{
     if(method==="view.forecasts"){queries.push(input);return {ok:true,value:await read()};}
+    if((input as {findingsFor?:string}|undefined)?.findingsFor)return {ok:true,value:[]};
     const data:Record<string,unknown>={"view.cards":null,"view.runs":{runs:[run]},"view.pipelines":{pipelines:[]},
       "view.changes":{seq:1,runs:[]}, "view.run":{now,run,cards,stages:[]}};
     return {ok:true,value:data[method]};

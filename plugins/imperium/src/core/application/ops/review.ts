@@ -1,3 +1,4 @@
+import { cleanerOf } from "../../storage/sanitizer.ts";
 import { currentSpecialist, recordSpecialist, type SpecialistPacket } from "../../storage/pipeline-specialist.ts";
 // P7-06: `review.request`, `review.verify`, `review.reject`. Передача и возврат идут по тем же правилам, что переход задачи
 // (`task.ts`); подтверждение фазу не меняет — оно называет запуск проверки, на который смотрел подтвердивший.
@@ -116,8 +117,11 @@ export function reviewVerify(deps: ReviewDeps): OperationHandler {
     if (task.phase !== "review") return reject("transition_denied", { from: task.phase, to: "review" });
     const basis = deps.recordReview?.(ctx, task);
     if (basis === undefined) return rejectTemporary("acceptance_not_permitted", { reason: "snapshot_unavailable" });
-    recordCardVerdict(ctx, task.id, payload, deps.testerSubject);
+    const work = recordCardVerdict(ctx, task.id, payload, deps.testerSubject);
+    if (work !== undefined) deps.recordOutside?.(ctx, work, payload.outside);
     recordRoleSelfReport(ctx, payload.resources);
-    return { entityRefs: [{ type: "task", id: task.id, rev: task.rev }], payload: { task_id: task.id, result: payload.result, ...basis } };
+    const planAnswers = payload.planAnswers?.length ? (cleanerOf(ctx.tx)?.record(payload.planAnswers) ?? payload.planAnswers) : undefined;
+    return { entityRefs: [{ type: "task", id: task.id, rev: task.rev }], payload: { task_id: task.id, result: payload.result, ...basis,
+      ...(planAnswers ? { plan_answers: planAnswers } : {}) } };
   };
 }

@@ -1,5 +1,6 @@
 import type { SqlReader } from "../../storage/sql-port.ts";
 import type { Tx } from "../../storage/unit-of-work.ts";
+import { AUTHOR_STARTED } from "../../storage/pipeline-started.ts";
 import { metaDelete, metaGet, metaSet } from "../dispatch/meta-marks.ts";
 import { patchCard, patchRun, readRun, type Stamp } from "./store.ts";
 import { eligibleForStall, PIPELINE_TICK_MS, stallReason, type StallCause, type StallFacts } from "./stall-rule.ts";
@@ -47,6 +48,7 @@ function ask(tx: Tx, campaign: string, cause: StallCause, since: number, by: Sta
   const target = tx.get<{ id: string }>(`SELECT c.task_id AS id FROM pipeline_card c JOIN task t ON t.id = c.task_id
     JOIN pipeline_run r ON r.campaign_id = c.campaign_id WHERE c.campaign_id = ? AND c.kind <> 'verify'
     AND t.phase NOT IN ('cancelled', 'archived', 'accepted') AND c.wait_reason IS NULL
+    AND (r.finish_started = 0 OR (${AUTHOR_STARTED}))
     ORDER BY c.stage_key = r.stage_key DESC, c.no LIMIT 1`, [campaign]);
   const wait = { wait_reason: "run_stalled", wait_params: { cause }, wait_since: since } as const;
   if (target === undefined) patchRun(tx, campaign, wait, by);

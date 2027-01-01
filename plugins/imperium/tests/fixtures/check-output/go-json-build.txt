@@ -1,0 +1,14 @@
+{"ImportPath":"example.test/digest/two [example.test/digest/two.test]","Action":"build-output","Output":"# example.test/digest/two [example.test/digest/two.test]\n"}
+{"ImportPath":"example.test/digest/two [example.test/digest/two.test]","Action":"build-output","Output":"two/check_test.go:3:32: undefined: notDefined\n"}
+{"ImportPath":"example.test/digest/two [example.test/digest/two.test]","Action":"build-fail"}
+{"Time":"2026-12-30T15:59:10.759666+01:00","Action":"start","Package":"example.test/digest/one"}
+{"Time":"2026-12-30T15:59:10.760851+01:00","Action":"run","Package":"example.test/digest/one","Test":"TestGood"}
+{"Time":"2026-12-30T15:59:10.760872+01:00","Action":"output","Package":"example.test/digest/one","Test":"TestGood","Output":"=== RUN   TestGood\n"}
+{"Time":"2026-12-30T15:59:10.760886+01:00","Action":"output","Package":"example.test/digest/one","Test":"TestGood","Output":"--- PASS: TestGood (0.00s)\n"}
+{"Time":"2026-12-30T15:59:10.76089+01:00","Action":"pass","Package":"example.test/digest/one","Test":"TestGood","Elapsed":0}
+{"Time":"2026-12-30T15:59:10.760893+01:00","Action":"output","Package":"example.test/digest/one","Output":"PASS\n"}
+{"Time":"2026-12-30T15:59:10.760896+01:00","Action":"output","Package":"example.test/digest/one","Output":"ok  \texample.test/digest/one\t(cached)\n"}
+{"Time":"2026-12-30T15:59:10.760899+01:00","Action":"start","Package":"example.test/digest/two"}
+{"Time":"2026-12-30T15:59:10.761029+01:00","Action":"output","Package":"example.test/digest/two","Output":"FAIL\texample.test/digest/two [build failed]\n"}
+{"Time":"2026-12-30T15:59:10.761038+01:00","Action":"fail","Package":"example.test/digest/two","Elapsed":0,"FailedBuild":"example.test/digest/two [example.test/digest/two.test]"}
+{"Time":"2026-12-30T15:59:10.760898+01:00","Action":"pass","Package":"example.test/digest/one","Elapsed":0.001}

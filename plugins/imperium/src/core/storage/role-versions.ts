@@ -98,10 +98,11 @@ export function createRoleVersion(tx: Tx, body: RoleVersionBody, by: Stamp): Rol
 }
 
 export function saveRoleVersion(
-  tx: Tx, previous: RoleVersion, edit: RoleTexts & Pick<RoleVersion, "selected">, by: Stamp,
+  tx: Tx, previous: RoleVersion, edit: RoleTexts & Pick<RoleVersion, "selected" | "strict" | "builtins" | "bridge" | "toolsetOrigin">, by: Stamp,
 ): RoleVersion {
   const old = { duties: previous.duties, instructions: previous.instructions, selected: previous.selected };
-  if (canonicalJson(old) === canonicalJson(edit)) return previous;
+  const toolset = { strict: previous.strict, builtins: previous.builtins, bridge: previous.bridge, toolsetOrigin: previous.toolsetOrigin };
+  if (canonicalJson({ ...old, ...toolset }) === canonicalJson({ ...toolset, ...edit })) return previous;
   const { hash: _hash, ...body } = previous;
   if (readValue(tx, roleHead(previous.roleId)) === undefined) {
     const clean = cleanerOf(tx);

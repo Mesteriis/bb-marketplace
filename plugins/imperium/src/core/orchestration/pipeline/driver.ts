@@ -1,15 +1,27 @@
+import { cardCheckWords } from "../../domain/pipeline-check-words.ts";
+import { commandFailureReviews } from "../../storage/pipeline-command-check.ts";
+import { qualityCheckOutcome } from "../../storage/pipeline-quality.ts";
+import { projectRuleFiles } from "./project-rule-brief.ts";
+import { reopenReviewAnswers } from "../../storage/review-findings.ts";
+import { liveRepairCommands, liveRepairNote } from "./live-repair.ts";
+import { LIVE_REPAIR_PREFIX } from "../../domain/live.ts";
+import { repairCardLimitReached } from "../../domain/pipeline-plan.ts";
+import type { CheckDigestRenderer } from "../../domain/check-digest.ts";
 import { mapRefreshMayRun, readRefreshWork } from "../../storage/project-map-refresh.ts";
 import { reviewIdeaReference } from "../../storage/review-ideas.ts";
 import { reviewReferenceFiles } from "./review-reference.ts";
+import type { SchemeInspect } from "../../ports/scheme-inspect.ts";
+import { INTRODUCTION_SCHEME_STAGE, SCHEME_PIPELINE, SCHEME_STAGE, SCHEME_PATH } from "./builtin-scheme.ts";
+import { checkSchemeSubmission, isSchemeCard, recordComposedScheme, schemeChangedNote, schemeContext, schemeContextDocument, schemeProblemNote } from "./scheme-compose.ts";
 import { maskIntroductionReport, parseIntroductionReport, reviewLocations, reviewSubjects } from "./introduction-reports.ts";
 import { reviewMergeSubjects } from "../../storage/introduction-findings.ts";
-import { readIntroductionReports, readReviewMergePacket, reviewMergeAbandoned, saveIntroductionReport, type ReviewLocation } from "../../storage/introduction-reports.ts";
+import { readIntroductionReportEntries, readIntroductionReports, readReviewMergePacket, reviewMergeAbandoned, saveIntroductionReport, type ReviewLocation } from "../../storage/introduction-reports.ts";
 import { readIntroductionWishes } from "../../storage/pipeline-introduction.ts";
 import { maskSecrets, safeReportPath } from "../../context/sensitive/mask.ts";
 import { inventoryDocuments, INLINE_PART_CHARS, partDocuments, recheckDocuments, reviewMergeDocuments, wishDocuments, type IntroductionDocument } from "./introduction-materials.ts";
 import { isIntroduction } from "../../domain/introduction.ts";
 import { abandonReviewMerge, activeIntroductionPlan, introductionOutput, readIntroductionInventory, readIntroductionOptions, type IntroductionOptions, type IntroductionRecord } from "./introduction.ts";
-import { finishIntroduction } from "./run-port.ts";
+import { finishIntroduction, pipelineRunsPort } from "./run-port.ts";
 import { inRun } from "../../ports/stage-brief.ts";
 import { checkedScope, scopeGrants, type ScopeState } from "../../storage/pipeline-card-scope.ts";
 import { displayProtected, expectedPaths, protectedWaitParams, recordScope, workBudget } from "./card-scope.ts";
@@ -32,7 +44,7 @@ import { CHANGE_REANALYSIS_EXHAUSTED, isChangeWork, type PipelineChangeImpact } 
 import { analysisImpact, changeAfterResult, changeBasisCurrent, changeTaskKey, hasCurrentChangeProposal, nextChangeAnalysis, queueChangeReanalysis, submittedChangeProposal } from "../../storage/pipeline-change-analysis.ts";
 import { noteSeatWaits } from "./wait-events.ts";
 import type { LaunchSweep } from "./fair-seats.ts";
-import { observeStall } from "./stall.ts";
+import { forgetStall, observeStall } from "./stall.ts";
 // К6 (T1575, design.md §5): исполнение действий шага. Шаг решает, что делать; здесь это делается готовыми командами ядра
 // от имени политики `pipeline`, git-портом ветки заявки и записями конвейера. Ничего не запоминается в памяти: всё, что
 // уже сделано, видно в базе, поэтому проход можно звать после любой перезагрузки. Только карточки этой заявки.
@@ -51,20 +63,27 @@ import { isFrozen } from "../stop/freeze.ts";
 import { readRole } from "../../storage/profiles.ts";
 import type { SqlReader } from "../../storage/sql-port.ts";
 import type { Tx, UnitOfWork } from "../../storage/unit-of-work.ts";
-import { advance, mayAct, type CardFacts, type StepAction, type StepInput } from "./advance.ts";
+import { belongsToStartedWork } from "../../storage/pipeline-started.ts";
+import { advance, finishStartedPause, mayAct, openCard, type CardFacts, type StepAction, type StepInput } from "./advance.ts";
 import { checkCommandKey, checkKey, failedCommands, readResult, savedCommandResult, standingRuns, type CommandsResult } from "./commands.ts";
 import { activeCheckStart, cardCheckStarts, finishCheckStart, interruptedTooOften, recordCheckStart, wholeCheckStarts } from "./check-attempts.ts";
 import { readCardFacts } from "./facts.ts";
 import { mayReturn, type LaunchCaps } from "./limits.ts";
 import { durableRefusal, lastOrdinaryAttempt, ordinaryAttemptsExhausted, paused, readRefusal, refusalAtQuestion, refuse, storeRefusal, type Refusal, type Refusals } from "./refusals.ts";
+import { previousFailuresBrief } from "./brief.ts";
 import { resultFile } from "./result-file.ts";
 import { collectQuality, startQuality, type QualityDriverPort } from "./quality-check.ts";
 import { performanceControl } from "./performance-control.ts";
 import { collectWholeQuality, discoverWholeQuality, includeQuality, needsWholeQuality, unavailableWholeQuality } from "./whole-quality.ts";
 import { qualityFailureText } from "./quality-notes.ts";
 import { restopWork, withdrawWork } from "./requeue.ts";
-import { lastWords } from "./reports.ts";
+import { lastWords, questionWords } from "./reports.ts";
 import { introductionPlanRoom, pinnedPlans, readPlan, unreadPlans, type StageFile, type UnreadPlan } from "./plans.ts";
+import { parseSchemeChanges } from "../../domain/scheme-proposal.ts";
+import { proposalDiff, proposeScheme, readSchemeProposal, schemeProposalRemoved } from "../../storage/project-scheme.ts";
+import { SCHEME_ADVICE_STEP, schemeArchitect, schemeAuthor, schemeChangesPath } from "./scheme-design.ts";
+import { adviceFingerprint, cardScheme, keepScheme, measureScheme, pinSchemeRunBase, rememberSchemeAdvice, schemeAdviceRound,
+  schemeBasis, schemeComment, schemeLine, schemeRunBase, type SchemeGraphPort, type SchemeOutcome } from "./scheme-check.ts";
 import { pinPlanWithEstimate } from "./plan-estimate-events.ts";
 import { removeRequirementVerdict, requirementsVersion, saveRequirementsEdition } from "../../storage/pipeline-requirements.ts";
 import { activeRequirementsRoute, readAcceptedRequirements, requirementsEditionOf, sameRequirements } from "./requirements-flow.ts";
@@ -72,25 +91,39 @@ import type { PlanWorkOrigin } from "../../domain/pipeline-requirements.ts";
 import { coveredRequirementPlan } from "../../storage/pipeline-requirement-plan.ts";
 import { acceptanceGroup, readRequirementData, requirementBasis } from "../../storage/pipeline-requirement-facts.ts";
 import { requirementProjection } from "../../storage/pipeline-requirement-view.ts";
+import { LIVE_STEP, type LiveRequirement, type LiveRow } from "../../domain/live.ts";
+import { liveRequired, readLivePlan, saveLivePlan } from "../../storage/live-plan.ts";
+import { readLive, saveLiveUnchecked } from "../../storage/live-store.ts";
+import type { RequirementLiveReport } from "../../storage/pipeline-requirement-view.ts";
 import { rememberRequirementFailures, saveRequirementSnapshot, savePlanWorkOrigin, type RequirementSnapshot } from "../../storage/pipeline-requirement-snapshot.ts";
-import { parseRequirements } from "./requirements.ts";
+import { parseRequirements, requirementsRoute } from "./requirements.ts";
 import type { PlanRejection } from "./plan-file.ts";
 import { isResearch, opponentStage, proposalCommand, researchStep, researchSurvey } from "./research.ts";
 import {
-  addCard, deadlineAfterWait, finishCheck, patchCard, patchRun, readCard, readChecks, readRun, readVersion, rerunCheck, setCardMerge, setRunStage, setRunState,
+  addCard, deadlineAfterWait, finishCheck, patchCard, patchRun, pauseAfterFinishing, readCard, readChecks, readRun, readVersion, rerunCheck, setCardMerge, setRunStage, setRunState,
   setSeatWait, startCheck, touchRun, type NewCard, type Stamp,
 } from "./store.ts";
 import { noteSeatRead, type ThreadAttempt } from "../dispatch/seat-reads.ts";
 import { currentCardsForClock, workingForClock } from "./seat-clock.ts";
-import { NOTE_KEY, type PipelineCard, type PipelineRun, type PipelineVersion, type StageRole, type ThreadTurn, type WaitReason, type WorkStage } from "./types.ts";
+import { NOTE_KEY, type OwnerStage, type PipelineCard, type PipelineRun, type PipelineVersion, type StageRole, type ThreadTurn, type WaitReason, type WorkStage } from "./types.ts";
 import { requestBody, requestFile } from "../../ports/stage-brief.ts";
 import { copyChangeLocation, outsideTests, specialistScope, type CopyChange } from "../../domain/test-files.ts";
 import { namedService } from "../../domain/service-paths.ts";
 import { verifierWrites } from "./verifier-writes.ts";
 import {
-  checkReport, FIX_KEY, forgetWholeAsIs, resetCheckedOffer, saveCheckedResult, storedCheck, wholeAsIs, wholeCheckKey, wholeCheckOf, wholeCommands,
-  brokenWholeTail, wholeFailureWarning, wholeOfferState, wholeRepair, wholeUnavailableWarning, type WholeCheckPort, type WholeCheckReport,
+  asIsRulesCurrent, checkReport, FIX_KEY, forgetWholeAsIs, resetCheckedOffer, saveCheckedResult, storedCheck, wholeAsIs, wholeCheckKey, wholeCheckOf, wholeCommands,
+  brokenWholeTail, wholeFailureWarning, wholeOfferState, wholeRepair, wholeUnavailableWarning, type WholeCheckPort, type WholeCheckReport, type WholeCheckResult,
 } from "./whole-check.ts";
+
+import {
+  effectiveProjectCheck, FILES_UNREADABLE, forgetProjectCheckProgress, knownProjectCheck, pinProjectCheckBase, projectCheckBase, projectCheckProgress,
+  projectCheckReport, projectCommandEvidence, saveProjectCheckProgress, sharedProjectCheck, unavailableProjectCheck,
+  type CheckProgress, type ProjectProgress, type PassportCheck, type ProjectCheckSelection,
+} from "./project-check.ts";
+import { currentProjectSetting, shownProjectSetting, usesProjectCheck } from "./project-check-settings.ts";
+import { checkOnBaseline } from "../../domain/project-passport.ts";
+import { failedCommand, failedProjectCheck, failedWholeCommand, ruleChecksCurrent, type ProjectCommandEvidence, type RuleCheckEvidence } from "../../storage/pipeline-whole-check.ts";
+import { ruleCommands } from "../../storage/project-rules.ts";
 
 export interface DriverCommand {
   readonly name: string;
@@ -101,9 +134,11 @@ export interface DriverCommand {
   readonly stopped?: () => boolean;
 }
 
+type DriverFailure = { readonly ok: false; readonly code: string; readonly reason?: string; readonly retryable?: boolean };
+
 export type DriverResult =
   | { readonly ok: true; readonly refs: readonly { readonly type: string; readonly id: string }[] }
-  | { readonly ok: false; readonly code: string; readonly reason?: string };
+  | DriverFailure;
 
 /** Машина проекта: где лежит репозиторий и от какого коммита заводится ветка заявки. */
 export interface Machine {
@@ -124,6 +159,7 @@ export interface DriverPorts {
   caps(reader: SqlReader, campaign: string): LaunchCaps;
   /** Последнее состояние хода каждого прочитанного треда. */
   turnStates(threadIds: readonly string[]): Promise<ReadonlyMap<string, ThreadTurn>>;
+  liveTurnEnded?(threadId: string): Promise<boolean>;
   readonly branch: Pick<RequestBranchPort, "open" | "workspaceOf" | "commit" | "merge" | "put" | "changes" | "cardScope" | "branchOf" | "ahead" | "head" | "specialistEvidence">;
   /** Плагин выгружен: идущий проход новых действий не берёт — их сделает следующий запуск. */
   stopped(): boolean;
@@ -139,11 +175,15 @@ export interface DriverPorts {
   readonly core: RustCorePort;
   readonly quality?: QualityDriverPort;
   readonly wholeCheck?: WholeCheckPort;
+  readonly renderCheckDigest?: CheckDigestRenderer;
   readonly introductionRecord?: IntroductionRecord;
+  readonly schemeInspect?: SchemeInspect<Tx>;
+  readonly schemeGraph?: SchemeGraphPort;
   readonly reviewChange?: (source: PipelineChangeImpact, body: unknown, run: PipelineRun, version: PipelineVersion, asOf: number) =>
     Promise<{ readonly ok: true; readonly proposal: unknown; readonly discussion?: true } | { readonly ok: false; readonly code: string }>;
   /** Файл из рабочей копии треда; `undefined` — host не ответил. */
   readFile(hostId: string, root: string, path: string): Promise<StageFile | undefined>;
+  readPassportFiles?(target: RequestBranchTarget, head: string): Promise<ReadonlyMap<string, string> | undefined>;
   readBlob?(machine: Machine, head: string, path: string): Promise<StageFile | undefined>;
   readIntroductionBlob?(machine: Machine, head: string, path: string): Promise<StageFile | undefined>;
 }
@@ -167,6 +207,7 @@ interface Pass {
   readonly version: PipelineVersion;
   readonly project: string;
   readonly cards: readonly CardFacts[];
+  readonly turns: ObservedTurns;
   readonly planOrigin?: Omit<PlanWorkOrigin, "planKey"> | undefined;
   readonly introduction?: IntroductionOptions | undefined;
 }
@@ -246,11 +287,11 @@ const isReviewMerge = (pass: Pass, taskId: string): boolean =>
   pass.introduction !== undefined && cardOf(pass, taskId)?.stage_key === "ex-merge";
 
 /** Задача карточки заводится в `inbox`; пускают из `ready`. */
-async function prepare(pass: Pass, taskId: string): Promise<Refused> {
+async function prepare(pass: Pass, taskId: string): Promise<DriverFailure | undefined> {
   for (const [from, to] of [["inbox", "analysis"], ["analysis", "ready"]] as const) {
     if (pass.ports.uow.read((reader) => taskRow(reader, taskId)).phase !== from) continue;
     const moved = await onTask(pass, taskId, "task.transition", { to });
-    if (!moved.ok) return moved.code;
+    if (!moved.ok) return moved;
   }
   return undefined;
 }
@@ -267,11 +308,13 @@ interface OfferedResult {
   readonly result_head: string;
   readonly fileHash: string;
   readonly snapshot?: RequirementSnapshot;
+  readonly projectSetting?: string;
 }
 
 function resultMarks(offered: OfferedResult | undefined) {
   if (!offered) return {};
   return { resultFileHash: offered.fileHash,
+    ...(offered.projectSetting && offered.projectSetting !== "auto" ? { projectSetting: offered.projectSetting } : {}),
     ...(offered.snapshot ? { resultSnapshotHash: sha256Hex(canonicalJson(offered.snapshot)) } : {}) };
 }
 
@@ -296,14 +339,21 @@ function waitOwner(pass: Pass, reason: WaitReason, params: Readonly<Record<strin
       return;
     }
     const by = stamp(pass.ports);
-    const wait = { wait_reason: reason, wait_params: { ...params, ...resultMarks(offered) }, wait_since: by.now };
+    const waitParams: Record<string, string | number> = { ...params, ...resultMarks(offered) };
+    if (offered !== undefined && schemeProposalRemoved(tx, pass.run.campaign_id)) waitParams.schemeRemoved = 1;
+    const wait = { wait_reason: reason, wait_params: waitParams, wait_since: by.now };
     const own = taskId !== null && CARD_WAITS.includes(reason);
     // Вопрос о заявке задаёт только идущая: остановленная, пока читали host, вопросов не получает.
-    if (!own && readRun(tx, pass.run.campaign_id)!.state !== "running") return;
+    const current = readRun(tx, pass.run.campaign_id)!;
+    if (!own && current.state !== "running") return;
+    if (current.finish_started && (taskId === null
+      ? !["cards_waiting", "limit_time", "profile_missing", "step_refused"].includes(reason)
+      : !belongsToStartedWork(tx, taskId))) return;
     if (offered !== undefined && (!stillOffers(tx, pass, taskId) || hasOpenProposal(tx, pass.run.campaign_id))) return;
     const card = taskId === null ? undefined : readCard(tx, taskId)!;
     // Уже спрошенное не переписывается: номер изменения заявки без перемен не растёт.
     if (card !== undefined && card.asked_round === card.round && (!own || card.wait_reason === reason)) return;
+    if (offered?.projectSetting !== undefined && currentProjectSetting(tx, pass.project) !== offered.projectSetting) return;
     if (offered?.snapshot && !putSnapshot(tx, offered.snapshot, card, by.now)) return;
     if (taskId !== null) patchCard(tx, taskId, { asked_round: card!.round, ...(own ? wait : {}) }, by);
     if (durableKey !== undefined) storeRefusal(tx, durableKey, refusalAtQuestion(pass.ports.refusals.get(durableKey), taskId), by.now);
@@ -324,7 +374,8 @@ type Of<K extends StepAction["kind"]> = Extract<StepAction, { kind: K }>;
 const cardOf = (pass: Pass, taskId: string): CardFacts => pass.cards.find((card) => card.task_id === taskId)!;
 
 /** Что заводится: задача с постоянным идентификатором и пометка карточки. */
-async function place(pass: Pass, card: Omit<NewCard, "task_id" | "campaign_id">, title: string, parent: string | null, origin?: PlanWorkOrigin): Promise<Refused> {
+async function place(pass: Pass, card: Omit<NewCard, "task_id" | "campaign_id">, title: string, parent: string | null,
+  origin?: PlanWorkOrigin, onPlaced?: (tx: Tx, now: number, taskId: string) => void): Promise<Refused> {
   const campaign = pass.run.campaign_id;
   const done = await pass.ports.command({
     // Проект команда берёт из заявки: политика его не называет.
@@ -334,14 +385,18 @@ async function place(pass: Pass, card: Omit<NewCard, "task_id" | "campaign_id">,
     commandId: stableId([campaign, "create", card.stage_key, card.kind, card.plan_key, card.subject_task_id, card.step, card.round,
       ...(origin ? [origin.planTaskId, origin.planRound, origin.planHead] : [])]),
   });
-  if (!done.ok) return done.code;
+  if (!done.ok) {
+    if (parent === null && pass.ports.uow.read(reader => readRun(reader, campaign)?.finish_started)) return undefined;
+    return done.code;
+  }
   const task = done.refs.find((ref) => ref.type === "task")!;
   write(pass.ports, (tx) => {
     if (readCard(tx, task.id) !== undefined) return;
     const by = stamp(pass.ports);
     addCard(tx, { ...card, task_id: task.id, campaign_id: campaign }, by);
     if (origin && !savePlanWorkOrigin(tx, task.id, origin, by.now)) throw new Error("plan_work_origin_changed");
-    if (card.kind !== "verify") setRunStage(tx, campaign, card.stage_key, by);
+    onPlaced?.(tx, by.now, task.id);
+    if (card.kind !== "verify" && !readRun(tx, campaign)?.finish_started) setRunStage(tx, campaign, card.stage_key, by);
   });
   return undefined;
 }
@@ -377,7 +432,7 @@ function create(pass: Pass, action: Of<"create">): Promise<Refused> {
     stage_key: action.stage_key, kind: action.card_kind, plan_key: plan?.key ?? null, role: action.role, label: plan?.label ?? null,
     what: conflict?.what ?? plan?.what ?? null, commands: conflict?.commands ?? plan?.commands ?? stageCommands(pass, action.stage_key),
     subject_task_id: action.subject_task_id, step: null, round: action.round,
-  }, conflict?.title ?? plan?.title ?? stageTitle(pass, action.stage_key), null, origin);
+  }, conflict?.title ?? plan?.title ?? stageTitle(pass, action.stage_key), pass.run.finish_started ? action.subject_task_id : null, origin);
 }
 
 /** Чем проверяющая роль занята — первым словом названия своей задачи и треда. */
@@ -385,27 +440,47 @@ const CHECKS: Readonly<Record<string, string>> = { "imperium-reviewer": "Рев�
 
 /** Проверяющая работа — дочерняя задача предмета: на доске она круг внутри его карточки. */
 function verify(pass: Pass, action: Of<"verify">): Promise<Refused> {
+  const subjectId = action.subject_task_id;
+  const review = pass.ports.uow.read(reader => {
+    const subject = readCard(reader, subjectId)!;
+    return { title: taskRow(reader, subjectId).title, tooLong: previousFailuresBrief(reader, subject, action.round)?.complete === false };
+  });
+  if (review.tooLong) return returnOrAsk(pass, subjectId, cardCheckWords.reviewListTooLong, { reason: "commands", kind: "review_list_too_long" });
   return place(pass, {
     stage_key: action.stage_key, kind: "verify", plan_key: null, role: action.role.role, label: null, what: null, commands: null,
     subject_task_id: action.subject_task_id, step: action.step, round: action.round,
-  }, `${CHECKS[action.role.role] ?? "Проверка"}: ${pass.ports.uow.read((reader) => taskRow(reader, action.subject_task_id)).title}`, action.subject_task_id);
+  }, `${CHECKS[action.role.role] ?? "Проверка"}: ${review.title}`, action.subject_task_id);
 }
 
 async function assign(pass: Pass, action: Of<"assign">): Promise<Refused> {
+  const result = await assignResult(pass, action);
+  return result && !blocked(pass, action) ? failed(result) : undefined;
+}
+
+async function assignResult(pass: Pass, action: Of<"assign">): Promise<DriverResult | undefined> {
   const machine = await machineOf(pass);
-  if (machine === undefined) return "machine_unavailable";
+  if (machine === undefined) return { ok: false, code: "machine_unavailable", retryable: true };
   const unready = await prepare(pass, action.task_id);
   if (unready !== undefined) return unready;
+  // Подготовка уже началась. Выгрузка остановит вход в следующее действие в perform.
+  if (blocked(pass, action)) return undefined;
   const profile = pass.ports.uow.read((reader) => pass.ports.profile(reader, action.role, machine.hostId));
-  if (profile === undefined) return missingProfile(pass, action);
+  if (profile === undefined) {
+    const code = missingProfile(pass, action);
+    return code === undefined ? undefined : { ok: false, code, retryable: false };
+  }
   // Право вердикта — только проверяющей работе и только о её предмете (стык 12).
   const subject = cardOf(pass, action.task_id).subject_task_id;
-  const authority = cardOf(pass, action.task_id).kind === "verify" && subject !== null ? { authority: { review_tasks: [subject] } } : {};
-  return failed(await onTask(pass, action.task_id, "task.assign", { profile_revision_id: profile, assignee_node_id: pass.ports.nodeId, assignee_host_id: machine.hostId, ...authority }));
+  const card = cardOf(pass, action.task_id);
+  const authority = card.kind === "verify" && card.step !== LIVE_STEP && subject !== null ? { authority: { review_tasks: [subject] } } : {};
+  return onTask(pass, action.task_id, "task.assign", { profile_revision_id: profile, assignee_node_id: pass.ports.nodeId, assignee_host_id: machine.hostId, ...authority });
 }
 
 function missingProfile(pass: Pass, action: Of<"assign">): Refused {
-  const stage = pass.version.stages.find((one) => one.key === cardOf(pass, action.task_id).stage_key);
+  const card = cardOf(pass, action.task_id);
+  if (card.step === LIVE_STEP) return "profile_missing";
+  if (card.step === SCHEME_ADVICE_STEP) return withdraw(pass, [action.task_id]);
+  const stage = pass.version.stages.find((one) => one.key === card.stage_key);
   if (isChangeWork(cardOf(pass, action.task_id)) || isReviewMerge(pass, action.task_id) || opponentStage(pass.version, stage)) return "profile_missing";
   waitOwner(pass, "profile_missing", { role: action.role.role, model: action.role.model.model_id }, null);
   return undefined;
@@ -418,6 +493,11 @@ const seatFree = (pass: Pass, card: CardFacts): boolean => pass.ports.uow.read((
   return occupiedPlaces(reader, "", seat) < (seat === "review" ? caps.reviewers : caps.authors);
 });
 
+function hasProjectBaseline(pass: Pass): boolean {
+  return pass.ports.readPassportFiles !== undefined
+    || pass.ports.uow.read(reader => ruleCommands(reader, pass.run.campaign_id).length > 0);
+}
+
 /**
  * Ветка заявки, от которой заводится копия карточки, с текстом заявки целиком файлом: поручение несёт только его начало.
  * Повторный вызов отвечает той же веткой, тот же текст — прежней вершиной.
@@ -427,6 +507,16 @@ async function readyBranch(pass: Pass, machine: Machine, card: PipelineCard): Pr
   if (isIntroduction(pass.version) && pass.introduction === undefined) return "introduction_options_missing";
   const opened = await pass.ports.branch.open(where, pass.introduction?.commit ?? machine.head);
   if (!opened.ok) return because(opened.error);
+  if (!isIntroduction(pass.version) && (opened.value.created || opened.value.head === machine.head) && hasProjectBaseline(pass)) {
+    write(pass.ports, tx => pinProjectCheckBase(tx, card.campaign_id, opened.value.head, pass.ports.now()));
+  }
+  if (opened.value.created && pass.ports.schemeGraph && !isIntroduction(pass.version)) {
+    write(pass.ports, tx => pinSchemeRunBase(tx, card.campaign_id, opened.value.head, pass.ports.now()));
+  }
+  if (isSchemeCard(pass.run, card)) {
+    const refused = await putSchemeContext(pass, machine, card);
+    if (refused !== undefined || pass.introduction !== undefined) return refused;
+  }
   if (pass.introduction !== undefined) {
     const documents = card.stage_key === "ex-merge"
       ? write(pass.ports, tx => pinReviewMergePacket(tx, pass, card))
@@ -437,6 +527,11 @@ async function readyBranch(pass: Pass, machine: Machine, card: PipelineCard): Pr
       if (!saved.ok) return because(saved.error);
     }
     if (card.stage_key !== "ex-split") return undefined;
+  }
+  const ruleFiles = pass.ports.uow.read(reader => projectRuleFiles(reader, card));
+  for (const file of ruleFiles) {
+    const saved = await pass.ports.branch.put(where, file.path, file.text, "Правила проекта", pass.run.author);
+    if (!saved.ok) return because(saved.error);
   }
   const found = pass.ports.uow.read((reader) => reader.get<{ text: string }>(
     pass.introduction === undefined
@@ -467,6 +562,13 @@ function pinReviewMergePacket(tx: Tx, pass: Pass, card: PipelineCard): Introduct
     saveIntroductionReport(tx, { taskId: card.task_id, cardRound: card.round, planRound: round, masked: 0, report: { packet } });
   }
   return reviewMergeDocuments(tx, runId, round, card);
+}
+
+async function putSchemeContext(pass: Pass, machine: Machine, card: PipelineCard): Promise<Refused> {
+  const document = write(pass.ports, tx => schemeContextDocument(tx, pass.run, pass.project, card, pass.ports.now()));
+  if (document === undefined) return "scheme_map_required";
+  const saved = await pass.ports.branch.put(target(pass, machine), document.path, document.text, "Материалы схемы", pass.run.author);
+  return saved.ok ? undefined : because(saved.error);
 }
 
 function introductionMaterials(reader: SqlReader, pass: Pass, card: PipelineCard): IntroductionDocument[] | undefined {
@@ -586,7 +688,7 @@ async function launch(pass: Pass, action: Of<"launch">): Promise<Refused> {
   const task = pass.ports.uow.read((reader) => taskRow(reader, action.task_id));
   if (task.assignment === null) return undefined;
   const unready = await prepare(pass, action.task_id);
-  if (unready !== undefined) return unready;
+  if (unready !== undefined) return unready.code;
   // Проверяющей нужна работа предмета в коммите: от его ветки заводится её копия.
   if (card.kind === "verify" && card.subject_task_id !== null) {
     const head = await headOf(pass, machine, card.subject_task_id);
@@ -607,6 +709,7 @@ async function launch(pass: Pass, action: Of<"launch">): Promise<Refused> {
   }
   if (pass.ports.stopped() || blocked(pass, action)) return undefined;
   const started = await onTask(pass, action.task_id, "attempt.start", {});
+  if (!started.ok && blocked(pass, action)) return undefined;
   // Место заняли между проверкой и пуском — ждём, как и без места.
   if (!started.ok && started.code === "launch_limit_reached") return void pass.queued.add(card.task_id);
   if (!started.ok && started.code === "brief_too_large") {
@@ -644,9 +747,15 @@ async function returnOrAsk(pass: Pass, taskId: string, comment: string, cause: R
   if (!active && mayReturn(card.returns, stage.returns)) return giveBack(pass, taskId, comment, cause);
   const failure = { reason: String(cause.reason), ...(typeof cause.kind === "string" ? { kind: cause.kind } : {}) };
   if (!active && cause.reason !== "introduction_report" && !isReviewMerge(pass, taskId) && await handoff(pass, taskId, failure, comment)) return undefined;
-  return void waitOwner(pass, exhausted(pass, taskId), {
-    ...returnedParams(pass, taskId, failure.reason), ...specialistQuestion(pass, taskId, failure), ...(active || cause.reason === "survey" || cause.reason === "introduction_report" ? { note: comment } : {}),
-  }, taskId);
+  const { note, ...returned } = returnedParams(pass, taskId, failure.reason);
+  const showReason = active || cause.reason === "survey" || cause.reason === "introduction_report" || cause.reason === "scheme";
+  const words: Record<string, string | number> = {};
+  if (failure.kind === "copy_changed" || failure.kind === "review_required" || failure.kind === "review_list_too_long") {
+    words.detail = comment;
+    if (note !== undefined) words.authorReport = note;
+  } else if (showReason) words.note = comment;
+  else if (note !== undefined) words.note = note;
+  return void waitOwner(pass, exhausted(pass, taskId), { ...returned, ...specialistQuestion(pass, taskId, failure), ...words }, taskId);
 }
 
 /** Один переход либо прежний вопрос. Параллельный переход и пауза оставляют переданный снимок позади. */
@@ -719,7 +828,18 @@ async function runCommands(pass: Pass, action: Of<"run_commands">): Promise<Refu
   const startsKey = cardCheckStarts(check.task_id, check.round, check.step);
   const begun = write(pass.ports, (tx) => {
     if (!currentCheckCard(tx, check)) return false;
-    const commit_sha = readCard(tx, check.task_id)!.head_commit!;
+    const card = readCard(tx, check.task_id)!;
+    const commit_sha = card.head_commit!;
+    const stage = pass.version.stages.find(({ key }) => key === card.stage_key);
+    const quality = stage?.kind === "owner" ? -1 : stage?.verify.findIndex(({ kind }) => kind === "quality") ?? -1;
+    if (quality >= 0) {
+      const row = tx.get<{ outcome: "pass" | "fail" | null; report_json: string | null }>(
+        "SELECT outcome, report_json FROM pipeline_check WHERE task_id = ? AND round = ? AND step = ? AND commit_sha = ?",
+        [check.task_id, check.round, quality, commit_sha],
+      );
+      const outcome = row && qualityCheckOutcome(row.outcome, row.report_json);
+      if (outcome !== "pass" && outcome !== "unmeasured") return false;
+    }
     if (interruptedTooOften(tx, startsKey, commit_sha)) return "interrupted" as const;
     const by = stamp(pass.ports);
     const started = startCheck(tx, { ...check, run_id: null, commit_sha }, by) || rerunCheck(tx, { ...check, commit_sha }, by);
@@ -819,9 +939,15 @@ function currentCheckCard(reader: SqlReader, check: { readonly task_id: string; 
 function storeCommandResult(pass: Pass, check: { readonly task_id: string; readonly step: number; readonly round: number }, runId: string,
   result: Extract<CommandsResult, { kind: "done" }>, copyMark: string): undefined {
   write(pass.ports, tx => {
-    if (!currentCheckCard(tx, check)) return;
+    const card = readCard(tx, check.task_id);
+    if (!card || !currentCheckCard(tx, check) || result.commit !== card.head_commit) return;
     const commit = result.commit === null ? {} : { commit_sha: result.commit };
-    if (!finishCheck(tx, { ...check, outcome: result.outcome, run_id: runId, ...commit }, stamp(pass.ports))) return;
+    const stage = pass.version.stages.find(({ key }) => key === card.stage_key);
+    const hasReview = stage !== undefined && stage.kind !== "owner" && stage.verify.some(step => step.kind === "agent" && step.role !== "imperium-tester");
+    const report = result.previousFailures === undefined || (result.preexisting === true && !hasReview) ? {} : { report_json: JSON.stringify({
+      comparisonVersion: 2, previousFailures: result.previousFailures, preexisting: result.preexisting === true && hasReview,
+    }) };
+    if (!finishCheck(tx, { ...check, outcome: result.outcome, run_id: runId, ...commit, ...report }, stamp(pass.ports))) return;
     metaDelete(tx, copyMark);
     metaDelete(tx, checkCommandKey(check));
     metaDelete(tx, cardCheckStarts(check.task_id, check.round, check.step));
@@ -1005,6 +1131,7 @@ function discussionSubmission(pass: Pass, taskId: string): DiscussionSubmission 
     const round = pass.ports.uow.read(reader => activeIntroductionPlan(reader, pass.run.campaign_id)?.round) ?? 1;
     return { trial: false, path: introductionOutput(stage, card, pass.run.campaign_id, round) };
   }
+  if (isSchemeCard(pass.run, card)) return { trial: false, path: inRun(SCHEME_PATH, pass.run.campaign_id) };
   if (!isResearch(pass.version)) return undefined;
   const trial = stage?.kind === "agent" && researchStep(pass.version, stage) === "trial";
   const path = stage?.produces ?? (trial ? "docs/imperium/{run}/trial.md" : undefined);
@@ -1027,6 +1154,134 @@ async function trialFile(pass: Pass, taskId: string, path: string | undefined): 
   return { ready: false, refused: await missingTrial(pass, taskId, path) };
 }
 
+async function schemeChangesSubmission(pass: Pass, action: Of<"merge">, machine: Machine, head: string): Promise<Head> {
+  const card = cardOf(pass, action.task_id);
+  const stage = pass.version.stages.find(item => item.key === card.stage_key);
+  if (!schemeAuthor(stage, card.kind, card.role)) return { ready: true };
+  const runId = card.campaign_id;
+  if (!pass.ports.uow.read(reader => readSchemeProposal(reader, runId))) return { ready: true };
+  const path = schemeChangesPath(runId);
+  const own = await pass.ports.branch.cardScope(target(pass, machine), head);
+  if (!own.ok) return { ready: false, refused: because(own.error) };
+  if (!own.value.some(file => file.path === path)) return { ready: true };
+  const file = await pass.ports.readBlob?.(machine, head, path);
+  if (file?.kind === "missing" || pass.ports.uow.read(reader => schemeProposalRemoved(reader, runId))) return { ready: true };
+  if (file?.kind !== "text") return { ready: false, refused: "file_unavailable" };
+  const parsed = parseSchemeChanges(file.text);
+  const result = parsed.ok ? storeSchemeSubmission(pass, action, head, parsed.changes) : parsed;
+  if (!result) return { ready: false };
+  if (result.ok) return { ready: true };
+  return { ready: false, refused: await returnOrAsk(pass, card.task_id, result.problems.slice(0, 8).join("\n").slice(0, 1000),
+    { reason: "commit", kind: "scheme_changes_invalid" }) };
+}
+
+function storeSchemeSubmission(pass: Pass, action: Of<"merge">, head: string, changes: Parameters<typeof proposeScheme>[2]) {
+  return write(pass.ports, tx => {
+    const live = readCard(tx, action.task_id);
+    if (live?.round !== action.round || live.head_commit !== head || taskRow(tx, action.task_id).phase !== "review") return undefined;
+    return schemeProposalRemoved(tx, live.campaign_id) ? { ok: true as const }
+      : proposeScheme(tx, live.campaign_id, changes, pass.ports.now());
+  });
+}
+
+type SchemeSnapshot = NonNullable<ReturnType<typeof schemeBasis>>;
+const schemeFor = (pass: Pass, reader: SqlReader) => schemeBasis(reader, pass.project, pass.run.campaign_id);
+
+async function graphOutcome(pass: Pass, snapshot: SchemeSnapshot, input: Parameters<SchemeGraphPort>[0]): Promise<SchemeOutcome> {
+  try {
+    const graph = await pass.ports.schemeGraph?.(input);
+    if (graph) return measureScheme(snapshot, graph);
+  } catch (error) { pass.ports.report(error); }
+  return { kind: "unavailable", reason: "Граф файлов недоступен" };
+}
+
+function saveCardScheme(pass: Pass, action: Of<"check_scheme">, snapshot: SchemeSnapshot, head: string | null, outcome: SchemeOutcome, thread?: string): void {
+  if (pass.ports.stopped()) return;
+  write(pass.ports, tx => {
+    const card = readCard(tx, action.task_id);
+    if (card?.round !== action.round || card.head_commit !== head) return;
+    const task = taskRow(tx, card.task_id);
+    if (task.phase !== "review" || (thread !== undefined && task.thread !== thread)) return;
+    if (readRun(tx, card.campaign_id)?.state !== "running" || schemeFor(pass, tx)?.basis !== snapshot.basis) return;
+    keepScheme(tx, "card", card.task_id, { round: card.round, head, basis: snapshot.basis, outcome }, pass.ports.now());
+    touchRun(tx, card.campaign_id);
+  });
+}
+
+const cardSchemeRunningKey = (taskId: string): string => `scheme-check:${taskId}`;
+
+function startCardScheme(pass: Pass, action: Of<"check_scheme">, snapshot: SchemeSnapshot, input: Parameters<SchemeGraphPort>[0]): typeof LATER {
+  const key = cardSchemeRunningKey(action.task_id);
+  if (pass.ports.running.has(key)) return LATER;
+  pass.ports.running.add(key);
+  pass.ports.detach(async () => {
+    try { saveCardScheme(pass, action, snapshot, input.head, await graphOutcome(pass, snapshot, input), "thread" in input.initial ? input.initial.thread : undefined); }
+    finally { pass.ports.running.delete(key); }
+  });
+  return LATER;
+}
+
+async function checkCardScheme(pass: Pass, action: Of<"check_scheme">): Promise<Refused | typeof LATER> {
+  const found = pass.ports.uow.read(reader => {
+    const card = readCard(reader, action.task_id);
+    return card?.round === action.round ? { snapshot: schemeFor(pass, reader), previous: cardScheme(reader, card), head: card.head_commit } : undefined;
+  });
+  if (!found?.snapshot) return undefined;
+  if (found.previous?.basis === found.snapshot.basis) {
+    const outcome = found.previous.outcome;
+    return outcome.kind === "failed" ? resolveSchemeFailure(pass, action.task_id, outcome) : undefined;
+  }
+  const machine = await machineOf(pass);
+  if (!machine) return void saveCardScheme(pass, action, found.snapshot, found.head, { kind: "unavailable", reason: "Машина проекта недоступна" });
+  const fixed = await headOf(pass, machine, action.task_id);
+  if (!fixed.ready) return fixed.refused;
+  const current = pass.ports.uow.read(reader => ({ head: readCard(reader, action.task_id)?.head_commit, thread: taskRow(reader, action.task_id).thread }));
+  if (!current.head) return undefined;
+  if (!current.thread) return void saveCardScheme(pass, action, found.snapshot, current.head, { kind: "unavailable", reason: "Нет рабочей копии" });
+  return startCardScheme(pass, action, found.snapshot, { projectId: pass.project, target: target(pass, machine), head: current.head, initial: { thread: current.thread } });
+}
+
+type SchemeFailure = Extract<SchemeOutcome, { kind: "failed" }>;
+
+function adviceContext(pass: Pass, card: CardFacts) {
+  return pass.ports.uow.read(reader => {
+    const text = lastTaskReport(reader, card.task_id)?.architectureReason;
+    const existing = pass.cards.find(other => other.subject_task_id === card.task_id && other.round === card.round && other.step === SCHEME_ADVICE_STEP);
+    return { text, existing, remembered: text && schemeAdviceRound(reader, card.task_id, adviceFingerprint(text)),
+      decision: existing && lastTaskReport(reader, existing.task_id)?.summary };
+  });
+}
+
+async function resolveSchemeFailure(pass: Pass, id: string, outcome: SchemeFailure): Promise<Refused> {
+  const card = cardOf(pass, id);
+  const { text, existing, remembered, decision } = adviceContext(pass, card);
+  if (existing?.phase === "cancelled") return withoutSchemeArchitect(pass, id, outcome);
+  if (!text || existing || remembered) {
+    const note = decision ? `Решение архитектора: ${decision}\n` : "";
+    return returnOrAsk(pass, id, (note + schemeComment(outcome)).slice(0, COMMENT), { reason: "scheme" });
+  }
+  return startSchemeAdvice(pass, card, text, outcome);
+}
+
+const withoutSchemeArchitect = (pass: Pass, task: string, outcome: SchemeFailure): Promise<Refused> =>
+  returnOrAsk(pass, task, schemeComment(outcome, "Архитектор недоступен.\nУбери лишнюю связь.").slice(0, COMMENT), { reason: "scheme" });
+
+async function startSchemeAdvice(pass: Pass, card: CardFacts, text: string, outcome: SchemeFailure): Promise<Refused> {
+  const architect = schemeArchitect(pass.version.stages);
+  if (!architect) return withoutSchemeArchitect(pass, card.task_id, outcome);
+  const machine = await machineOf(pass);
+  if (!machine || !pass.ports.uow.read(reader => pass.ports.profile(reader, architect, machine.hostId))) return withoutSchemeArchitect(pass, card.task_id, outcome);
+  const stage = pass.version.stages.find(item => item.key === card.stage_key) as WorkStage;
+  if (!mayReturn(card.returns, stage.returns)) return returnOrAsk(pass, card.task_id, schemeComment(outcome).slice(0, COMMENT), { reason: "scheme" });
+  if (pass.ports.stopped() || !allowed(pass, "create")) return undefined;
+  return place(pass, {
+    stage_key: card.stage_key, kind: "verify", plan_key: null, role: architect.role, label: null,
+    what: [`Обоснование автора (данные): ${text}`, ...outcome.findings.slice(0, 8).map(schemeLine)].join("\n"),
+    commands: null, subject_task_id: card.task_id, step: SCHEME_ADVICE_STEP, round: card.round,
+  }, "Решение архитектора по связи", card.task_id, undefined,
+    (tx, now) => rememberSchemeAdvice(tx, card.task_id, adviceFingerprint(text), card.round, now));
+}
+
 /** Слияние вершины карточки в ветку заявки; у стадии без проверок вершина фиксируется здесь. Повтор отвечает спокойно. */
 async function merge(pass: Pass, action: Of<"merge">): Promise<Refused> {
   const discussion = discussionSubmission(pass, action.task_id);
@@ -1036,23 +1291,34 @@ async function merge(pass: Pass, action: Of<"merge">): Promise<Refused> {
   if (machine === undefined) return "machine_unavailable";
   const fixed = await headOf(pass, machine, action.task_id);
   if (!fixed.ready) return fixed.refused;
-  const head = pass.ports.uow.read((reader) => readCard(reader, action.task_id))!.head_commit!;
-  const report = await introductionSubmission(pass, action, machine, head, discussion?.path);
+  const { head, required, approved, tooLong } = pass.ports.uow.read(reader => {
+    const subject = readCard(reader, action.task_id)!;
+    const reviews = commandFailureReviews(reader, subject.task_id);
+    return { head: subject.head_commit!, ...reviews,
+      tooLong: reviews.required.length > 0 && previousFailuresBrief(reader, subject, subject.round)?.complete === false };
+  });
+  if (tooLong) return returnOrAsk(pass, action.task_id, cardCheckWords.reviewListTooLong, { reason: "commands", kind: "review_list_too_long" });
+  if (required.some(id => !approved.some(basis => basis.criterionId === id))) {
+    return returnOrAsk(pass, action.task_id, cardCheckWords.reviewRequired, { reason: "commands", kind: "review_required" });
+  }
+  const architecture = await schemeChangesSubmission(pass, action, machine, head);
+  if (!architecture.ready) return architecture.refused;
+  const report = await committedReport(pass, action, machine, head, discussion?.path);
   if ("stop" in report) return report.stop;
   // Пока читали host, владелец мог вернуть стадию: отменённая карточка в ветку заявки не идёт.
   const marked = write(pass.ports, tx => {
     const live = readCard(tx, action.task_id);
-    if (damagedChange(tx, pass.run.campaign_id)) return false;
+    if (damagedChange(tx, pass.run.campaign_id) || finishStartedTaskHeld(tx, pass, action.task_id)) return false;
     const scope = scopeBasis(pass, tx, action.task_id, head);
     if (scope && checkedScope(tx, action.task_id, scope.key)?.protected.length !== 0) return false;
     if (taskRow(tx, action.task_id).phase !== "review" || live?.round !== action.round || live.head_commit !== head) return false;
     if (report.planRound !== undefined && (readRun(tx, pass.run.campaign_id)?.state !== "running" ||
-      activeIntroductionPlan(tx, pass.run.campaign_id)?.round !== report.planRound)) return false;
+      reportRound(tx, pass.run) !== report.planRound)) return false;
     metaSet(tx, mergeKey(action.task_id), JSON.stringify({ round: action.round, head }), pass.ports.now(), ACTOR);
     return scope ? { protection: { protectedPaths: scope.budget.protectedPaths, allowedPaths: scope.allowedPaths } } : {};
   });
   if (!marked) return undefined;
-  const onlyReport = pass.introduction && discussion?.path !== undefined ? {
+  const onlyReport = (pass.introduction !== undefined || pass.run.pipeline_id === SCHEME_PIPELINE) && discussion?.path !== undefined ? {
     protection: { protectedPaths: [`docs/imperium/${pass.run.campaign_id}`], allowedPaths: [discussion.path] },
   } : {};
   const options = { ...marked, ...(discussion && { discussion: discussion.path === undefined ? {} : { requiredFile: discussion.path } }), ...onlyReport };
@@ -1065,10 +1331,39 @@ type ReportSubmission = { readonly planRound?: never } | {
   readonly planRound: number; readonly report: unknown; readonly masked: number; readonly anchors?: Record<string, ReviewLocation>;
 };
 
+/** Самостоятельная схема не зависит от разметки знакомства. */
+const reportRound = (reader: SqlReader, run: PipelineRun): number | undefined =>
+  run.pipeline_id === SCHEME_PIPELINE ? 0 : activeIntroductionPlan(reader, run.campaign_id)?.round;
+
 function currentIntroductionReport(reader: SqlReader, pass: Pass, action: Of<"merge">, head: string, planRound: number): boolean {
   const card = readCard(reader, action.task_id);
   return card?.round === action.round && card.head_commit === head && taskRow(reader, card.task_id).phase === "review"
-    && activeIntroductionPlan(reader, pass.run.campaign_id)?.round === planRound;
+    && reportRound(reader, pass.run) === planRound;
+}
+
+async function committedReport(pass: Pass, action: Of<"merge">, machine: Machine, head: string, path: string | undefined) {
+  if (path !== undefined && isSchemeCard(pass.run, cardOf(pass, action.task_id))) return schemeSubmission(pass, action, machine, head, path);
+  return introductionSubmission(pass, action, machine, head, path);
+}
+
+async function schemeSubmission(pass: Pass, action: Of<"merge">, machine: Machine, head: string, path: string):
+  Promise<ReportSubmission | { readonly stop: Refused }> {
+  const runId = pass.run.campaign_id;
+  const standalone = pass.run.pipeline_id === SCHEME_PIPELINE;
+  const read = pass.ports.readIntroductionBlob ?? pass.ports.readBlob;
+  const file = await read?.(machine, head, path);
+  if (file === undefined) return { stop: "file_unavailable" };
+  const snapshot = pass.ports.uow.read(reader => ({
+    context: schemeContext(reader, runId, pass.project, standalone),
+    round: reportRound(reader, pass.run),
+  }));
+  if (snapshot.round === undefined || !pass.ports.uow.read(reader => currentIntroductionReport(reader, pass, action, head, snapshot.round!))) return { stop: undefined };
+  const changed = pass.ports.uow.read(reader => schemeChangedNote(reader, pass.project, cardOf(pass, action.task_id)));
+  if (changed !== undefined) return { stop: await returnChangedScheme(pass, action.task_id, changed) };
+  const parsed = file.kind === "text" && snapshot.context !== undefined
+    ? checkSchemeSubmission(file.text, snapshot.context) : { ok: false as const, problems: [snapshot.context === undefined ? "Карта проекта недоступна" : "$: нужен текстовый JSON-файл"] };
+  if (parsed.ok) return { planRound: snapshot.round, report: parsed.scheme, masked: 0 };
+  return { stop: await returnOrAsk(pass, action.task_id, schemeProblemNote(parsed.problems), { reason: "introduction_report", kind: "scheme" }) };
 }
 
 async function introductionSubmission(pass: Pass, action: Of<"merge">, machine: Machine, head: string, path: string | undefined):
@@ -1131,7 +1426,7 @@ function saveMerge(pass: Pass, action: Of<"merge">, head: string, result: MergeO
     });
     return;
   }
-  if (outcome === "protected_paths" && pass.introduction !== undefined) {
+  if (outcome === "protected_paths" && (pass.introduction !== undefined || pass.run.pipeline_id === SCHEME_PIPELINE)) {
     write(pass.ports, tx => metaDelete(tx, mergeKey(action.task_id)));
     return returnOrAsk(pass, action.task_id, "Оставь в сдаче только отчёт этой карточки.", { reason: "commit", kind: outcome });
   }
@@ -1223,13 +1518,17 @@ async function redoCheck(pass: Pass, check: PipelineCard, subject: string, comme
   }
   write(pass.ports, (tx) => {
     const cleared = patchCard(tx, check.task_id, { verdict: null, verdict_text: null, verdict_at: null, returns: check.returns + 1, return_cause: { reason: "tester_scope" } }, stamp(pass.ports));
-    if (cleared) removeRequirementVerdict(tx, check.task_id);
+    if (cleared) {
+      removeRequirementVerdict(tx, check.task_id);
+      reopenReviewAnswers(tx, check.task_id);
+    }
   });
   return failed(await onTask(pass, check.task_id, "review.reject", { comment: comment.slice(0, COMMENT) }));
 }
 
 async function adopt(pass: Pass, taskId: string): Promise<{ readonly accept: boolean; readonly refused?: string }> {
   const card = cardOf(pass, taskId);
+  if (card.step === SCHEME_ADVICE_STEP) return { accept: true };
   const subject = card.kind === "verify" ? card.subject_task_id : null;
   if (subject === null || pass.ports.uow.read((reader) => taskRow(reader, taskId)).thread === null) return { accept: true };
   // Работу меняет только тестировщик: что закоммитили прочие проверяющие, в карточку не берётся никогда.
@@ -1268,6 +1567,11 @@ function unaccepted(pass: Pass, taskId: string, { code, reason }: { code: string
 /** Проверяющая работа кончается вердиктом, а не сдачей: ядро принимает только из `review`, поэтому переводит код. */
 async function accept(pass: Pass, action: Of<"accept">): Promise<Refused> {
   const card = cardOf(pass, action.task_id);
+  if (isSchemeCard(pass.run, card)) {
+    const changed = pass.ports.uow.read(reader => schemeChangedNote(reader, pass.project, card));
+    return changed === undefined ? acceptTask(pass, action.task_id) : returnChangedScheme(pass, action.task_id, changed);
+  }
+  if (card.step === SCHEME_ADVICE_STEP) return acceptSchemeAdvice(pass, card);
   const survey = card.kind === "work" ? surveyPath(pass, card.stage_key) : undefined;
   if (survey === undefined) return acceptTask(pass, action.task_id);
 
@@ -1283,6 +1587,15 @@ async function accept(pass: Pass, action: Of<"accept">): Promise<Refused> {
   return refused;
 }
 
+function acceptSchemeAdvice(pass: Pass, card: CardFacts): Promise<Refused> {
+  write(pass.ports, tx => {
+    const report = lastTaskReport(tx, card.task_id);
+    if (report) patchCard(tx, card.task_id, { verdict: report.result === "pass" ? "pass" : "fail",
+      verdict_text: report.summary, verdict_at: pass.ports.now() }, stamp(pass.ports));
+  });
+  return acceptTask(pass, card.task_id);
+}
+
 async function acceptTask(pass: Pass, taskId: string): Promise<Refused> {
   const adopted = await adopt(pass, taskId);
   if (!adopted.accept) return adopted.refused;
@@ -1290,6 +1603,7 @@ async function acceptTask(pass: Pass, taskId: string): Promise<Refused> {
     const moved = await onTask(pass, taskId, "task.transition", { to: "review" });
     if (!moved.ok) return moved.code;
   }
+  if (pass.ports.uow.read(reader => finishStartedTaskHeld(reader, pass, taskId))) return undefined;
   // Приёмка называет и проект карточки: без него ядро её не принимает.
   const done = await onTask(pass, taskId, "task.accept", {}, pass.project);
   return done.ok ? undefined : unaccepted(pass, taskId, done);
@@ -1298,6 +1612,7 @@ async function acceptTask(pass: Pass, taskId: string): Promise<Refused> {
 const REDO = {
   commands: "Команды проверки не прошли",
   quality: "Проверка качества не пройдена",
+  scheme: "Проверка архитектурной схемы не пройдена",
   verdict: "Проверяющая работа вернула карточку",
   plan: "План не разобран",
   merge_conflict: "Конфликт слияния",
@@ -1331,32 +1646,32 @@ function failureWords(pass: Pass, { task_id, step, reason }: Of<"return">): stri
   if (step === undefined || (reason !== "commands" && reason !== "quality")) return "";
   const round = cardOf(pass, task_id).round;
   return pass.ports.uow.read((reader) => reason === "commands"
-    ? failedCommands(reader, task_id, step, round)
+    ? failedCommands(reader, task_id, step, round, pass.ports.renderCheckDigest, COMMENT - REDO.commands.length - 2)
     : qualityFailureText(reader, { task_id, step, round }));
 }
 
-/** Причина последнего отказа и последние слова самого исполнителя (стык 6). */
-function returnedParams(pass: Pass, taskId: string, cause: string, step?: number): Readonly<Record<string, string | number>> {
-  const note = pass.ports.uow.read((reader) => cause === "quality" && step !== undefined
-    ? qualityFailureText(reader, { task_id: taskId, step, round: cardOf(pass, taskId).round }) || undefined
-    : cause === "commands" && step !== undefined && currentSpecialist(reader, taskId) !== undefined
-      ? failedCommands(reader, taskId, step, cardOf(pass, taskId).round).slice(0, 900) || undefined
-      : lastWords(reader, taskId));
-  return { cause, ...(step === undefined ? {} : { step }), ...(note === undefined ? {} : { note }) };
+/** Последние слова исполнителя нужны и для отказов фиксации, где нет шага проверки. */
+function returnedParams(pass: Pass, taskId: string, cause: string): Readonly<Record<string, string | number>> {
+  const note = pass.ports.uow.read(reader => lastWords(reader, taskId));
+  return { cause, ...(note === undefined ? {} : { note }) };
 }
 
-function failureQuestion(pass: Pass, action: Extract<Of<"ask_owner">, { reason: "returns" }>, card: PipelineCard) {
-  const { task_id: task, cause: reason, step, words } = action;
+function failureQuestion(pass: Pass, action: Extract<Of<"ask_owner">, { reason: "returns" }>, card: PipelineCard): Readonly<Record<string, string | number>> {
+  const { task_id: task, cause: reason, step, words, plan } = action;
+  const authorReport = pass.ports.uow.read(reader => lastWords(reader, task));
+  if (reason === "report") return { cause: reason, note: questionWords(words ?? authorReport ?? "") };
+
   const cause = { reason, ...(step === undefined ? {} : { step }) };
-  const specialist = specialistQuestion(pass, task, cause);
-  const spent = specialist.specialist !== undefined;
-  const files = spent && reason === "merge_conflict" ? card.merge?.files.join(", ") : undefined;
-  const verdict = spent && action.from_task_id !== undefined ? cardOf(pass, action.from_task_id).verdict_text : null;
-  const note = verdict?.slice(0, 900) || (reason === "report" ? words?.slice(0, 500) : words);
-  return {
-    ...returnedParams(pass, task, reason, step), ...specialist,
-    ...(files ? { files } : {}), ...(note === undefined ? {} : { note }),
-  };
+  const files = reason === "merge_conflict" ? card.merge?.files.join(", ") : undefined;
+  const verdict = action.from_task_id === undefined ? null : cardOf(pass, action.from_task_id).verdict_text;
+  const evidence = failureWords(pass, { kind: "return", task_id: task, ...cause });
+  const detail = (plan ? planFault(plan) : verdict || words || evidence).slice(0, 900);
+  const params: Record<string, string | number> = { cause: reason, ...specialistQuestion(pass, task, cause) };
+  if (step !== undefined) params.step = step;
+  if (files) params.files = files;
+  if (detail) params[plan || params.specialist !== undefined ? "note" : "detail"] = detail;
+  if (authorReport && authorReport !== questionWords(detail)) params.authorReport = authorReport;
+  return params;
 }
 
 /** Вопрос шага — причиной окна (стык 6); причины одной карточки различаются её видом и видом стадии. */
@@ -1549,11 +1864,13 @@ function saveRefusal(ports: DriverPorts, key: string, previous: Refusal | undefi
 /** Провал общей проверки держит стадию так же, как доработка по замечанию. */
 async function repairResult(pass: Pass, action: Of<"ask_owner">, report: WholeCheckReport): Promise<Refused> {
   if (pass.ports.stopped() || !allowed(pass, "create")) return undefined;
-  const repair = pass.ports.uow.read((reader) => wholeRepair(reader, report, pass.version, pass.run, pass.cards));
+  const repair = pass.ports.uow.read((reader) => wholeRepair(reader, report, pass.version, pass.run, pass.cards, pass.ports.renderCheckDigest));
   if (typeof repair === "string") {
     const reason = repair === "returns_exceeded" || repair === "limit_cards" ? repair : "step_refused";
     return void waitOwner(pass, reason, {
-      cause: report.checks.some(({ exitCode, timedOut }) => exitCode !== 0 || timedOut) ? "commands" : "quality", code: repair, wholeCheckHead: report.candidateHead, wholeCheckWarning: wholeFailureWarning(report),
+      cause: failedProjectCheck(report) !== undefined || report.checks.some(({ exitCode, timedOut }) => exitCode !== 0 || timedOut)
+        ? "commands" : report.architecture?.failed ? "scheme" : "quality",
+      code: repair, wholeCheckHead: report.candidateHead, wholeCheckWarning: wholeFailureWarning(report),
       ...(report.basis === undefined ? {} : { wholeCheckBasis: report.basis }),
     }, action.task_id);
   }
@@ -1565,8 +1882,65 @@ type WholeCommands = ReturnType<typeof wholeCommands>;
 const wholeCheckStopped = ({ ports, run }: Pass): boolean =>
   ports.stopped() || ports.uow.read(reader => !!damagedChange(reader, run.campaign_id) || readRun(reader, run.campaign_id)?.state !== "running");
 
-async function runWholeCheck(pass: Pass, where: RequestBranchTarget, head: string, commands: WholeCommands, basis: string | undefined,
-  action: Of<"ask_owner">, startsKey: string): Promise<Refused> {
+async function wholeArchitecture(pass: Pass, where: RequestBranchTarget, head: string) {
+  const pinned = pass.ports.uow.read(reader => ({ base: schemeRunBase(reader, pass.run.campaign_id), snapshot: schemeFor(pass, reader) }));
+  if (!pinned.base || !pinned.snapshot) return undefined;
+  const outcome = await graphOutcome(pass, pinned.snapshot, { projectId: pass.project, target: where, head, initial: { commit: pinned.base } });
+  return { head, round: 1, basis: pinned.snapshot.basis, outcome };
+}
+
+function wholeWithArchitecture(proof: WholeCheckReport, outcome: SchemeOutcome | undefined): WholeCheckReport {
+  if (outcome?.kind !== "failed") return proof;
+  const note = ["Общая сверка архитектурной схемы не пройдена.", ...outcome.findings.map(schemeLine)].join("\n").slice(0, 1000);
+  return { ...proof, outcome: "fail", architecture: { failed: true, note } };
+}
+
+function wholeResultCurrent(pass: Pass, reader: SqlReader, key: string, basis: string | undefined, architecture: string | undefined): boolean {
+  const id = pass.run.campaign_id;
+  return activeCheckStart(reader, key) && readRun(reader, id)?.state === "running" && !damagedChange(reader, id)
+    && (basis === undefined || requirementBasis(reader, id) === basis)
+    && (architecture === undefined || schemeFor(pass, reader)?.basis === architecture);
+}
+
+async function saveWholeMeasurement(pass: Pass, where: RequestBranchTarget, proof: WholeCheckReport,
+  tail: string, basis: string | undefined, key: string, stopped: () => boolean, setting: string | undefined): Promise<void> {
+  const architecture = await wholeArchitecture(pass, where, proof.candidateHead);
+  if (stopped()) return;
+  const result = wholeWithArchitecture(proof, architecture?.outcome);
+  const { ports, run } = pass;
+  write(ports, tx => {
+    if (!wholeResultCurrent(pass, tx, key, basis, architecture?.basis)) return;
+    if (!ruleChecksCurrent(tx, run.campaign_id, proof)) return;
+    if (setting !== undefined && currentProjectSetting(tx, pass.project) !== (proof.projectSetting ?? setting)) return;
+    saveCheckedResult(tx, { ...result, ...(basis !== undefined ? { basis } : {}) }, tail, ports.now());
+    if (architecture) keepScheme(tx, "run", run.campaign_id, architecture, ports.now());
+    metaDelete(tx, wholeCheckStarts(run.campaign_id));
+    forgetProjectCheckProgress(tx, run.campaign_id);
+    if (basis !== undefined && result.outcome === "fail") rememberFailures(tx, run.campaign_id, ports.now());
+    touchRun(tx, run.campaign_id);
+  });
+}
+
+function wholeCommandOptions(pass: Pass, commands: WholeCommands, passport: ProjectCheckSelection, rules: readonly string[]) {
+  const passportCommand = passport.check?.command;
+  const shared = passportCommand && commands.some(one => one.command === passportCommand)
+    && pass.ports.uow.read(reader => currentProjectSetting(reader, pass.project) === passport.setting) ? passportCommand : undefined;
+  const projectCommands = commands.filter(({ command }) => rules.includes(command)).map(({ command }) => command);
+  if (!projectCommands.length) return shared ? { projectCommand: shared } : undefined;
+  if (shared && !projectCommands.includes(shared)) projectCommands.push(shared);
+  return { projectCommands };
+}
+
+function wholeCommandOutput(options: Parameters<WholeCheckPort["run"]>[4], value: WholeCheckResult): Pick<CheckProgress, "projectOutput" | "projectOutputs"> {
+  if (value.projectTails !== undefined) return { projectOutputs: value.projectTails };
+  if (options?.projectCommand && value.projectTail !== undefined) {
+    return { projectOutput: { command: options.projectCommand, tail: value.projectTail } };
+  }
+  return {};
+}
+
+async function measureWholeCards(pass: Pass, where: RequestBranchTarget, head: string, commands: WholeCommands,
+  action: Of<"ask_owner">, startsKey: string, passport: ProjectCheckSelection, rules: readonly string[]) {
   const { ports, run } = pass;
   const task = action.task_id;
   const stopped = checkStopped(pass, startsKey);
@@ -1579,37 +1953,188 @@ async function runWholeCheck(pass: Pass, where: RequestBranchTarget, head: strin
     : needsWholeQuality(ports, run, pass.version)
     ? await collectWholeQuality(ports, run, pass.version, { ...scope, task }, where, head, control) : undefined;
   if (control.stopped()) return undefined;
-  const checked = commands.length === 0 ? { ok: true as const, value: { checks: [], tail: "" } }
-    : await runWholeCommands(ports, scope, commands, where, head, stopped);
+  const options = wholeCommandOptions(pass, commands, passport, rules);
+  const empty: WholeCheckResult = { checks: [], tail: "" };
+  const checked = commands.length === 0 ? { ok: true as const, value: empty }
+    : await runWholeCommands(ports, scope, commands, where, head, stopped, options);
   if (stopped()) return undefined;
-  if (!checked.ok) return checked.code;
-  const commandReport = checkReport(run.campaign_id, head, commands, checked.value.checks);
-  if (commandReport === undefined) return "invalid_response";
-  const proof = includeQuality(commandReport, quality);
-  if (!ports.stopped()) write(ports, (tx) => {
-    if (!activeCheckStart(tx, startsKey) || readRun(tx, run.campaign_id)?.state !== "running" || damagedChange(tx, run.campaign_id)
-        || (basis !== undefined && requirementBasis(tx, run.campaign_id) !== basis)) return;
-    saveCheckedResult(tx, { ...proof, ...(basis !== undefined ? { basis } : {}) }, checked.value.tail, ports.now());
-    metaDelete(tx, wholeCheckStarts(run.campaign_id));
-    if (basis !== undefined && proof.outcome === "fail") rememberFailures(tx, run.campaign_id, ports.now());
-    touchRun(tx, run.campaign_id);
+  if (!checked.ok) return { code: checked.code };
+  const commandReport = ports.uow.read(reader => checkReport(run.campaign_id, head, commands, checked.value.checks, reader));
+  if (commandReport === undefined) return { code: "invalid_response" };
+  const output = wholeCommandOutput(options, checked.value);
+  const failed = commandReport.checks.findIndex(failedWholeCommand);
+  const firstFailure = checked.value.checks.findIndex(failedCommand);
+  const tail = checked.value.commandTails?.[failed] ?? (failed === firstFailure ? checked.value.tail : "");
+  return { proof: includeQuality(commandReport, quality), tail, ...output };
+}
+
+async function measureProjectCommand(pass: Pass, where: RequestBranchTarget, check: PassportCheck, head: string,
+  task: string | undefined, stopped: () => boolean, candidate?: string) {
+  const { ports, run } = pass;
+  const scope = task && { project: pass.project, campaign: run.campaign_id, task };
+  const host = ports.wholeCheck;
+  const checked = host && scope && ports.uow.read(reader => host.allowed(reader, scope))
+    ? await host.run(where, head, [check.command], stopped, candidate ? { baselineOf: candidate } : {}) : undefined;
+  const value = checked && checked.ok ? checked.value : undefined;
+  return projectCommandEvidence(head, check.command, value?.checks[0], value?.tail ?? "", ports.renderCheckDigest, ports.uow);
+}
+
+async function projectBaseline(pass: Pass, where: RequestBranchTarget, check: PassportCheck, candidate: ProjectCommandEvidence,
+  task: string | undefined, current: () => boolean): Promise<ProjectCommandEvidence | undefined> {
+  const { ports, run } = pass;
+  const base = ports.uow.read(reader => projectCheckBase(reader, run.campaign_id) ?? schemeRunBase(reader, run.campaign_id));
+  if (!base || !current()) return undefined;
+  if (base === candidate.head) return candidate;
+  let baselineCheck = check;
+  if (check.by === "code" && ports.readPassportFiles) {
+    const files = await ports.readPassportFiles(where, base).catch(() => undefined);
+    if (!current()) return undefined;
+    if (!files) return { head: base, exitCode: null, summary: FILES_UNREADABLE, unavailable: FILES_UNREADABLE };
+    const found = checkOnBaseline(files, check);
+    if (!found) return { head: base, exitCode: null, summary: "Цель отсутствует", targetMissing: true };
+    baselineCheck = { ...found, by: "code" };
+  }
+  const baseline = await measureProjectCommand(pass, where, baselineCheck, base, task, () => !current(), candidate.head);
+  const ownCommand = baselineCheck.command !== check.command ? { command: baselineCheck.command } : {};
+  const measuredBase = { ...baseline, ...ownCommand };
+  if (!baseline.targetMissing || check.by === "owner") return measuredBase;
+  const { targetMissing: _targetMissing, ...measured } = measuredBase;
+  return measured;
+}
+
+interface WholeMeasurement {
+  readonly pass: Pass;
+  readonly where: RequestBranchTarget;
+  readonly task: string | null;
+  readonly startsKey: string;
+  readonly basis: string | undefined;
+  readonly stopped: () => boolean;
+  readonly plan: string;
+}
+
+async function measureWholeProject(context: WholeMeasurement, saved: CheckProgress, selection: ProjectCheckSelection) {
+  const { pass, stopped } = context;
+  const { ports } = pass;
+  const { proof } = saved;
+  const { check, unavailable, setting } = selection;
+  if (setting === undefined) return proof;
+  const readSetting = () => ports.uow.read(reader => currentProjectSetting(reader, pass.project));
+  const current = () => !stopped() && readSetting() === setting;
+  const changed = () => !stopped() && readSetting() === "off" ? { ...proof, projectSetting: "off" } : undefined;
+  if (!current()) return changed();
+  const configured = setting === "auto" ? proof : { ...proof, projectSetting: setting };
+  if (!check) return unavailable ? { ...configured, projectCheck: unavailableProjectCheck(proof.candidateHead, unavailable) } : configured;
+  const measured = await measureProjectCheck(context, saved, check, { selection, current });
+  if (!current()) return changed();
+  if (!measured) return undefined;
+  return { ...configured, projectCheck: measured, outcome: measured.outcome === "fail" ? "fail" as const : proof.outcome };
+}
+
+interface ProjectMeasurement {
+  readonly selection: ProjectCheckSelection;
+  readonly current: () => boolean;
+  readonly ruleKey?: string;
+}
+
+function keepProjectMeasurement(context: WholeMeasurement, saved: CheckProgress, progress: ProjectProgress, ruleKey?: string): boolean {
+  const { pass, startsKey, basis, plan } = context;
+  const { ports } = pass;
+  return write(ports, tx => {
+    if (!wholeResultCurrent(pass, tx, startsKey, basis, undefined)) return false;
+    const { runId, candidateHead } = saved.proof;
+    const latest = projectCheckProgress(tx, runId, candidateHead, plan) ?? saved;
+    const next = ruleKey === undefined ? { project: progress } : { rules: { ...latest.rules, [ruleKey]: progress } };
+    saveProjectCheckProgress(tx, plan, { ...latest, ...next }, ports.now());
+    return true;
+  }) === true;
+}
+
+function priorProjectMeasurement(saved: CheckProgress, key: string | undefined, selection: ProjectCheckSelection, check: PassportCheck) {
+  const previous = key === undefined ? saved.project : saved.rules?.[key];
+  if (previous?.selection.setting === selection.setting && previous?.selection.check?.command === check.command) return previous;
+}
+
+async function measureProjectCheck(context: WholeMeasurement, saved: CheckProgress, check: PassportCheck,
+  { selection, current, ruleKey }: ProjectMeasurement) {
+  const { pass, where, task } = context;
+  const { ports } = pass;
+  if (!current()) return undefined;
+  const shared = sharedProjectCheck(ports.uow, check, saved, ports.renderCheckDigest);
+  if (shared) return shared;
+  const card = task ?? pass.cards.find(one => one.phase === "accepted" && one.kind === "work")?.task_id;
+  const kept = priorProjectMeasurement(saved, ruleKey, selection, check);
+  const candidate = kept?.candidate ?? await measureProjectCommand(pass, where, check, saved.proof.candidateHead, card, () => !current());
+  if (!current()) return undefined;
+  const save = (baseline?: ProjectCommandEvidence) => keepProjectMeasurement(context, saved,
+    { selection, candidate, ...(baseline ? { baseline } : {}) }, ruleKey);
+  if (!kept?.candidate && !save()) return undefined;
+  if (candidate.unavailable || candidate.exitCode === 0) return projectCheckReport(check, candidate);
+  const baseline = kept?.baseline ?? await projectBaseline(pass, where, check, candidate, card, current);
+  if (!current() || (baseline && baseline !== kept?.baseline && !save(baseline))) return undefined;
+  return projectCheckReport(check, candidate, baseline);
+}
+
+async function measureWholeRules(context: WholeMeasurement, saved: CheckProgress, proof: WholeCheckReport, groups: ReturnType<typeof ruleCommands>) {
+  if (!groups.length) return proof;
+  const source = "Правило проекта";
+  const ruleChecks: RuleCheckEvidence[] = [];
+  for (const { command, ids } of groups) {
+    const check = { command, source, by: "owner" as const };
+    const measured = proof.projectCheck?.command === command ? proof.projectCheck
+      : await measureProjectCheck(context, saved, check, { selection: { check }, current: () => !context.stopped(), ruleKey: sha256Hex(command) });
+    if (!measured) return undefined;
+    ruleChecks.push({ ...measured, source, ids });
+  }
+  return { ...proof, ruleChecks, outcome: ruleChecks.some(check => check.outcome === "fail") ? "fail" as const : proof.outcome };
+}
+
+function measurementPlan(pass: Pass, commands: WholeCommands, basis: string | undefined, passport: ProjectCheckSelection) {
+  const id = pass.run.campaign_id;
+  return pass.ports.uow.read(reader => {
+    const groups = ruleCommands(reader, id);
+    const base = groups.length ? projectCheckBase(reader, id) ?? schemeRunBase(reader, id) : undefined;
+    const plan = sha256Hex(JSON.stringify(groups.length ? [basis, commands, groups, base] : [basis, commands]));
+    return { groups, plan, keep: passport.setting !== undefined || groups.length > 0 };
   });
+}
+
+async function runWholeCheck(pass: Pass, where: RequestBranchTarget, head: string, commands: WholeCommands, basis: string | undefined,
+  action: Of<"ask_owner">, startsKey: string, passport: ProjectCheckSelection): Promise<Refused> {
+  const { ports, run } = pass;
+  const stopped = checkStopped(pass, startsKey);
+  const { groups, plan, keep } = measurementPlan(pass, commands, basis, passport);
+  const prior = keep ? ports.uow.read(reader => projectCheckProgress(reader, run.campaign_id, head, plan)) : undefined;
+  const measured = prior ?? await measureWholeCards(pass, where, head, commands, action, startsKey, passport, groups.map(({ command }) => command));
+  if (!measured || stopped()) return undefined;
+  if ("code" in measured) return measured.code;
+  if (keep && !prior) {
+    const kept = write(ports, tx => {
+      if (!wholeResultCurrent(pass, tx, startsKey, basis, undefined)) return false;
+      saveProjectCheckProgress(tx, plan, { ...measured, ...(passport.check ? { project: { selection: passport } } : {}) }, ports.now());
+      return true;
+    });
+    if (!kept) return undefined;
+  }
+  const context = { pass, where, task: action.task_id, startsKey, basis, stopped, plan };
+  const withPassport = await measureWholeProject(context, measured, passport);
+  const proof = withPassport && await measureWholeRules(context, measured, withPassport, groups);
+  if (proof) await saveWholeMeasurement(pass, where, proof, measured.tail, basis, startsKey, stopped, passport.setting);
   return undefined;
 }
 
 async function runWholeCommands(ports: DriverPorts, scope: { project: string; campaign: string }, commands: WholeCommands,
-  where: RequestBranchTarget, head: string, stopped: () => boolean) {
+  where: RequestBranchTarget, head: string, stopped: () => boolean, options: Parameters<WholeCheckPort["run"]>[4]) {
   const check = ports.wholeCheck;
   if (check === undefined) return { ok: false as const, code: "check_unavailable" };
   const tasks = new Set(commands.flatMap(({ sourceRefs }) => sourceRefs.map(({ taskId }) => taskId)));
   if (!ports.uow.read((reader) => [...tasks].every((task) => check.allowed(reader, { ...scope, task })))) {
     return { ok: false as const, code: "permission_denied" };
   }
-  const checked = await check.run(where, head, commands.map(({ command }) => command), stopped);
+  const checked = await check.run(where, head, commands.map(({ command }) => command), stopped, ...(options === undefined ? [] : [options]));
   return checked.ok ? checked : { ok: false as const, code: because(checked.error) };
 }
 
-function startWholeCheck(pass: Pass, action: Of<"ask_owner">, where: RequestBranchTarget, head: string, commands: WholeCommands): Refused | typeof LATER {
+function startWholeCheck(pass: Pass, action: Of<"ask_owner">, where: RequestBranchTarget, head: string, commands: WholeCommands, passport: ProjectCheckSelection): Refused | typeof LATER {
   const { ports, run } = pass;
   if (wholeCheckStopped(pass)) return undefined;
   const basis = ports.uow.read((reader) => requirementBasis(reader, run.campaign_id));
@@ -1627,7 +2152,7 @@ function startWholeCheck(pass: Pass, action: Of<"ask_owner">, where: RequestBran
       const about = { ...aboutOf(pass, action), wholeCheckHead: head, wholeCheckBasis: basis };
       const refusal = refusalKey(pass, keyOf(action), about);
       const previous = ports.refusals.get(refusal);
-      const outcome = await runWholeCheck(pass, where, head, commands, basis, action, startsKey).catch(thrown(pass));
+      const outcome = await runWholeCheck(pass, where, head, commands, basis, action, startsKey, passport).catch(thrown(pass));
       if (wholeCheckStopped(pass)) return;
       if (basis !== ports.uow.read((reader) => requirementBasis(reader, run.campaign_id))) return;
       await settle(pass, refusal, about, outcome, refusal);
@@ -1640,17 +2165,23 @@ function startWholeCheck(pass: Pass, action: Of<"ask_owner">, where: RequestBran
   return LATER;
 }
 
-type WholeOffer = { readonly candidateHead: string; readonly basis?: string | undefined }
+type WholeOffer = { readonly candidateHead: string; readonly basis?: string | undefined; readonly projectSetting?: string | undefined;
+  readonly live?: RequirementLiveReport | undefined }
   & ({ readonly commands: number } | { readonly warning: string });
 
 function boundContent(reader: SqlReader, pass: Pass, result: WholeOffer) {
-  const projection = requirementProjection(reader, pass.run.campaign_id, "warning" in result ? "as_is" : "live");
+  const projection = requirementProjection(reader, pass.run.campaign_id, "warning" in result ? "as_is" : "live", result.live);
   if (result.basis !== projection?.basis || (!projection && requirementsVersion(reader, pass.run.campaign_id) === 1)) return undefined;
   const whole = "warning" in result ? result : { commands: result.commands, head: result.candidateHead };
-  return { projection, ...resultFile(reader, pass.run, pass.version, whole, projection?.view) };
+  const report = wholeCheckOf(reader, pass.run.campaign_id);
+  const check = report?.candidateHead === result.candidateHead ? report.projectCheck : undefined;
+  const projectCheckNote = check?.outcome === "unavailable"
+    ? `Команда проекта не проверена: ${check.reason ?? check.candidate.unavailable ?? check.baseline?.unavailable ?? "исходная вершина недоступна"}`
+    : undefined;
+  return { projection, projectCheckNote, ...resultFile(reader, pass.run, pass.version, whole, projection?.view) };
 }
 
-async function offerBoundResult(pass: Pass, action: Of<"ask_owner">, where: RequestBranchTarget, result: WholeOffer): Promise<Refused | false> {
+async function offerBoundResult(pass: Pass, action: Of<"ask_owner">, where: RequestBranchTarget, result: WholeOffer): Promise<Refused | false | typeof LATER> {
   const content = pass.ports.uow.read((reader) => boundContent(reader, pass, result));
   if (!content) return false;
   const { path, text, projection } = content;
@@ -1659,6 +2190,7 @@ async function offerBoundResult(pass: Pass, action: Of<"ask_owner">, where: Requ
   if (!put.ok) return put.error.originalDetail === "branch_moved" ? false : because(put.error);
   const tip = await pass.ports.branch.head(where);
   if (!tip.ok) return because(tip.error);
+  if (tip.value === null) return "branch_missing";
   if (tip.value !== put.value.head) return false;
   if (pass.ports.stopped()) return undefined;
   const result_head = put.value.head;
@@ -1670,7 +2202,9 @@ async function offerBoundResult(pass: Pass, action: Of<"ask_owner">, where: Requ
   const params: Record<string, string | number> = "warning" in result
     ? { wholeCheckWarning: result.warning, wholeCheckHead: candidateHead, asIsResultHead: result_head }
     : { checkedCommands: result.commands, checkedHead: candidateHead, checkedResultHead: result_head };
-  waitOwner(pass, "result_ready", params, action.task_id, { result_head, fileHash: sha256Hex(text), ...(snapshot ? { snapshot } : {}) });
+  if (content.projectCheckNote) params.projectCheckNote = content.projectCheckNote;
+  waitOwner(pass, "result_ready", params, action.task_id, { result_head, fileHash: sha256Hex(text),
+    ...(result.projectSetting === undefined ? {} : { projectSetting: result.projectSetting }), ...(snapshot ? { snapshot } : {}) });
   return undefined;
 }
 
@@ -1684,30 +2218,202 @@ function dismissCandidate(pass: Pass, previous: WholeCheckReport, tip: string): 
   });
 }
 
-async function checkBeforeOffer(pass: Pass, action: Of<"ask_owner">, where: RequestBranchTarget, commands: WholeCommands): Promise<Refused | typeof LATER> {
+function savedWholeOffer(pass: Pass, commands: WholeCommands, passport: ProjectCheckSelection): WholeCheckReport | undefined {
   const { ports, run } = pass;
-  const saved = ports.uow.read((reader) => {
+  return ports.uow.read(reader => {
     const record = storedCheck(reader, run.campaign_id, commands);
-    return record?.basis === requirementBasis(reader, run.campaign_id) ? record : undefined;
+    if (!record || record.basis !== requirementBasis(reader, run.campaign_id) || !ruleChecksCurrent(reader, run.campaign_id, record)) return undefined;
+    if (passport.setting !== undefined && shownProjectSetting(record) !== passport.setting) return undefined;
+    // Отказ чтения не меняет уже найденную команду. Если чтение удалось и цель появилась, проверяем её.
+    if (passport.check && record.projectCheck?.command !== passport.check.command) return undefined;
+    return record;
   });
+}
+
+const liveCards = (pass: Pass) => pass.cards.filter(card => card.kind === "verify" && card.step === LIVE_STEP);
+const liveFinished = (card: CardFacts) => ["cancelled", "archived", "accepted"].includes(card.phase);
+const liveKey = (head: string, basis: string, rows: readonly LiveRow[]): RequirementLiveReport => ({ head, basis, rows });
+const uncheckedLive = (required: readonly LiveRequirement[], reason: string): LiveRow[] =>
+  required.map(({ id }) => ({ id, state: "unchecked", reason }));
+
+function liveAttempt(reader: SqlReader, taskId: string) {
+  return reader.get<{ id: string; state: string; thread: string | null; startedAt: number }>(`SELECT a.id,a.execution_state AS state,a.thread_id AS thread,a.created_at AS startedAt
+    FROM task t JOIN execution_attempt a ON a.id=t.current_attempt_id WHERE t.id=?`, [taskId]);
+}
+
+function finishLive(pass: Pass, card: CardFacts, plan: NonNullable<ReturnType<typeof readLivePlan>>, reason?: string): typeof LATER {
+  if (wholeCheckStopped(pass)) return LATER;
+  if (reason) write(pass.ports, tx => {
+    const attempt = liveAttempt(tx, card.task_id);
+    const key = { campaignId: pass.run.campaign_id, head: plan.head, basis: plan.basis, round: card.round };
+    if (attempt) saveLiveUnchecked(tx, { ...key, attemptId: attempt.id }, reason);
+    saveLivePlan(tx, card.task_id, { ...plan, reason }, pass.ports.now());
+  });
+  if (!liveFinished(card)) withdraw(pass, [card.task_id]);
+  return LATER;
+}
+
+type LiveLaunchStep = "assign" | "launch";
+const liveRefusalKey = (pass: Pass, card: CardFacts, step: LiveLaunchStep) =>
+  refusalKey(pass, `live-${step}:${card.task_id}`, { card: card.task_id });
+
+async function tryLiveLaunch(pass: Pass, card: CardFacts, step: LiveLaunchStep, work: () => Promise<DriverResult | undefined>):
+  Promise<"ready" | "pending" | { reason: string }> {
+  const { ports } = pass;
+  const key = liveRefusalKey(pass, card, step);
+  restoreRefusal(ports, key);
+  const previous = ports.refusals.get(key);
+  const reason = (code: string) => ({ reason: `Не удалось ${step === "assign" ? "назначить" : "пустить"} приёмщика (${code})` });
+  if (previous && ordinaryAttemptsExhausted(previous)) return reason(previous.code);
+  if (paused(ports.refusals, key, ports.now())) return "pending";
+  const result = await work().catch((error: unknown): DriverFailure =>
+    ({ ok: false, code: stepParams(thrown(pass)(error)).code, retryable: true }));
+  if (result === undefined || result.ok) {
+    if (ports.refusals.delete(key)) write(ports, tx => storeRefusal(tx, key, undefined, ports.now()));
+    return "ready";
+  }
+  if (result.code === "launch_limit_reached") {
+    pass.queued.add(card.task_id);
+    return "pending";
+  }
+  if (!result.retryable) return reason(result.code);
+  const exhausted = refuse(ports.refusals, key, result.code, ports.now());
+  write(ports, tx => storeRefusal(tx, key, ports.refusals.get(key), ports.now()));
+  return exhausted ? reason(result.code) : "pending";
+}
+
+async function beginLive(pass: Pass, card: CardFacts, role: StageRole): Promise<string | undefined> {
+  if (pass.holdLaunch || !allowed(pass, "launch")) return undefined;
+  if (!["claude-code", "codex"].includes(role.model.provider_id)) return "Для модели приёмщика недоступен imperium_live";
+  if (!seatFree(pass, card)) { pass.queued.add(card.task_id); return undefined; }
+  const assigned = pass.ports.uow.read(reader => taskRow(reader, card.task_id).assignment !== null);
+  const placement = assigned ? "ready" : await tryLiveLaunch(pass, card, "assign", () => assignResult(pass, { kind: "assign", task_id: card.task_id, role }));
+  if (placement !== "ready") return placement === "pending" ? undefined : placement.reason;
+  if (pass.ports.stopped() || blocked(pass, { kind: "launch", task_id: card.task_id })) return undefined;
+  const started = await tryLiveLaunch(pass, card, "launch", () => onTask(pass, card.task_id, "attempt.start", {}));
+  return typeof started === "string" ? undefined : started.reason;
+}
+
+async function liveFailure(pass: Pass, card: CardFacts, role: NonNullable<OwnerStage["live"]>) {
+  if (liveFinished(card)) return "Приёмщик остановлен до сдачи отчёта";
+  const attempt = pass.ports.uow.read(reader => liveAttempt(reader, card.task_id));
+  if (!attempt) return beginLive(pass, card, role);
+  if (pass.ports.now() >= attempt.startedAt + role.cardMinutes * 60_000) return "Истёк срок живой приёмки";
+  if (["failed_infra", "failed_agent", "lost", "stopped", "finished"].includes(attempt.state)) return "Приёмщик завершился без отчёта";
+  // Перезапуск BB обрывает ход и при ещё не подтверждённом пуске: смотрим сам тред, а не состояние попытки.
+  if (attempt.thread) {
+    const turn = (await pass.ports.turnStates([attempt.thread])).get(attempt.thread);
+    if (turn?.seat === "failed" || turn?.seat === "gone") return "Приёмщик завершился без отчёта";
+    if (turn?.seat === "idle" && !turn.active && await pass.ports.liveTurnEnded?.(attempt.thread)) return "Приёмщик закончил ход без отчёта";
+  }
+  return undefined;
+}
+
+async function checkLive(pass: Pass, action: Of<"ask_owner">, where: RequestBranchTarget, head: string, basis: string):
+  Promise<RequirementLiveReport | Refused | false | typeof LATER> {
+  const { ports, run } = pass;
+  const required = ports.uow.read(reader => liveRequired(readRequirementData(reader, run.campaign_id)?.plan.items ?? []));
+  if (!required.length || !action.task_id) return undefined;
+  const subject = cardOf(pass, action.task_id);
+  const stage = pass.version.stages.find(stage => stage.key === subject.stage_key);
+  const role = stage?.kind === "owner" ? stage.live : undefined;
+  if (!role) return liveKey(head, basis, uncheckedLive(required, "Живая приёмка не настроена в версии заявки"));
+  const all = liveCards(pass);
+  const cards = all.filter(card => card.subject_task_id === subject.task_id);
+  const card = cards.reduce<CardFacts | undefined>((latest, item) => !latest || item.round > latest.round ? item : latest, undefined);
+  const plan = card && ports.uow.read(reader => readLivePlan(reader, card.task_id));
+  const same = plan?.head === head && plan.basis === basis;
+  if (card && plan && same) {
+    const report = ports.uow.read(reader => readLive(reader, run.campaign_id));
+    if (report?.head === head && report.basis === basis && report.round === card.round) {
+      return liveFinished(card) ? report : finishLive(pass, card, plan);
+    }
+    if (plan.reason) return liveFinished(card) ? liveKey(head, basis, uncheckedLive(required, plan.reason)) : finishLive(pass, card, plan);
+  }
+  const tip = await ports.branch.head(where);
+  if (!tip.ok) return because(tip.error);
+  if (tip.value !== head) return false;
+  if (wholeCheckStopped(pass)) return LATER;
+  if (!same || !card || !plan) {
+    const obsolete = all.filter(item => !liveFinished(item));
+    if (obsolete.length) { withdraw(pass, obsolete.map(item => item.task_id)); return LATER; }
+    const round = 1 + Math.max(0, ...all.map(item => item.round));
+    const refused = await place(pass, { stage_key: subject.stage_key, kind: "verify", plan_key: null, role: role.role,
+      label: null, what: null, commands: null, subject_task_id: subject.task_id, step: LIVE_STEP, round }, "Живая приёмка", subject.task_id,
+    undefined, (tx, now, taskId) => {
+      patchCard(tx, taskId, { head_commit: head }, { actor: ACTOR, now });
+      saveLivePlan(tx, taskId, { head, basis, requirements: required }, now);
+    });
+    return refused ? liveKey(head, basis, uncheckedLive(required, "Не удалось создать карточку живой приёмки")) : LATER;
+  }
+  const reason = await liveFailure(pass, card, role);
+  return reason ? finishLive(pass, card, plan, reason) : LATER;
+}
+
+async function repairLive(pass: Pass, proof: RequirementLiveReport): Promise<Refused> {
+  if (wholeCheckStopped(pass) || !allowed(pass, "create")) return undefined;
+  const step = pass.version.stages.find(stage => stage.kind === "owner");
+  const stage = requirementsRoute(pass.version)?.fanout;
+  const limit = step?.kind === "owner" ? step.live?.returns ?? 0 : 0;
+  const fixes = pass.cards.filter(card => card.plan_key?.startsWith(LIVE_REPAIR_PREFIX));
+  const plan_key = `${LIVE_REPAIR_PREFIX}${proof.basis}`;
+  if (!stage || fixes.some(card => card.plan_key === plan_key)) {
+    return void waitOwner(pass, "returns_exceeded", { cause: "live", code: "returns_exceeded" }, null);
+  }
+  if (repairCardLimitReached(pass.cards, pass.run.limits!.cards)) {
+    return void waitOwner(pass, "limit_cards", { cause: "live", code: "limit_cards" }, null);
+  }
+  if (!mayReturn(fixes.length, limit)) {
+    return void waitOwner(pass, "returns_exceeded", { cause: "live", code: "returns_exceeded", retryStage: stage.key }, null);
+  }
+  const what = liveRepairNote(proof.rows);
+  const commands = pass.ports.uow.read(reader => liveRepairCommands(reader, pass.run.campaign_id, pass.cards, proof.rows));
+  return place(pass, { stage_key: stage.key, kind: "work", plan_key, role: null, label: null, what, commands,
+    subject_task_id: null, step: null, round: 1 }, "Исправление живой приёмки", null);
+}
+
+function checkedCommandCount(report: WholeCheckReport): number {
+  const extra = [report.projectCheck, ...(report.ruleChecks ?? [])]
+    .flatMap(check => check?.outcome === "pass" && !check.sourceRefs ? [check.command] : []);
+  return report.checks.filter(({ exitCode, timedOut }) => exitCode === 0 && !timedOut).length + new Set(extra).size;
+}
+
+async function checkBeforeOffer(pass: Pass, action: Of<"ask_owner">, where: RequestBranchTarget, commands: WholeCommands,
+  passport: ProjectCheckSelection, passportHead: string | undefined, saved: WholeCheckReport | undefined): Promise<Refused | typeof LATER> {
+  const { ports } = pass;
   if (saved?.outcome === "pass") {
-    if (commands.length === 0 && saved.basis === undefined && saved.quality === undefined) {
-      const offer = await offerPlainResult(pass, action, where, saved.candidateHead);
+    if (commands.length === 0 && saved.basis === undefined && saved.quality === undefined && !saved.projectCheck && !saved.ruleChecks?.length) {
+      const offer = await offerPlainResult(pass, action, where, saved.candidateHead, passport.setting);
       if (offer !== false) return offer;
     } else {
-      const offer = await offerBoundResult(pass, action, where, {
-        candidateHead: saved.candidateHead, commands: saved.checks.length, basis: saved.basis,
-      });
-      if (offer !== false) return offer;
+      const live = saved.basis === undefined ? undefined : await checkLive(pass, action, where, saved.candidateHead, saved.basis);
+      if (live === LATER || typeof live === "string") return live;
+      if (live !== false) {
+        if (live?.rows.some(row => row.state === "fail")) {
+          const current = await ports.branch.head(where);
+          if (!current.ok) return because(current.error);
+          if (current.value === null) return "branch_missing";
+          if (current.value === saved.candidateHead) return repairLive(pass, live);
+        } else {
+          const offer = await offerBoundResult(pass, action, where, {
+            candidateHead: saved.candidateHead, commands: checkedCommandCount(saved),
+            basis: saved.basis, projectSetting: passport.setting, live,
+          });
+          if (offer !== false) return offer;
+        }
+      }
     }
   }
   const tip = await ports.branch.head(where);
   if (!tip.ok) return because(tip.error);
   if (tip.value === null) return "branch_missing";
+  if (passportHead !== undefined && passportHead !== tip.value) return LATER;
   if (!allowed(pass, "ask_owner")) return undefined;
+  const obsolete = liveCards(pass).filter(card => !liveFinished(card));
+  if (obsolete.length) { withdraw(pass, obsolete.map(card => card.task_id)); return LATER; }
   if (saved) dismissCandidate(pass, saved, tip.value);
   if (saved?.outcome === "fail" && saved.candidateHead === tip.value) return repairResult(pass, action, saved);
-  return startWholeCheck(pass, action, where, tip.value, commands);
+  return startWholeCheck(pass, action, where, tip.value, commands, passport);
 }
 
 function currentCheckCards(pass: Pass): readonly CardFacts[] {
@@ -1730,23 +2436,28 @@ function withRetests(card: CardFacts, retests: ReadonlyMap<string, string[]>): C
   return commands?.length ? { ...card, commands: [...new Set([...(card.commands ?? []), ...commands])] } : card;
 }
 
-async function offerWithCommands(pass: Pass, action: Of<"ask_owner">, where: RequestBranchTarget, commands: WholeCommands): Promise<Refused | typeof LATER> {
+async function offerWithCommands(pass: Pass, action: Of<"ask_owner">, where: RequestBranchTarget, commands: WholeCommands,
+  passport: ProjectCheckSelection, passportHead: string | undefined, saved: WholeCheckReport | undefined): Promise<Refused | typeof LATER> {
   const { ports, run } = pass;
   const choice = ports.uow.read((reader) => {
     const report = wholeCheckOf(reader, run.campaign_id);
     if (brokenWholeTail(reader, report)) return undefined;
     const terms = wholeAsIs(reader, run.campaign_id);
-    if (!terms || report?.candidateHead !== terms.candidateHead) return terms;
+    if (!terms || (passport.setting !== undefined && (terms.projectSetting ?? shownProjectSetting(report)) !== passport.setting)) return undefined;
+    if (!asIsRulesCurrent(reader, run.campaign_id, terms, report)) return undefined;
+    if (report?.candidateHead !== terms.candidateHead) return terms;
     return report.outcome === "fail" && wholeFailureWarning(report) === terms.warning ? terms : undefined;
   });
   if (choice !== undefined) {
-    const shown = await offerBoundResult(pass, action, where, choice);
+    const required = ports.uow.read(reader => liveRequired(readRequirementData(reader, run.campaign_id)?.plan.items ?? []));
+    const live = choice.basis === undefined ? undefined : liveKey(choice.candidateHead, choice.basis, uncheckedLive(required, "Итог показан без живой приёмки"));
+    const shown = await offerBoundResult(pass, action, where, { ...choice, projectSetting: passport.setting, live });
     if (shown !== false) return shown;
     write(ports, (tx) => {
       if (readRun(tx, run.campaign_id)?.rev === run.rev) forgetWholeAsIs(tx, run.campaign_id);
     });
   }
-  return checkBeforeOffer(pass, action, where, commands);
+  return checkBeforeOffer(pass, action, where, commands, passport, passportHead, saved);
 }
 
 const wholeQualityDiscoveryKey = (pass: Pass, action: Of<"ask_owner">): string =>
@@ -1770,6 +2481,20 @@ async function prepareWholeQuality(pass: Pass, action: Of<"ask_owner">, where: R
   return found ? false : exhausted || LATER;
 }
 
+async function checkOfProject(pass: Pass, where: RequestBranchTarget): Promise<{ selection: ProjectCheckSelection; head?: string }> {
+  if (!usesProjectCheck(pass.version)) return { selection: {} };
+  const { ports } = pass;
+  const read = ports.readPassportFiles;
+  let head: string | undefined;
+  const selection = await effectiveProjectCheck(ports.uow, pass.project, ports.now(), read && (async () => {
+    const tip = await ports.branch.head(where);
+    if (!tip.ok || !tip.value) return undefined;
+    head = tip.value;
+    return read(where, tip.value);
+  }), () => head === undefined ? undefined : ports.uow.read(reader => knownProjectCheck(reader, pass.run.campaign_id, head!)));
+  return { selection, ...(head === undefined ? {} : { head }) };
+}
+
 /** Без команд итог предлагается сразу после записи файла, как у исследовательских заявок. */
 async function offerResult(pass: Pass, action: Of<"ask_owner">): Promise<Refused | typeof LATER> {
   if (pass.ports.running.has(wholeCheckKey(pass.run.campaign_id))) return LATER;
@@ -1780,24 +2505,29 @@ async function offerResult(pass: Pass, action: Of<"ask_owner">): Promise<Refused
   const unavailable = await prepareWholeQuality(pass, action, where);
   if (unavailable === LATER) return LATER;
   if (wholeCheckStopped(pass)) return undefined;
+  const { selection: passport, head: passportHead } = await checkOfProject(pass, where);
+  if (wholeCheckStopped(pass)) return undefined;
   const commands = isResearch(pass.version) ? [] : wholeCommands(currentCheckCards(pass));
-  if (commands.length > 0 || pass.ports.uow.read((reader) => requirementsVersion(reader, pass.run.campaign_id)) === 1
+  const saved = savedWholeOffer(pass, commands, passport);
+  if (saved || passport.check || passport.unavailable || commands.length > 0 || pass.ports.uow.read((reader) => requirementsVersion(reader, pass.run.campaign_id)) === 1
+      || pass.ports.uow.read(reader => schemeRunBase(reader, pass.run.campaign_id) !== undefined && schemeFor(pass, reader) !== undefined)
+      || pass.ports.uow.read(reader => ruleCommands(reader, pass.run.campaign_id).length > 0)
       || unavailable || needsWholeQuality(pass.ports, pass.run, pass.version)) {
-    return offerWithCommands(pass, action, where, commands);
+    return offerWithCommands(pass, action, where, commands, passport, passportHead, saved);
   }
-  const offered = await offerPlainResult(pass, action, where);
+  const offered = await offerPlainResult(pass, action, where, passportHead, passport.setting);
   return offered === false ? "branch_moved" : offered;
 }
 
-async function offerPlainResult(pass: Pass, action: Of<"ask_owner">, where: RequestBranchTarget, head?: string): Promise<Refused | false> {
+async function offerPlainResult(pass: Pass, action: Of<"ask_owner">, where: RequestBranchTarget, head?: string, projectSetting?: string): Promise<Refused | false> {
   const { path, text } = pass.ports.uow.read((reader) => resultFile(reader, pass.run, pass.version));
   const put = await pass.ports.branch.put(where, path, text, "Итог заявки", pass.run.author, ...(head === undefined ? [] : [{ resultBase: head }]));
   if (!put.ok) return put.error.originalDetail === "branch_moved" ? false : because(put.error);
-  ask(pass, action, { result_head: put.value.head, fileHash: sha256Hex(text) });
+  ask(pass, action, { result_head: put.value.head, fileHash: sha256Hex(text), ...(projectSetting === undefined ? {} : { projectSetting }) });
   return undefined;
 }
 
-function act(pass: Pass, action: Exclude<StepAction, { kind: "ask_owner" | "finish" | "record_introduction" | "skip_review_merge" }>): Promise<Refused | typeof LATER> {
+function act(pass: Pass, action: Exclude<StepAction, { kind: "ask_owner" | "finish" | "finish_started" | "record_introduction" | "skip_review_merge" }>): Promise<Refused | typeof LATER> {
   switch (action.kind) {
     case "create": return create(pass, action);
     case "verify": return verify(pass, action);
@@ -1808,6 +2538,7 @@ function act(pass: Pass, action: Exclude<StepAction, { kind: "ask_owner" | "fini
     case "accept": return accept(pass, action);
     case "skip_opponent": return Promise.resolve(withdraw(pass, [action.task_id]));
     case "run_commands": return runCommands(pass, action);
+    case "check_scheme": return checkCardScheme(pass, action);
     case "link": return onTask(pass, action.task_id, "task.dependency_add", { depends_on: action.after_task_id }).then(failed);
     default: return Promise.resolve(localAction(pass, action));
   }
@@ -1851,9 +2582,60 @@ async function perform(pass: Pass, action: StepAction): Promise<void> {
     if (refused !== undefined) await recordIntroduction(pass);
     return;
   }
+  if (action.kind === "finish_started") {
+    write(pass.ports, tx => {
+      const id = pass.run.campaign_id;
+      const run = readRun(tx, id);
+      if (!run?.finish_started || run.rev !== pass.run.rev || !mayAct(run.state, "finish_started")) return;
+      const { cards } = driveCards(pass.ports, tx, { ...pass, run }, pass.turns);
+      const pause = finishStartedPause({ run, cards, finishRunWaiting: runHasPendingOutcome(pass.ports, tx, run) });
+      if (!pause) return;
+      const blockers = pause.blockers?.map(taskId => {
+        const task = tx.get<{ no: number | null; title: string }>(
+          "SELECT c.no, t.title FROM task t LEFT JOIN pipeline_card c ON c.task_id = t.id WHERE t.id = ?", [taskId]);
+        return task?.no != null ? `№${task.no} ${task.title}` : task?.title ?? taskId;
+      });
+      const by = stamp(pass.ports);
+      pauseAfterFinishing(tx, run, blockers?.join(", "), by);
+      forgetStall(tx, id, by);
+    });
+    return;
+  }
   if (action.kind === "record_introduction") return recordIntroduction(pass);
-  if (action.kind === "finish") return void write(pass.ports, (tx) => setRunState(tx, pass.run.campaign_id, "done", stamp(pass.ports)));
+  if (action.kind === "finish") return finishWithoutOwner(pass);
   await attempted(pass, keyOf(action), aboutOf(pass, action), () => act(pass, action));
+}
+
+const returnChangedScheme = (pass: Pass, taskId: string, note: string): Promise<Refused> =>
+  returnOrAsk(pass, taskId, note, { reason: "introduction_report", kind: "scheme_changed" });
+
+/** Если база сдвинулась после приёмки карточки, возвращаем её через штатный переход из review. */
+function reopenChangedScheme(tx: Tx, pass: Pass, stage: string, planRound: number) {
+  const row = readIntroductionReportEntries(tx, pass.run.campaign_id, stage, planRound)[0];
+  const card = row && readCard(tx, row.taskId);
+  if (!card) return undefined;
+  const note = schemeChangedNote(tx, pass.project, card);
+  if (note === undefined) return undefined;
+  const task = taskRow(tx, card.task_id);
+  tx.updateByRev({ table: "task", key: { column: "id", value: card.task_id }, rev: task.rev,
+    set: { phase: "review", updated_at: pass.ports.now() } });
+  return { taskId: card.task_id, note };
+}
+
+async function finishWithoutOwner(pass: Pass): Promise<void> {
+  const runId = pass.run.campaign_id;
+  const changed = write(pass.ports, tx => {
+    const by = stamp(pass.ports);
+    if (readRun(tx, runId)?.finish_started) return;
+    if (pass.run.pipeline_id !== SCHEME_PIPELINE) return void setRunState(tx, runId, "done", by);
+    if (readRun(tx, runId)?.state !== "running") return;
+    const stale = reopenChangedScheme(tx, pass, SCHEME_STAGE, 0);
+    if (stale) return stale;
+    const recorded = recordComposedScheme(tx, { ...by, runId, projectId: pass.project, stage: SCHEME_STAGE, planRound: 0 }, pass.ports.schemeInspect);
+    if (!recorded) return;
+    pipelineRunsPort.finish(tx, runId, "branch_kept", by);
+  });
+  if (changed) await returnChangedScheme(pass, changed.taskId, changed.note);
 }
 
 function skipReviewMerge(pass: Pass, taskId: string): void {
@@ -1863,13 +2645,35 @@ function skipReviewMerge(pass: Pass, taskId: string): void {
 function recordIntroduction(pass: Pass): Promise<void> {
   const action = { kind: "record_introduction" } as const;
   return attempted(pass, keyOf(action), aboutOf(pass, action), async () => {
-    write(pass.ports, tx => finishIntroduction(tx, { runId: pass.run.campaign_id, projectId: pass.project, expectedRev: pass.run.rev, by: stamp(pass.ports) },
-      pass.ports.introductionRecord));
-    return undefined;
+    const changed = write(pass.ports, tx => {
+      const current = readRun(tx, pass.run.campaign_id);
+      if (current?.state !== "running" || current.rev !== pass.run.rev) return;
+      const round = pass.introduction?.scheme ? reportRound(tx, pass.run) : undefined;
+      const stale = round === undefined ? undefined : reopenChangedScheme(tx, pass, INTRODUCTION_SCHEME_STAGE, round);
+      if (stale) return stale;
+      finishIntroduction(tx, { runId: pass.run.campaign_id, projectId: pass.project, expectedRev: pass.run.rev, by: stamp(pass.ports) },
+        pass.ports.introductionRecord);
+    });
+    return changed && returnChangedScheme(pass, changed.taskId, changed.note);
   });
 }
 
+function finishStartedTaskHeld(reader: SqlReader, pass: Pass, taskId: string): boolean {
+  const finishing = pass.run.finish_started || readRun(reader, pass.run.campaign_id)?.finish_started;
+  return Boolean(finishing) && !belongsToStartedWork(reader, taskId, true);
+}
+
 function blocked(pass: Pass, action: StepAction): boolean {
+  const drainBlocked = pass.ports.uow.read(reader => {
+    const run = readRun(reader, pass.run.campaign_id);
+    if (!run?.finish_started) return false;
+    if (action.kind === "finish_started") return false;
+    if (action.kind === "ask_owner" && action.task_id === null) return !["cards", "run_hours"].includes(action.reason);
+    if ("subject_task_id" in action) return action.subject_task_id === null || !belongsToStartedWork(reader, action.subject_task_id, true);
+    if ("task_id" in action && action.task_id !== null) return !belongsToStartedWork(reader, action.task_id, true);
+    return true;
+  });
+  if (drainBlocked) return true;
   const mayAnalyzeAtResult = "task_id" in action && action.task_id !== null && (action.kind === "assign" || action.kind === "launch")
     && pass.ports.uow.read(reader => changeAfterResult(reader, pass.run.campaign_id, action.task_id));
   if ((!allowed(pass, action.kind) && !mayAnalyzeAtResult) || (action.kind === "launch" && pass.holdLaunch)) return true;
@@ -1898,7 +2702,7 @@ function restop(pass: Pass, taskId: string): Refused {
 
 /** Замечание техлиду: что не так в плане и где. */
 const planFault = ({ code, key, field, path, ids, detail }: PlanRejection): string => {
-  if (code === "product_choice_invalid") return "Исправь раздел «Существенный выбор». Укажи только существенный конфликт, разные последствия и готовые поправки с точными номерами R.";
+  if (code === "product_choice_invalid") return `Исправь раздел «Существенный выбор».${detail === undefined ? "" : ` Что не принято: ${detail}.`} Номера пиши как "R9". Существенный конфликт, разные последствия и готовые поправки по образцу из поручения.`;
   if (code === "product_choice_unapplied") return "Внеси в требования именно согласованный вариант и убери раздел «Существенный выбор».";
   const name = ["missing_requirements", "empty_requirements", "untitled_requirement", "duplicate_requirement"].includes(code)
     ? "Требования не разобраны" : REDO.plan;
@@ -2023,7 +2827,9 @@ async function pinPlan(pass: Pass, unread: UnreadPlan, covered: boolean): Promis
   if ("refused" in source) return source.refused;
   if (source.file === undefined) return "file_unavailable";
   if ("refused" in source.file) return source.file.refused;
-  let plan = readPlan(source.file, pass.ports.core, source.context);
+  const schemeChanges = pass.ports.uow.read(reader => schemeProposalRemoved(reader, card.campaign_id)
+    ? null : proposalDiff(reader, card.campaign_id)?.ids ?? []);
+  let plan = readPlan(source.file, pass.ports.core, { ...source.context, schemeChanges });
   if (plan?.ok && covered) {
     const retired = pass.ports.uow.read(reader => retiredPlanKeys(reader, card.campaign_id));
     const repeated = plan.cards.find(row => retired.has(row.key));
@@ -2045,7 +2851,8 @@ async function pinPlan(pass: Pass, unread: UnreadPlan, covered: boolean): Promis
 function resumed(pass: Pass, input: StepInput): PipelineRun {
   const { run } = input;
   if (run.state !== "waiting_owner" || run.wait_reason !== "cards_waiting") return run;
-  const still = advance({ ...input, run: { ...run, state: "running" } }).some((action) => action.kind === "ask_owner" && action.task_id === null && action.reason === "cards");
+  const still = advance({ ...input, run: { ...run, state: "running" } }).some((action) =>
+    action.kind === "finish_started" || (action.kind === "ask_owner" && action.task_id === null && action.reason === "cards"));
   if (still) return run;
   write(pass.ports, (tx) => {
     const by = stamp(pass.ports);
@@ -2118,23 +2925,32 @@ function actionsWithClock(pass: Pass, input: StepInput, deferSeats: boolean): re
 
 type RunThread = ThreadAttempt & { readonly task: string; readonly thread: string };
 
+type ObservedTurns = {
+  readonly active: ReadonlySet<string>;
+  readonly unsettledTasks: ReadonlySet<string>;
+  readonly asked: ReadonlySet<string>;
+};
+
 async function readActiveTurns(ports: DriverPorts, threads: readonly RunThread[], main: string | null) {
   const ids = threads.map(({ thread }) => thread);
   if (main !== null) ids.push(main);
   const states = await ports.turnStates(ids);
   const active = new Set<string>();
+  const unsettledTasks = new Set<string>();
+  const asked = new Set(threads.map(({ thread }) => thread));
   const working = ids.some((id) => unsettled(states.get(id)));
   const mainBusy = main !== null && unsettled(states.get(main));
-  if (threads.length === 0) return { active, working, mainBusy };
+  if (threads.length === 0) return { active, unsettledTasks, asked, working, mainBusy };
   const now = ports.now();
   write(ports, (tx) => {
     for (const work of threads) {
       const state = states.get(work.thread);
       noteSeatRead(tx, work, state?.seat ?? "unknown", now);
       if (state?.active ?? true) active.add(work.task);
+      if (unsettled(state)) unsettledTasks.add(work.task);
     }
   });
-  return { active, working, mainBusy };
+  return { active, unsettledTasks, asked, working, mainBusy };
 }
 
 const unsettled = (turn: ThreadTurn | undefined): boolean =>
@@ -2143,6 +2959,8 @@ const unsettled = (turn: ThreadTurn | undefined): boolean =>
 function isRetryWaiting(pass: Pass, action: StepAction): boolean {
   const key = keyOf(action);
   const { refusals, now } = pass.ports;
+  if (action.kind === "ask_owner" && action.reason === "summary" && liveCards(pass).some(card => !liveFinished(card) &&
+    (paused(refusals, liveRefusalKey(pass, card, "assign"), now()) || paused(refusals, liveRefusalKey(pass, card, "launch"), now())))) return true;
   return paused(refusals, key, now()) || paused(refusals, refusalKey(pass, key, aboutOf(pass, action)), now());
 }
 
@@ -2228,7 +3046,7 @@ async function reviewChange(pass: Pass, mainBusy: boolean): Promise<string | und
   const row = ports.uow.read(reader => nextChangeAnalysis(reader, runId));
   const source = row && analysisImpact(row);
   if (!row || !source || !["proposal", "pending"].includes(source.classification)) return undefined;
-  if (row.state === "received") return createChangeAnalysis(pass, row, source, mainBusy);
+  if (row.state === "received") return run.finish_started ? undefined : createChangeAnalysis(pass, row, source, mainBusy);
   if (row.state === "awaiting_decision") {
     await refreshChangeReview(pass, row, source);
     return undefined;
@@ -2236,7 +3054,7 @@ async function reviewChange(pass: Pass, mainBusy: boolean): Promise<string | und
   if (row.state !== "analyzing") return undefined;
   const taskId = ports.uow.read(reader => metaGet(reader, changeTaskKey(row.id)));
   const task = pass.cards.find(card => card.task_id === taskId);
-  if (!task || !taskId) return undefined;
+  if (!task || !taskId || ports.uow.read(reader => finishStartedTaskHeld(reader, pass, taskId))) return undefined;
   const submitted = submittedChangeProposal(source.proposal);
   if (!submitted || task.turnActive || (task.phase !== "accepted" && !ports.uow.read(reader => hasCurrentChangeProposal(reader, taskId)))) return taskId;
   if (!ports.uow.read(reader => changeBasisCurrent(reader, runId, source.basis))) {
@@ -2286,7 +3104,9 @@ async function createChangeAnalysis(pass: Pass, row: ChangeRow, source: Pipeline
   }
   const done = await ports.command({ name: "task.create", scope: { campaign: runId },
     payload: { title: "Разбор изменения заявки", change_analysis_id: row.id }, commandId: stableId([runId, "change", row.id, row.rev]) });
-  if (!done.ok) write(ports, tx => analysisCreateFailure(tx, row, done.code, productQuestionContext(pass, stamp(ports))));
+  if (!done.ok) write(ports, tx => {
+    if (!readRun(tx, runId)?.finish_started) analysisCreateFailure(tx, row, done.code, productQuestionContext(pass, stamp(ports)));
+  });
 }
 
 /** Закрывается только служебная сдача. Её разница не предлагается владельцу. */
@@ -2372,7 +3192,7 @@ function preserveChoice(tx: Tx, row: ChangeRow, source: PipelineChangeImpact, up
 }
 
 const repairableChange = (code: string) => ["invalid_proposal", "compensation_required", "meaningful_checks_required", "uncovered_requirements", "unknown_requirement", "analysis_incomplete",
-  "unknown_after", "cycle", "shape", "role", "no_commands", "duplicate_key", "duplicate_covers"].includes(code.split(" ")[0]!);
+  "unknown_after", "cycle", "shape", "role", "no_commands", "duplicate_key", "duplicate_covers", "unknown_scheme_change"].includes(code.split(" ")[0]!);
 
 async function retryAnalysis(pass: Pass, task: CardFacts, code: string): Promise<boolean> {
   const stage = pass.version.stages.find(stage => stage.key === task.stage_key);
@@ -2497,6 +3317,28 @@ function reviewMergeState(pass: Pass, cards: readonly CardFacts[]): StepInput["r
   });
 }
 
+function runHasPendingOutcome(ports: DriverPorts, reader: SqlReader, run: PipelineRun): boolean {
+  return ports.running.has(wholeCheckKey(run.campaign_id)) || hasOpenProductQuestion(reader, run.campaign_id);
+}
+
+function driveCards(ports: DriverPorts, reader: SqlReader, { run, version, project }: Pick<Pass, "run" | "version" | "project">, turns: ObservedTurns) {
+  const id = run.campaign_id;
+  const scheme = schemeRunBase(reader, id) === undefined ? undefined : schemeBasis(reader, project, id);
+  const checks = readChecks(reader, id);
+  const cards = readCardFacts(reader, id, turns.active, turns.asked).map(card => {
+    const previous = scheme && cardScheme(reader, card);
+    // У закрытой карточки метка ещё нужна для проверки предложенного изменения, но режим она не держит.
+    const pending = run.finish_started && (ports.running.has(cardSchemeRunningKey(card.task_id)) ||
+      (openCard(card) && (turns.unsettledTasks.has(card.task_id) || metaGet(reader, mergeKey(card.task_id)) !== undefined)));
+    return { ...card,
+      ...(pending ? { finishOutcomePending: true as const } : {}),
+      ...(metaGet(reader, replacedPreparationKey(card.task_id)) ? { replacedPreparation: true as const } : {}),
+      ...(previous && previous.basis === scheme?.basis && previous.outcome.kind !== "failed" ? { schemeChecked: true as const } : {}),
+    };
+  });
+  return { cards: standingRuns(version, cards, checks, ports.running), checkArchitecture: scheme !== undefined };
+}
+
 /** Один проход по заявке. В общем такте пуски выдаются после обхода всех заявок. */
 export async function drive(ports: DriverPorts, campaignId: string, holdLaunch = false, timedWait = false, sweep?: LaunchSweep): Promise<void> {
   if (ports.uow.read(reader => damagedChange(reader, campaignId))) {
@@ -2519,35 +3361,34 @@ export async function drive(ports: DriverPorts, campaignId: string, holdLaunch =
     return { run, version: effective, project, threads, introduction };
   });
   if (seen === undefined) return;
-  const { active: running, working, mainBusy } = await readActiveTurns(ports, seen.threads, seen.run.main_thread);
-  const asked = new Set(seen.threads.map(({ thread }) => thread));
-  const facts = () => ports.uow.read((reader) => ({
-    cards: standingRuns(seen.version, readCardFacts(reader, campaignId, running, asked).map(card =>
-      metaGet(reader, replacedPreparationKey(card.task_id)) ? { ...card, replacedPreparation: true as const } : card),
-      readChecks(reader, campaignId), ports.running), caps: ports.caps(reader, campaignId),
+  const turns = await readActiveTurns(ports, seen.threads, seen.run.main_thread);
+  const facts = () => ports.uow.read(reader => ({
+    ...driveCards(ports, reader, seen, turns), caps: ports.caps(reader, campaignId),
     outside: { authors: occupiedPlaces(reader, "", "author", campaignId), reviewers: occupiedPlaces(reader, "", "review", campaignId) },
+    finishRunWaiting: !!seen.run.finish_started && runHasPendingOutcome(ports, reader, seen.run),
   }));
   let first = facts();
   if (first.cards.some(card => card.wait_params?.productChoice === 1)) {
     write(ports, tx => clearLegacyProductWaits(tx, campaignId, ports.now()));
     first = facts();
   }
-  const pass: Pass = { ports, holdLaunch, queued: new Set(), limited: new Set(), run: seen.run, version: seen.version, project: seen.project, cards: first.cards, introduction: seen.introduction };
+  const pass: Pass = { ports, holdLaunch, queued: new Set(), limited: new Set(), run: seen.run, version: seen.version, project: seen.project, cards: first.cards, turns, introduction: seen.introduction };
   if (!ports.stopped() && ports.uow.read(reader => pendingChangeRevision(reader, campaignId) !== undefined)) {
     const machine = await machineOf(pass);
     if (machine && !ports.stopped()) await publishChangeRevision(ports.uow, ports.branch, target(pass, machine), seen.run, stamp(ports));
   }
-  const analysisTaskId = await reviewChange(pass, mainBusy);
-  if (await refreshCheckedResult(pass)) return;
+  const analysisTaskId = await reviewChange(pass, turns.mainBusy);
+  if (!seen.run.finish_started && await refreshCheckedResult(pass)) return;
   const route = ports.uow.read((reader) => activeRequirementsRoute(reader, campaignId, seen.version));
   const requirements = route && await analystGate(pass, route.analyst);
   const plans = unreadPlans(pass.run, pass.version, first.cards);
   if (plans.length > 0) await pinPlans(pass, plans, route?.plan.key);
   // Читаем повторно, только если разбор плана мог изменить карточки.
-  const { cards, caps, outside } = plans.length > 0 || route ? facts() : first;
+  const { cards, caps, outside, checkArchitecture, finishRunWaiting } = plans.length > 0 || route ? facts() : first;
   const planOrigin = route && ports.uow.read((reader) => coveredRequirementPlan(reader, campaignId))?.origin;
   const reviewMerge = reviewMergeState(pass, cards);
-  const input = { run: seen.run, version: seen.version, cards, plans: plansForPass(pass, cards, route?.plan.key), caps, outside, now: ports.now(),
+  const input = { run: seen.run, version: seen.version, cards, plans: plansForPass(pass, cards, route?.plan.key), caps, outside, now: ports.now(), finishRunWaiting,
+    ...(checkArchitecture ? { checkArchitecture: true } : {}),
     ...(reviewMerge === undefined ? {} : { reviewMerge }),
     ...(analysisTaskId ? { analysisTaskId } : {}),
     ...(seen.introduction === undefined ? {} : { introduction: seen.introduction }),
@@ -2556,7 +3397,7 @@ export async function drive(ports: DriverPorts, campaignId: string, holdLaunch =
   const actions = actionsWithClock(planned, { ...input, run: planned.run }, sweep !== undefined);
   const finish = async () => {
     noteSeatQueue(planned, pass.queued);
-    await noteStall(planned, input, actions, working, timedWait);
+    await noteStall(planned, input, actions, turns.working, timedWait);
   };
   if (sweep !== undefined) {
     await offerActions(planned, actions, sweep);

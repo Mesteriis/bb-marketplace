@@ -38,13 +38,15 @@ export type Item =
   | { readonly key: string; readonly group: NodeGroup; readonly open: boolean }
   | { readonly key: string; readonly row: Row; readonly node: ServerNode; readonly parent: string };
 
+export const bindingKey = (id: string): string => `binding:${id}`;
+
 export function itemsOf(groups: readonly NodeGroup[], closed: ReadonlySet<string>): Item[] {
   const items: Item[] = [{ key: "all" }];
   for (const group of groups) {
     const key = `node:${group.node.nodeId}`;
     const open = !closed.has(key);
     items.push({ key, group, open });
-    if (open) items.push(...group.rows.map((row) => ({ key: `binding:${row.binding.bindingId}`, row, node: group.node, parent: key })));
+    if (open) items.push(...group.rows.map((row) => ({ key: bindingKey(row.binding.bindingId), row, node: group.node, parent: key })));
   }
   return items;
 }

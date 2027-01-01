@@ -1,4 +1,7 @@
+import { commandCheckReport } from "../../domain/check-digest.ts";
+import { headBoundSteps, verificationOrder } from "../../domain/pipeline-checks.ts";
 import { SPECIALIST_ROLE } from "../../domain/pipeline-specialist.ts";
+import { SCHEME_ADVICE_STEP } from "../../domain/scheme-check.ts";
 // К8 (T1575, contract.md «Card», «Времена»): карточка окна из записей — состояние, держатель, шаги и времена. Только
 // случившееся: чего не было, то `null`.
 import { shownModel } from "../pipeline-model-retry.ts";
@@ -19,9 +22,10 @@ export interface Step {
   readonly verifyTaskId?: string;
   readonly checkRunId?: string;
   readonly threadRef?: Holder["threadRef"];
-  readonly kind: "author" | "commands" | "quality" | "review" | "test";
+  readonly kind: "author" | "commands" | "quality" | "review" | "test" | "architecture";
   readonly round: number;
   readonly state: StepState;
+  readonly previousFailures?: readonly string[];
   readonly startedAt: number | null;
   readonly endedAt: number | null;
   readonly text: string | null;
@@ -43,6 +47,7 @@ export interface CardContext {
   readonly halted: ReadonlySet<string>;
   readonly mainWait?: MainWait | undefined;
   readonly introductionBindingLost?: boolean;
+  readonly finishStarted?: boolean;
 }
 
 /** Открытой заявке нужны и шаги. */
@@ -58,11 +63,11 @@ const checkKind = (verify: readonly VerifyBody[], index: number): "review" | "te
 const verifyCards = (context: CardContext, card: CardRecord) =>
   context.facts.cards.filter((other) => other.kind === "verify" && other.subject_task_id === card.task_id);
 
-function stepPassed(context: CardContext, card: CardRecord, entry: VerifyBody, index: number): boolean {
+function stepPassed(context: CardContext, card: CardRecord, entry: VerifyBody, index: number, bound: readonly number[]): boolean {
   if (entry.kind !== "agent") {
     return context.facts.checks.some((check) => check.task_id === card.task_id && check.step === index
-      && check.round === card.round && (check.outcome === "pass" || (entry.kind === "quality" && check.quality_status === "unmeasured"))
-      && (entry.kind === "commands" || check.commit_sha === card.head_commit));
+      && check.round === card.round && (check.outcome === "pass" || (entry.kind === "quality" ? check.quality_status === "unmeasured" : check.command_previous === 1))
+      && (!bound.includes(index) || check.commit_sha === card.head_commit));
   }
   return verifyCards(context, card).some((work) => work.step === index && work.round === card.round && work.verdict === "pass");
 }
@@ -70,8 +75,9 @@ function stepPassed(context: CardContext, card: CardRecord, entry: VerifyBody, i
 /** Сданная карточка: первый непройденный шаг проверки, а после всех — слияние. */
 function checking(context: CardContext, card: CardRecord, stage: StageBody): CardState {
   const verify = stage.verify ?? [];
-  const index = verify.findIndex((entry, at) => !stepPassed(context, card, entry, at));
-  if (index < 0) return "merging";
+  const bound = headBoundSteps(verify);
+  const index = verificationOrder(verify).find(at => !stepPassed(context, card, verify[at]!, at, bound));
+  if (index === undefined) return "merging";
   const { kind } = verify[index]!;
   return kind === "agent" ? checkKind(verify, index) : kind;
 }
@@ -212,11 +218,13 @@ function executedStep(context: CardContext, check: CheckRecord, verify: readonly
   const kind = verify[check.step]?.kind === "quality" ? "quality" : "commands";
   const commands = kind === "commands" && check.run_id !== null ? context.facts.outputs.get(check.run_id) : undefined;
   const quality = kind === "quality" ? qualityOf(check) : {};
+  const old = kind === "commands" ? commandCheckReport(check.report_json)?.previousFailures : undefined;
   return {
     ...(kind === "commands" ? { taskId: check.task_id, step: check.step, checkRunId: check.run_id ?? undefined } : {}),
     kind, round: check.round, state: (kind === "quality" ? quality.quality?.status ?? qualityCheckOutcome(check.outcome, check.report_json)
       : check.outcome) ?? "running", startedAt: check.started_at, endedAt: check.finished_at, text: null,
-    ...(commands === undefined ? {} : { commands }), ...quality,
+    ...(commands === undefined ? {} : { commands }),
+    ...(old === undefined ? {} : { previousFailures: [...new Set(old.flatMap(item => item.old))] }), ...quality,
   };
 }
 
@@ -233,7 +241,7 @@ function reviewStep(context: CardContext, work: CardRecord, verify: readonly Ver
   return {
     taskId: work.subject_task_id ?? undefined, step: work.step ?? undefined, verifyTaskId: work.task_id,
     attemptId: attempt?.id, threadRef: threadOf(work),
-    kind: checkKind(verify, work.step ?? 0), round: work.round, state,
+    kind: work.step === SCHEME_ADVICE_STEP ? "architecture" : checkKind(verify, work.step ?? 0), round: work.round, state,
     startedAt: state === "queued" ? null : (attempt?.created_at ?? null), endedAt: work.verdict_at, text: work.verdict_text,
   };
 }
@@ -249,10 +257,14 @@ function wholeQualitySteps(context: ViewContext, card: CardRecord): Step[] {
 /** По кругам, внутри круга — в порядке проверок стадии: автор раньше всех. */
 function stepsOf(context: ViewContext, card: CardRecord, stage: StageBody): Step[] {
   const verify = stage.verify ?? [];
+  const order = verificationOrder(verify);
+  const position = (index: number) => order.includes(index) ? order.indexOf(index) : index;
+  const firstReview = order.findIndex(index => verify[index]?.kind === "agent");
+  const adviceAt = firstReview === -1 ? verify.length : firstReview - 0.5;
   const ordered = [
     ...authorSteps(context, card).map((step) => ({ step, at: -1 })),
-    ...verifyCards(context, card).map((work) => ({ step: reviewStep(context, work, verify), at: work.step ?? 0 })),
-    ...context.facts.checks.filter((check) => check.task_id === card.task_id).map((check) => ({ step: executedStep(context, check, verify), at: check.step })),
+    ...verifyCards(context, card).map((work) => ({ step: reviewStep(context, work, verify), at: work.step === SCHEME_ADVICE_STEP ? adviceAt : position(work.step ?? 0) })),
+    ...context.facts.checks.filter((check) => check.task_id === card.task_id).map((check) => ({ step: executedStep(context, check, verify), at: position(check.step) })),
   ];
   return [...ordered.sort((a, b) => a.step.round - b.step.round || a.at - b.at).map((entry) => entry.step), ...wholeQualitySteps(context, card)];
 }
@@ -267,6 +279,7 @@ function endedAt(context: CardContext, card: CardRecord): number | null {
 export function cardRow(context: CardContext, card: CardRecord, stage: StageBody) {
   const state = stateOf(context, card, stage);
   const { links } = context.facts;
+  const held = context.finishStarted && !card.started && card.kind !== "conflict" && state !== "accepted" && state !== "cancelled";
   // Оставшаяся на принятой или снятой карточке запись вопроса окну не нужна.
   const waiting: Waiting | null = state === "waiting_owner" && !context.introductionBindingLost ? waitingOf(card, card.task_id) : null;
   return {
@@ -276,8 +289,9 @@ export function cardRow(context: CardContext, card: CardRecord, stage: StageBody
     endedAt: endedAt(context, card), holder: holderOf(context, card, stage, state),
     after: links.filter((link) => link.task_id === card.task_id).map((link) => link.depends_on_task_id),
     blocks: links.filter((link) => link.depends_on_task_id === card.task_id).map((link) => link.task_id),
-    ...(context.mainWait !== undefined && awaited(context, card, stage, state) !== undefined ? { waitingForMain: context.mainWait } : {}),
-    waiting, heldBy: heldBy(context, card, stage, state), waitingForSlot: context.facts.queued.has(card.task_id),
+    ...(held ? { heldForFinishStarted: true as const } : {}),
+    ...(!held && context.mainWait !== undefined && awaited(context, card, stage, state) !== undefined ? { waitingForMain: context.mainWait } : {}),
+    waiting, heldBy: held ? null : heldBy(context, card, stage, state), waitingForSlot: !held && context.facts.queued.has(card.task_id),
   };
 }
 

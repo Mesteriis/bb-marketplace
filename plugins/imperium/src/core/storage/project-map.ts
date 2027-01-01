@@ -1,3 +1,4 @@
+import { removeSchemeProposals } from "./project-scheme.ts";
 import { queueGraph } from "./code-graph.ts";
 import { unassignedMapFiles } from "../domain/project-map-refresh.ts";
 import { cancelProjectMapRefresh } from "./project-map-refresh.ts";
@@ -86,6 +87,9 @@ export function markStaleParts(tx: Tx, projectId: string, head: string, changedP
 export function deleteProjectMap(tx: Tx, projectId: string): void {
   cancelProjectMapRefresh(tx, projectId);
   tx.run("DELETE FROM project_map WHERE project_id=?", [projectId]);
+  // Схема собрана из частей этой карты и без неё ничего не значит.
+  removeSchemeProposals(tx, projectId);
+  tx.run("DELETE FROM project_scheme WHERE project_id=?", [projectId]);
 }
 
 export type ReadIntroductionReports = (reader: SqlReader, runId: string, stageKey: string, planRound: number) =>

@@ -14,10 +14,10 @@ export const DOCUMENT_FIELDS = {
   pipeline_id: "identifier", question_id: "identifier", option_id: "identifier", decisionId: "identifier",
   base: "hash", head: "hash", runHead: "hash", checkedHead: "hash", resultHead: "hash", fileHash: "hash", hash: "hash",
   kind: "code", state: "code", classification: "code", cause: "code", action: "code", code: "code", provider: "code", model: "code",
-  providerId: "code", modelId: "code", department: "code", role: "identifier", applicability: "code", group: "code", effect: "code", reasonKind: "code", status: "code",
+  providerId: "code", modelId: "code", department: "code", builtin: "code", bridgeTool: "code", role: "identifier", applicability: "code", group: "code", effect: "code", reasonKind: "code", status: "code",
   version: "number", rev: "number", round: "number", step: "number", parallel: "number", returns: "number",
   cardMinutes: "number", runHours: "number", sourceTs: "number", count: "number", remainingMs: "number", keep: "number", rework: "number", add: "number", remove: "number",
-  ok: "boolean", retryable: "boolean", waitOwner: "boolean",
+  ok: "boolean", retryable: "boolean", waitOwner: "boolean", strict: "boolean",
   name: "ownerText", title: "ownerText", text: "ownerText", instructions: "ownerText", duties: "ownerText", description: "ownerText", produces: "ownerText",
   what: "agentText", label: "agentText", facts: "agentText", summary: "agentText", notes: "agentText", note: "agentText",
   purpose: "ownerText", reason: "agentText", impact: "agentText", recommendation: "agentText", command: "agentText",
@@ -30,7 +30,7 @@ export const DOCUMENT_GROUPS = z.enum([
   "identity", "execution", "basis", "proposal", "operations", "changes", "alternatives", "options", "failure",
   "requirementsRevision", "scope", "exclusions", "acceptance", "after", "covers", "affected", "selections",
   "positions", "interfaces", "scenarios", "before", "forecast", "delta", "counts", "plan", "previous", "replacement",
-  "card", "compensation", "preview", "fact", "p50", "p90", "conditional", "blockers", "gaps", "checks", "permissions", "authority",
+  "card", "compensation", "preview", "fact", "p50", "p90", "conditional", "blockers", "gaps", "checks", "permissions", "authority", "builtins", "bridge",
 ]);
 export const DOCUMENT_FIELD = z.enum(Object.keys(DOCUMENT_FIELDS) as [keyof typeof DOCUMENT_FIELDS, ...(keyof typeof DOCUMENT_FIELDS)[]]);
 const scalarTypes = {

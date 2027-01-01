@@ -39,10 +39,11 @@ const STYLE = `
 const choicesOf = (data: ProjectsSnapshot | undefined, selected: string | null) =>
   (data?.projects ?? []).filter((p) => p.projectId === selected || p.bindings.some((b) => b.state === "active"));
 
-export function ProjectPicker({ store, port, children, snapshot, binding, setBinding, groups, t = projectsT }: { snapshot: ReturnType<typeof useProjects>; binding: boolean; setBinding: (value:boolean)=>void; children: ReactNode; readonly store: UiStore; readonly port: ProjectsPort; readonly groups?: WorkspaceGroupPicker; readonly t?: ProjectsTranslator }) {
+export function ProjectPicker({ store, port, children, snapshot, binding, setBinding, showDetails, closeDetails, groups, t = projectsT }: { snapshot: ReturnType<typeof useProjects>; binding: boolean; setBinding: (value:boolean)=>void; children: ReactNode; showDetails?: boolean; closeDetails?: () => void; readonly store: UiStore; readonly port: ProjectsPort; readonly groups?: WorkspaceGroupPicker; readonly t?: ProjectsTranslator }) {
   const { data, status, load } = snapshot;
   const selected = useUiValue(store, (s) => s.view.projectId);
-  const [details, setDetails] = useState(false);
+  const [detailsOpen, setDetails] = useState(false);
+  const details = detailsOpen || showDetails;
   const introducing = binding && port.introduce !== undefined;
   const dialog = useRef<HTMLDialogElement>(null);
   useLayoutEffect(() => {
@@ -75,6 +76,7 @@ export function ProjectPicker({ store, port, children, snapshot, binding, setBin
   const close = () => {
     dialog.current?.close?.();
     setDetails(false);
+    closeDetails?.();
     setBinding(false);
     select.current?.focus();
   };

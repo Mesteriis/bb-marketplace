@@ -22,7 +22,7 @@ export const OPERATION_ACTIONS: Readonly<Record<string, PermissionAction>> = {
   "profile.create": "profile.edit", "profile.clone": "profile.edit", "profile.edit": "profile.edit", "profile.validate": "profile.edit",
   "profile.publish": "profile.publish", "profile.archive": "profile.edit", "profile.export": "profile.edit",
   "profile.import": "profile.edit", "profile.trial": "profile.edit",
-  "project.bind": "project.bind", "project.unbind": "project.bind", "project.introduce": "project.bind",
+  "project.bind": "project.bind", "project.unbind": "project.bind", "project.introduce": "project.bind", "project.scheme.compose": "campaign.create",
   "skill.bind": "skill.bind", "mcp.bind": "mcp.bind", "mcp.grant": "grant.expand", "mcp.revoke": "mcp.bind", "mcp.test": "mcp.test",
   "node.preflight": "node.preflight", "node.request_admission": "node.request_admission", "node.admit": "node.admit",
   "node.drain": "node.drain", "node.revoke": "node.revoke", "node.quarantine_release": "node.admit",

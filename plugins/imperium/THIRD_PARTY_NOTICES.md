@@ -2630,3 +2630,8 @@ the individual files for PD/CC0-dedicated sections).
 |---|---|---|---|
 | ast-bro | 4.14.1 | MIT | https://github.com/aeroxy/ast-bro |
 | graphicle-graph | 0.1.29 | Apache-2.0 | https://github.com/Graphicle-AI/graphicle |
+
+## Зависимости раскладки
+
+- **elkjs 0.12.2** — используем по EPL-2.0, без изменений, только в серверном адаптере.
+  [Исходники](https://github.com/kieler/elkjs) · [текст EPL-2.0](https://www.eclipse.org/legal/epl-2.0/).

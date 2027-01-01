@@ -57,7 +57,7 @@ describe("migrations.lock", () => {
   });
 
   it("фикстура: добавление новой миграции не нарушает закреплённый список и не меняет ожиданий", () => {
-    const next = fixtureDef("0413", 23);
+    const next = fixtureDef("0449", MIGRATION_DEFS.at(-1)!.version + 1);
     const withNext = [...MIGRATION_DEFS, next];
     expect(matchesPinned(withNext)).toBe(true);
     expect(matchesPinned(withNext.slice(0, RELEASED_MIGRATIONS.length))).toBe(true);
@@ -140,4 +140,24 @@ describe("migrations.lock", () => {
     expect(r.ok).toBe(false);
     if (!r.ok) expect(r.error.reason).toBe("modified");
   });
+});
+
+it("0419 оставляет режим выключенным у записей схемы 28", () => {
+  const st = createTestStorage();
+  try {
+    const migrate = (defs: readonly MigrationDef[]) => runMigrations({
+      holdBreaking: false, port: st.port, host: st.host, defs, now: () => 1,
+    });
+    expect(migrate(MIGRATION_DEFS.filter(def => def.version <= 28)).ok).toBe(true);
+    st.port.run(`INSERT INTO pipeline_run (campaign_id,pipeline_id,version,branch,state,created_at,updated_at,created_by)
+      VALUES ('invoices','development',1,'imperium/invoices','running',1,1,'seed')`);
+    st.port.run(`INSERT INTO pipeline_card (task_id,campaign_id,stage_key,kind,round,created_at,updated_at,created_by)
+      VALUES ('history-api','invoices','build','work',1,1,1,'seed')`);
+    expect(migrate(MIGRATION_DEFS).ok).toBe(true);
+    expect(st.port.get("SELECT finish_started FROM pipeline_run")).toEqual({ finish_started: 0 });
+    expect(st.port.get("SELECT continues_started FROM pipeline_card")).toEqual({ continues_started: 0 });
+    expect(st.port.get("SELECT value FROM meta WHERE key='schema_version'")).toEqual({ value: "29" });
+  } finally {
+    st.close();
+  }
 });

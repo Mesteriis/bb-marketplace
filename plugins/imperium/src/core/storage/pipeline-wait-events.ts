@@ -1,3 +1,4 @@
+import { isFinishStartedPause } from "../domain/pipeline-launch.ts";
 import { appendEvent } from "./journal.ts";
 import type { SqlReader } from "./sql-port.ts";
 import { tryWriteObservation, type Tx } from "./unit-of-work.ts";
@@ -82,7 +83,11 @@ export const cardMark = (reader: SqlReader, cardId: string) => reader.get<CardMa
   "SELECT campaign_id, wait_reason, wait_since, wait_params_json, round, asked_round, subject_task_id FROM pipeline_card WHERE task_id = ?", [cardId]);
 
 export function noteRunWait(tx: Tx, runId: string, before: Mark | undefined, at: number): void {
-  tryWriteObservation(tx, () => changedOwnerWait(tx, { runId, scope: "run", kind: "owner" }, at, ownerWindow(before), ownerWindow(runMark(tx, runId))));
+  tryWriteObservation(tx, () => {
+    const after = runMark(tx, runId);
+    changedOwnerWait(tx, { runId, scope: "run", kind: "owner" }, at, ownerWindow(before),
+      isFinishStartedPause(after?.wait_reason ?? null) ? null : ownerWindow(after));
+  });
 }
 
 function cardWindow(mark: CardMark | undefined): WaitWindow | null {

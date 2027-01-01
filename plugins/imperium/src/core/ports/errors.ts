@@ -78,4 +78,11 @@ export interface AbortSignalLike {
 export interface CallOptions {
   readonly signal?: AbortSignalLike;
   readonly timeoutMs?: number;
+  /** Намерение, по которому идёт пуск: повтор того же намерения берёт ту же копию. */
+  readonly intentId?: string;
+  /** Подготовка набора делит срок между пусками одной выдачи. */
+  readonly toolsetBudget?: () => number;
+  readonly onToolsetPreparation?: (active: boolean) => void;
+  readonly refuseBeforeStop?: () => boolean;
+  readonly refuseAfterPreparation?: () => string | undefined;
 }

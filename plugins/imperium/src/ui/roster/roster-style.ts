@@ -46,13 +46,18 @@ export const STYLE = `
 [data-part=roster] [data-part=role-conflict] dd{white-space:pre-wrap}
 [data-part=roster] [data-part=role-resource-catalog]{margin-block:12px}
 [data-part=roster] [data-part=role-resource-summary]{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;list-style-position:inside}
+[data-part=roster] [data-part=role-toolset-status]{color:var(--muted-foreground);margin-block:4px 12px}
+[data-part=roster] [data-part=role-toolset-status] p{margin-block:4px}
+[data-part=roster] [data-part=role-builtin-options]{display:grid;grid-template-columns:repeat(auto-fit,minmax(106px,1fr));column-gap:16px}
 [data-part=roster] select{width:100%;background:var(--background)}
 [data-part=roster] fieldset{margin:0;padding:0;border:0}
 [data-part=roster] [data-part=check]{display:flex;flex-direction:row-reverse;align-items:center;justify-content:space-between;gap:12px;min-height:38px;cursor:pointer}
 [data-part=roster] input[type=checkbox]{flex:none;width:17px;height:17px;accent-color:var(--blue)}
 [data-part=roster] summary{font-weight:600;padding:14px 0}
 [data-part=roster] [data-part=role-resources]{border-block:1px solid var(--border);padding-bottom:8px}
-[data-part=roster] [data-part=resource-lists]{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;margin-top:16px}
+[data-part=roster] [data-part=resource-lists]{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,210px),1fr));gap:16px;margin-top:16px}
+[data-part=roster] [data-part=role-catalog-actions]{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:8px}
+[data-part=roster] [data-part=role-skills-link]{align-self:center;color:var(--blue);padding:6px}
 [data-part=roster] [data-part=resource-chosen]{display:grid;gap:8px;padding:0;list-style:none}
 [data-part=roster] [data-part=resource-chosen] li{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
 [data-part=roster] [data-part=resource-options]{max-height:230px;overflow:auto;padding-right:6px}

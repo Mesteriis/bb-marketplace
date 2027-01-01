@@ -6,11 +6,12 @@ import { createRustCore } from "../src/adapters/bb/rust-core.ts";
 import { readPipelineForecastFacts } from "../src/core/application/forecast/pipeline-facts.ts";
 import { readForecastRouting } from "../src/core/application/forecast/pipeline-route-read.ts";
 import { readProfilePairs } from "../src/core/orchestration/pipeline/resume-roles.ts";
+import { shortReason } from "../src/core/orchestration/pipeline/brief.ts";
 import { advance } from "../src/core/orchestration/pipeline/advance.ts";
 import { changeBasisOf } from "../src/core/orchestration/pipeline/change-analysis.ts";
 import { readCardFacts } from "../src/core/orchestration/pipeline/facts.ts";
 import { addCard, patchCard, readRun, readVersion, saveVersion } from "../src/core/orchestration/pipeline/store.ts";
-import { appliedPlan, changeLaunchHeld, damagedChange } from "../src/core/storage/applied-pipeline-change.ts";
+import { appliedChanges, appliedPlan, changeLaunchHeld, damagedChange } from "../src/core/storage/applied-pipeline-change.ts";
 import { coveredRequirementPlan } from "../src/core/storage/pipeline-requirement-plan.ts";
 import { savePlanWorkOrigin } from "../src/core/storage/pipeline-requirement-snapshot.ts";
 import { requirementProjection } from "../src/core/storage/pipeline-requirement-view.ts";
@@ -345,4 +346,35 @@ it("каноническая запись допускает иной поряд
     expect(damagedChange(st.port, "c1")).toBeUndefined();
     expect(coveredRequirementPlan(st.port, "c1")?.positions.map(({ key }) => key)).toEqual(["work-1", "android"]);
   } finally { st.close(); }
+});
+
+it("объединённая карточка ждёт остановки каждой прежней, а не только последней", () => {
+  const w = androidWorld();
+  const fact = (taskId: string) => ({ taskId, conflicts: [], bundles: [], evidence: [], merged: "absent" });
+  try {
+    applyFixture(w, "merge", 3, { ...preview, plan: [work("all", ["R1", "R2"])], positions: [
+      { key: "work-1", effect: "replace", reason: "Одна работа", nextKey: "all", fact: fact("work-1") },
+      { key: "android", effect: "remove", reason: "Вошла в all", nextKey: "all", fact: fact("work-0") },
+    ] }, "Объединить");
+    expect(w.uow.run(tx => {
+      for (const id of ["android-change", "merge"]) tx.run("INSERT OR IGNORE INTO meta (key,value,created_at,updated_at,created_by) VALUES (?,'{}',20,20,'seed')", ["pipeline:change-file:" + id]);
+      tx.run("UPDATE task SET phase = 'cancelled' WHERE id = 'work-1'");
+      tx.run(`INSERT INTO execution_attempt (id,task_id,assignment_id,attempt_no,node_id,fence_epoch,fence_attempt,execution_state,late,created_at,updated_at,created_by)
+        VALUES ('old-attempt','work-1','old-assignment',1,'node',1,1,'unknown',0,1,1,'seed')`);
+    }).ok).toBe(true);
+    expect(changeLaunchHeld(w.st.port, "c1", "all", "build")).toBe(true);
+    expect(appliedChanges(w.st.port, "c1").introductions.get("all")?.map(row => row.fact?.taskId)).toEqual(["work-1", "work-0", "work-0"]);
+    applyFixture(w, "again", 4, { ...preview, plan: [work("last", ["R1", "R2"])], positions: [
+      { key: "all", effect: "replace", reason: "Ещё не начата", nextKey: "last", fact: fact("all") },
+    ] }, "Заменить объединённую");
+    expect(appliedChanges(w.st.port, "c1").introductions.get("last")?.flatMap(row => row.fact?.taskId ?? [])).toEqual(["work-1", "work-0", "work-0", "all"]);
+    expect(w.uow.run(tx => void tx.run("UPDATE execution_attempt SET execution_state = 'stopped' WHERE id = 'old-attempt'")).ok).toBe(true);
+    expect(changeLaunchHeld(w.st.port, "c1", "all", "build")).toBe(false);
+  } finally { w.st.close(); }
+});
+
+it("обоснования восьми объединённых карточек вместе не длиннее 5000 знаков, одно короткое цело", () => {
+  expect(shortReason("Одна работа", 8)).toBe("Одна работа");
+  expect(shortReason("д".repeat(4_329), 1)).toHaveLength(4_329);
+  expect(shortReason("д".repeat(4_329), 8)).toHaveLength(625);
 });

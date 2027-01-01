@@ -149,3 +149,83 @@ it("проверка качества с неизмеренной частью �
   record(HEAD, 0);
   expect(projected()?.rows.map(({ state, reason }) => [state, reason])).toEqual([["unchecked", "work_pending"], ["unchecked", "work_pending"]]);
 });
+
+function level(value: string) {
+  store.port.run("UPDATE meta SET value=json_set(value, '$.result.items[0].level', ?) WHERE key LIKE 'pipeline:requirements:[%'", [value]);
+}
+
+it.each(["окно", "запуск"])("зелёная команда не подтверждает уровень %s без отчёта приёмщика", (required) => {
+  seed();
+  level(required);
+  record(HEAD, 0);
+  expect(projected()?.rows[0]).toMatchObject({ id: "R1", level: required, state: "unchecked", reason: "proof_missing",
+    reasonText: "Нет отчёта живой приёмки на общей версии" });
+  expect(projected()?.rows[1]).toMatchObject({ id: "R2", state: "fulfilled" });
+});
+
+it("принимает живой отчёт только по SHA и основанию, для окна нужен снимок", () => {
+  seed();
+  level("окно");
+  record(HEAD, 0);
+  const basis = requirementBasis(store.port, RUN)!;
+  const rows = [{ id: "R1", state: "pass", did: "Нажал «Поиск»", saw: "Одна запись", shot: "shot-1" }] as const;
+  const view = (head: string, fingerprint: string, supplied = rows, mode: "live" | "as_is" = "live") =>
+    requirementProjection(store.port, RUN, mode, { head, basis: fingerprint, rows: supplied })?.view.rows[0];
+  expect(view(NEXT, basis)?.state).toBe("unchecked");
+  expect(view(HEAD, "old")?.state).toBe("unchecked");
+  expect(view(HEAD, basis, rows, "as_is")?.state).toBe("unchecked");
+  expect(view(HEAD, basis)).toMatchObject({ id: "R1", level: "окно", state: "fulfilled",
+    observation: "Одна запись", live: { state: "pass", shot: "shot-1" } });
+  expect(requirementProjection(store.port, RUN, "live", { head: HEAD, basis, rows: [{ id: "R1", state: "pass", did: "Открыл", saw: "Пусто" }] })
+    ?.view.rows[0]).toMatchObject({ state: "unchecked", reasonText: "В отчёте приёмщика нет снимка окна" });
+  expect(requirementProjection(store.port, RUN, "live", { head: HEAD, basis, rows: [{ id: "R1", state: "fail", did: "Нажал", saw: "Ошибка", shot: "shot-2" }] })
+    ?.view.rows[0]).toMatchObject({ state: "failed", observation: "Ошибка" });
+  expect(requirementProjection(store.port, RUN, "live", { head: HEAD, basis, rows: [{ id: "R1", state: "unchecked", reason: "Нет браузера" }] })
+    ?.view.rows[0]).toMatchObject({ state: "unchecked", reasonText: "Нет браузера" });
+});
+
+it("связка требует наблюдения настоящего соседа и проверенной команды", () => {
+  seed();
+  level("связка");
+  record(HEAD, 0);
+  expect(projected()?.rows[0]).toMatchObject({ state: "unchecked", reasonText: "Нет проверки с настоящим соседом" });
+  store.port.run("UPDATE meta SET value=json_set(value, '$.proofs[0].neighbor', 'db') WHERE key=?", [requirementVerdictKey("check-b")]);
+  record(HEAD, 0);
+  expect(projected()?.rows[0]).toMatchObject({ state: "fulfilled", level: "связка", observation: "Найдена одна запись" });
+});
+
+it("для теста связывает команду паспорта по карточке и номеру", () => {
+  seed();
+  level("тест");
+  const candidate = { head: HEAD, exitCode: 0, summary: "Два теста прошли" };
+  const shared = { command: "true", source: "Владелец", outcome: "pass", candidate };
+  const basis = requirementBasis(store.port, RUN);
+  meta(wholeCheckKey(RUN), { runId: RUN, candidateHead: HEAD, basis, outcome: "pass", checks: [], projectCheck: {
+    ...shared, sourceRefs: [{ taskId: "foreign", round: 1, commandNo: 1 }],
+  } });
+  expect(projected()?.rows[0]?.state).toBe("unchecked");
+  meta(wholeCheckKey(RUN), { runId: RUN, candidateHead: HEAD, basis, outcome: "pass", checks: [], projectCheck: {
+    ...shared, sourceRefs: [{ taskId: "b", round: 1, commandNo: 1 }],
+  } });
+  expect(projected()?.rows[0]).toMatchObject({ state: "fulfilled", level: "тест", evidence: [
+    expect.objectContaining({ kind: "whole_check", criterionId: "project", exitCode: 0 }),
+    expect.objectContaining({ kind: "verdict" }),
+  ] });
+});
+
+it("для уровня тест общего запуска покрывающей карточки достаточно без ручного наблюдения", () => {
+  seed();
+  level("тест");
+  store.port.run("DELETE FROM meta WHERE key=?", [requirementVerdictKey("check-b")]);
+  record(HEAD, 0);
+  expect(projected()?.rows[0]).toMatchObject({ state: "fulfilled", level: "тест", reason: "command_passed" });
+  expect(projected()?.rows[1]).toMatchObject({ state: "unchecked" });
+});
+
+it("карточка живой приёмки и её вердикт не меняют основание общей проверки", () => {
+  seed();
+  record(HEAD, 0);
+  addCard("live-check", "final", "verify", { subject: "plan", verdict: "pass" });
+  store.port.run("UPDATE pipeline_card SET step=-2 WHERE task_id='live-check'");
+  expect(projected()).toMatchObject({ checkedHead: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", counts: { fulfilled: 2, unchecked: 0, failed: 0 } });
+});

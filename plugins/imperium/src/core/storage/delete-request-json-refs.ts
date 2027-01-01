@@ -6,6 +6,7 @@ export type JsonRef = readonly [column: string, path: string, type: string, when
 
 // Закрытые пути в рабочих записях. "*" обходит только элементы массива.
 export const REQUEST_JSON_REFS: Readonly<Record<string, readonly JsonRef[]>> = {
+  live_run: [["report_json", "*.shot", "live_shot"]],
   question: [
     ["blocks_json", "*", "task"],
     ["options_json", "detail.attemptId", "execution_attempt"], ["options_json", "detail.dispatchId", "remote_dispatch"],

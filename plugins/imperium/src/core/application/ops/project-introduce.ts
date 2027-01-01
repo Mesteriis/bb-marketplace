@@ -19,7 +19,7 @@ import type { OperationDef } from "./register.ts";
 import { parsePayload } from "./shared.ts";
 
 const id = z.string().refine((value) => checkedId(value) !== undefined);
-const flags = { wishes: z.array(z.string()), map: z.boolean(), review: z.boolean() };
+const flags = { wishes: z.array(z.string()), map: z.boolean(), review: z.boolean(), scheme: z.boolean().optional() };
 export const PROJECT_INTRODUCE_PAYLOAD = z.union([
   z.strictObject({ ...flags, project_id: id, binding_id: id.optional() }),
   z.strictObject({ ...flags, binding: bindSchema }),
@@ -96,6 +96,7 @@ function handle(ctx: OperationContext, deps: Omit<ChatIdeaDeps, "newId">, start:
   }
   const body = parsePayload(PROJECT_INTRODUCE_PAYLOAD, ctx);
   if (!matchesScope(ctx.envelope, body)) reject("scope_mismatch");
+  if (body.scheme && !body.map) reject("invalid_payload", { field: "scheme" });
   if (("binding" in body) !== (ctx.envelope.expected_rev !== undefined)) reject("invalid_payload", { field: "expected_rev" });
   const lines = wishLines(body.wishes);
   const limit = wishLimit(lines);
@@ -145,6 +146,7 @@ function handle(ctx: OperationContext, deps: Omit<ChatIdeaDeps, "newId">, start:
   const introductionRunId = launch ? start!.start(ctx.tx, {
     projectId, bindingId, bbProjectId: request.bbProjectId, nodeId: deps.nodeId, map: body.map, review: body.review,
     ...(seen.sourceKey === undefined ? {} : { sourceKey: seen.sourceKey }),
+    ...(body.scheme ? { scheme: true } : {}),
     inventory: seen.value ?? rejectTemporary("git_unavailable"), owner: ctx.actor.id, now: ctx.now, newId: ctx.newId,
   }) : null;
   const runIds = introductionRunId === null ? wishRunIds : [...wishRunIds, introductionRunId];

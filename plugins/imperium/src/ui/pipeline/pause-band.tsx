@@ -1,9 +1,9 @@
 import { useState } from "react";
-import type { ProjectCard, ProjectView } from "./port.ts";
+import type { ProjectCard, ProjectView, RunRow } from "./port.ts";
 import { CardIcon } from "./card-icon.tsx";
-import { reasons, words as w } from "../i18n/ru/pipeline.ts";
+import { finishStartedWords, reasons, words as w } from "../i18n/ru/pipeline.ts";
 
-export type Paused = Pick<ProjectCard,"runId"|"runTitle"|"projectName"|"runRev"> & {mainClosed?:boolean};
+export type Paused = Pick<ProjectCard,"runId"|"runTitle"|"projectName"|"runRev"> & {mainClosed?:boolean} & Pick<RunRow, "finishStartedDone"|"finishStartedBlocked">;
 
 export function pausedRuns(data:ProjectView):Paused[] {
   const paused=new Map<string,Paused>();
@@ -27,7 +27,7 @@ export function PauseBand({items,busy,resume,allProjects}:{
       {items.slice(0,unfolded?undefined:1).map((c,i)=>
         <div className="if-pause-row" key={c.runId}>
           <CardIcon state="pause"/>
-          <span><b>{allProjects ? c.projectName+" · "+c.runTitle : c.runTitle}</b> · {c.mainClosed ? reasons.main_thread_closed : w.pause}
+          <span><b>{allProjects ? c.projectName+" · "+c.runTitle : c.runTitle}</b> · {c.mainClosed ? reasons.main_thread_closed : c.finishStartedDone ? finishStartedWords.done : c.finishStartedBlocked !== undefined ? finishStartedWords.blocked(c.finishStartedBlocked) : w.pause}
             {c.mainClosed && <small>{w.closedThreadHint}</small>}
           </span>
           {!i && items.length>1 && <button aria-expanded={unfolded} aria-label={w.pause+" · "+items.length}

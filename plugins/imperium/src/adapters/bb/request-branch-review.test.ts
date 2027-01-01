@@ -83,6 +83,11 @@ const unlock = () => s.remove(join(repo, ".git", "refs", "heads", "main.lock"));
 const names = () => (readdirSync(repo, { recursive: true }) as string[]).filter((path) => path !== ".git" && !path.startsWith(".git/")).sort();
 const status = () => s.git(repo, "status", "--porcelain");
 
+const silentDigest = {
+  tool: null, unit: null, passed: null, failed: null, skipped: null, warnings: null,
+  failures: [], more: [], hidden: 0, lines: 0,
+};
+
 it("общая проверка работает на итоговом коммите в чистой копии и удаляет её даже при провале", async () => {
   await result((dir) => write(join(dir, "joined.txt"), "общий результат\n"));
   write(join(repo, "local.txt"), "файл владельца\n");
@@ -94,8 +99,10 @@ it("общая проверка работает на итоговом комм�
     "test -f generated.txt && echo 'FAIL общий результат' && exit 7",
     "test -f joined.txt",
   ])).toEqual({ ok: true, value: { checks: [
-    { exitCode: 0, timedOut: false }, { exitCode: 7, timedOut: false }, { exitCode: 0, timedOut: false },
-  ], tail: "FAIL общий результат\n" } });
+    { exitCode: 0, timedOut: false, durationMs: expect.any(Number), digest: silentDigest },
+    { exitCode: 7, timedOut: false, durationMs: expect.any(Number), digest: { ...silentDigest, lines: 1 } },
+    { exitCode: 0, timedOut: false, durationMs: expect.any(Number), digest: silentDigest },
+  ], tail: "FAIL общий результат\n", commandTails: ["", "FAIL общий результат\n", ""] } });
   expect(readdirSync(s.path()).filter((name) => name.startsWith("imperium-check-"))).toEqual([]);
   expect(await s.git(repo, "worktree", "list", "--porcelain")).toBe(before);
   expect(await status()).toBe("?? local.txt");
@@ -108,7 +115,58 @@ it("общая проверка восстанавливает отслежив�
   expect(await adapter.checkResult({ hostId: "host", repository: repo, request: "run-1" }, await head(), [
     "echo подмена > joined.txt && git add joined.txt && mkdir node_modules && touch node_modules/installed",
     "grep -q 'общий результат' joined.txt && git diff --cached --quiet && test -f node_modules/installed",
-  ])).toEqual({ ok: true, value: { checks: [{ exitCode: 0, timedOut: false }, { exitCode: 0, timedOut: false }], tail: "" } });
+  ])).toEqual({ ok: true, value: { checks: [
+    { exitCode: 0, timedOut: false, durationMs: expect.any(Number), digest: silentDigest },
+    { exitCode: 0, timedOut: false, durationMs: expect.any(Number), digest: silentDigest },
+  ], tail: "" } });
+});
+
+it("команда проекта сообщает изменённые файлы и может проверить предка для сравнения", async () => {
+  await result(dir => write(join(dir, "joined.txt"), "общий результат\n"));
+  const candidate = await head();
+  const adapter = createRequestBranch({ hosts: { experimental_client: () => ({ call }) } } as unknown as RequestBranchBb);
+  const target = { hostId: "host", repository: repo, request: "run-1" };
+  expect(await adapter.checkResult(target, candidate, ["printf 'подмена' > joined.txt"], undefined, {})).toMatchObject({
+    ok: true, value: { checks: [{ exitCode: 0, timedOut: false, changedPaths: ["joined.txt"] }] },
+  });
+  expect(await adapter.checkResult(target, base, ["test ! -e joined.txt"], undefined, { baselineOf: candidate })).toMatchObject({
+    ok: true, value: { checks: [{ exitCode: 0, timedOut: false, changedPaths: [] }] },
+  });
+  expect(await adapter.checkResult(target, base, ["true"])).toMatchObject({ ok: false, error: { originalDetail: "branch_moved" } });
+  expect(await head()).toBe(candidate);
+  expect(await status()).toBe("");
+});
+
+it("совпавшая команда получает 30 минут и след файлов, соседняя команда остаётся обычной", async () => {
+  await result(dir => write(join(dir, "joined.txt"), "общий результат\n"));
+  const invoke = vi.fn((method: string, input: object, _options: { timeoutMs?: number }) => call(method, input));
+  const adapter = createRequestBranch({ hosts: { experimental_client: () => ({ call: invoke }) } } as unknown as RequestBranchBb);
+  const target = { hostId: "host", repository: repo, request: "run-1" };
+  const shared = "printf подмена > joined.txt";
+  expect(await adapter.checkResult(target, await head(), [shared, "grep -q общий joined.txt"], undefined, { projectCommand: shared })).toMatchObject({
+    ok: true, value: { checks: [{ exitCode: 0, changedPaths: ["joined.txt"] }, { exitCode: 0 }] },
+  });
+  const launched = invoke.mock.calls.filter(([, input]) => ("phase" in input && input.phase === "run"));
+  expect(launched.map(([, input, { timeoutMs }]) => ({ project: "projectCheck" in input, timeoutMs }))).toEqual([
+    { project: true, timeoutMs: 1_920_000 }, { project: false, timeoutMs: 690_000 },
+  ]);
+});
+
+it("совпавшие команды правил получают отдельные хвосты и увеличенный срок", async () => {
+  await result(dir => write(join(dir, "joined.txt"), "общий результат\n"));
+  const invoke = vi.fn((method: string, input: object, _options: { timeoutMs?: number }) => call(method, input));
+  const adapter = createRequestBranch({ hosts: { experimental_client: () => ({ call: invoke }) } } as unknown as RequestBranchBb);
+  const target = { hostId: "host", repository: repo, request: "run-1" };
+  expect(await adapter.checkResult(target, await head(),
+    ["printf Первый", "printf Второй", "true"], undefined, { projectCommands: ["printf Первый", "printf Второй"] },
+  )).toMatchObject({ ok: true, value: {
+    checks: [{ exitCode: 0 }, { exitCode: 0 }, { exitCode: 0 }],
+    projectTails: [{ command: "printf Первый", tail: "Первый" }, { command: "printf Второй", tail: "Второй" }],
+  } });
+  const launched = invoke.mock.calls.filter(([, input]) => ("phase" in input && input.phase === "run"));
+  expect(launched.map(([, input, { timeoutMs }]) => ({ project: "projectCheck" in input, timeoutMs }))).toEqual([
+    { project: true, timeoutMs: 1_920_000 }, { project: true, timeoutMs: 1_920_000 }, { project: false, timeoutMs: 690_000 },
+  ]);
 });
 
 it("общая проверка не засчитывает успех команды, сменившей HEAD", async () => {

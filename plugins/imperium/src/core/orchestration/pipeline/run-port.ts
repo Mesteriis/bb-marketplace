@@ -1,4 +1,6 @@
+import { isFinishStartedPause } from "../../domain/pipeline-launch.ts";
 import { queueGraph } from "../../storage/code-graph.ts";
+import { acceptProposedScheme, beginSchemeProposal } from "../../storage/project-scheme.ts";
 import { queueMapRefresh, mapRefreshMayRun, runningMapRefresh } from "../../storage/project-map-refresh.ts";
 import { waitForProjectMapCheck } from "../../storage/project-map-brief.ts";
 import { INTRODUCTION_PIPELINE, isIntroduction } from "../../domain/introduction.ts";
@@ -28,6 +30,17 @@ import { touchRun } from "./store.ts";
 import { forgetFailedWholeCheck, forgetWholeAsIs, grantWholeAsIs, wholeOfferState } from "./whole-check.ts";
 import { stopPipelineRun } from "./stop-run.ts";
 import { clearCheckStarts } from "./check-attempts.ts";
+import { schemeAuthor } from "./scheme-design.ts";
+import { repeatLiveRepair } from "./live-repair.ts";
+
+function pinSchemeAtStart(tx: Tx, campaignId: string, now: number): void {
+  const run = readRun(tx, campaignId);
+  if (!run || run.version === null) return;
+  const version = readVersion(tx, run.pipeline_id, run.version);
+  if (!version?.stages.some(stage => schemeAuthor(stage, "work", null))) return;
+  const project = tx.get<{ project_id: string | null }>("SELECT project_id FROM campaign WHERE id=?", [campaignId])?.project_id;
+  if (project) beginSchemeProposal(tx, campaignId, project, now);
+}
 
 const HOUR = 3_600_000;
 
@@ -81,12 +94,18 @@ const isMapRefresh = (run: PipelineRun, tx: Tx): boolean =>
 function resume(tx: Tx, campaignId: string, by: RunStamp, note?: string): "running" | "waiting_owner" | "refused" {
   const run = readRun(tx, campaignId)!;
   if (isMapRefresh(run, tx) && (!mapRefreshMayRun(tx, campaignId) || runningMapRefresh(tx, campaignId))) return "refused";
+  if (run.finish_started) {
+    patchRun(tx, campaignId, { finish_started: 0 }, by);
+    // Вопросы карточек остаются открыты. Такт продолжит остальные доступные карточки.
+    if (run.state === "waiting_owner" && !resumable(run)) return "waiting_owner";
+    if (run.state === "running" && run.wait_reason !== "run_stalled") return "running";
+  }
   if (run.state === "running" && run.wait_reason === "run_stalled") {
     forgetStall(tx, campaignId, by);
     return "running";
   }
   // Закрытый главный тред — сама причина паузы, а не отложенный вопрос: «Продолжить» ведёт прямо в работу.
-  if (run.state === "paused" && run.wait_reason !== null && run.wait_reason !== "main_thread_closed") {
+  if (run.state === "paused" && run.wait_reason !== null && run.wait_reason !== "main_thread_closed" && !isFinishStartedPause(run.wait_reason)) {
     setRunState(tx, campaignId, "waiting_owner", by);
     return "waiting_owner";
   }
@@ -136,10 +155,21 @@ export const pipelineRunsPort: PipelineRunsPort<Tx> = {
   },
   start(tx, campaignId, by, author) {
     const started = startRun(tx, campaignId, by, author);
-    if (started) waitForProjectMapCheck(tx, campaignId, by.now);
+    if (started) {
+      waitForProjectMapCheck(tx, campaignId, by.now);
+      pinSchemeAtStart(tx, campaignId, by.now);
+    }
     return started;
   },
   explain: (tx, campaignId, prompt, by) => void patchRun(tx, campaignId, { prompt }, by),
+  finishStarted(tx, campaignId, by) {
+    forgetStall(tx, campaignId, by);
+    patchRun(tx, campaignId, { finish_started: 1 }, by);
+  },
+  editWhileFinishing(tx, campaignId, by) {
+    patchRun(tx, campaignId, { finish_started: 0 }, by);
+    release(tx, campaignId, "cards_waiting", by);
+  },
   pause(tx, campaignId, by) {
     forgetStall(tx, campaignId, by);
     setRunState(tx, campaignId, "paused", by);
@@ -169,18 +199,25 @@ export const pipelineRunsPort: PipelineRunsPort<Tx> = {
     }
     if (requirementsVersion(tx, campaignId) === 1 &&
       !bindAcceptedRequirementSnapshot(tx, campaignId, shownHead ?? run.result_head, by.now, commandId)) throw new Error("requirement_snapshot_missing");
+    const conflicts = result === "merged" ? acceptProposedScheme(tx, campaignId, by.now) : undefined;
     patchRun(tx, campaignId, { result, wait_reason: null, wait_params: null, wait_since: null, ...(shownHead === undefined ? {} : { result_head: shownHead }) }, by);
     forgetStall(tx, campaignId, by);
     closeRun(tx, campaignId, by);
     markMerging(tx, campaignId, null);
     acceptSummary(tx, campaignId, by.now);
+    return conflicts;
   },
   stop: stopPipelineRun,
   control(tx, campaignId, { kind, stage_key, note }) {
     const run = readRun(tx, campaignId)!;
     const version = readVersion(tx, run.pipeline_id, run.version!)!;
     // Идут ли ходы тредов, здесь неважно: решение о возврате от этого не зависит.
-    return control({ version, current: run.stage_key, cards: readCardFacts(tx, campaignId, new Set()), kind, target: stage_key, note,
+    const cards = readCardFacts(tx, campaignId, new Set());
+    if (kind === "repeat" && run.state === "waiting_owner" && run.wait_reason === "returns_exceeded" && run.wait_params?.cause === "live") {
+      const code = targetRefusal(version, run.stage_key, stage_key);
+      return code === null ? repeatLiveRepair(tx, run, cards, stage_key, note) : { ok: false, code };
+    }
+    return control({ version, current: run.stage_key, cards, kind, target: stage_key, note,
       planOrigin: coveredRequirementPlan(tx, campaignId)?.origin });
   },
   answer(tx, campaignId, taskId, note) {
@@ -206,12 +243,20 @@ export const pipelineRunsPort: PipelineRunsPort<Tx> = {
       commands: action.kind === "extra" ? action.commands : of!.commands, subject_task_id: of?.subject_task_id ?? null, step: null, round: action.round,
     }, by);
     const origin = of && readPlanWorkOrigin(tx, of.task_id);
+    if (action.kind === "renew" && action.continuesStarted) {
+      tx.run("UPDATE pipeline_card SET continues_started = 1 WHERE task_id = ?", [taskId]);
+    }
     if (origin && !savePlanWorkOrigin(tx, taskId, origin, by.now)) throw new Error("plan_work_origin_changed");
     // Новый круг продолжает прежнюю работу: по ветке поручение велит начать с её вливания (стык 8).
     if (of?.head_branch) patchCard(tx, taskId, { head_branch: of.head_branch }, by);
     return (action.kind === "extra" ? action.commands : of!.commands) ?? [];
   },
-  replacement: (tx, campaignId, taskId) => replacement(readCardFacts(tx, campaignId, new Set()), taskId),
+  replacement(tx, campaignId, taskId) {
+    const cards = readCardFacts(tx, campaignId, new Set());
+    const started = new Set(cards.filter(card => card.kind === "work" && card.started).map(card => card.task_id));
+    return replacement(cards, taskId).map(action => action.kind === "renew" && started.has(action.of)
+      ? { ...action, continuesStarted: true } : action);
+  },
   markCard(tx, action, by) {
     if (action.kind === "note") return void setCardWhat(tx, action.task_id, action.what, by);
     if (action.kind === "unmark") {
@@ -240,7 +285,7 @@ export const pipelineRunsPort: PipelineRunsPort<Tx> = {
     forgetFailedWholeCheck(tx, campaignId);
     forgetWholeAsIs(tx, campaignId);
     patchRun(tx, campaignId, {
-      stage_key: stageKey, ...(confirmed >= at ? { confirmed_stage_key: stages[at - 1]?.key ?? null } : {}),
+      finish_started: 0, stage_key: stageKey, ...(confirmed >= at ? { confirmed_stage_key: stages[at - 1]?.key ?? null } : {}),
       wait_reason: null, wait_params: null, wait_since: null, result_head: null,
     }, by);
     if (run.state === "waiting_owner") setRunState(tx, campaignId, "running", by);

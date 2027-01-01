@@ -2,14 +2,15 @@ import { RequirementLinks } from "./requirements.tsx";
 import { CardForecast } from "./forecast.tsx";
 import { QuestionAnswer } from "./question-answer.tsx";
 import { QualityReport } from "./quality-report.tsx";
-import { CommandOutput } from "./command-output.tsx";
+import { CommandOutput, PreviousCheckFailures } from "./command-output.tsx";
 import { useEffect, useState, type ReactNode } from "react";
 import type { ProjectCard, PipelinePort, Card, Snapshot } from "./port.ts";
 import { readWithin } from "./live.ts";
 import { Thread } from "./manage-menu.tsx";
 import { CardUsage } from "./usage.tsx";
+import { CardReviewFindings } from "./review-findings.tsx";
 import type { UseExecutorThread } from "../right-pane/ports.ts";
-import { focusWords as t, words as w, states, steps } from "../i18n/ru/pipeline.ts";
+import { finishStartedWords, focusWords as t, words as w, states, steps } from "../i18n/ru/pipeline.ts";
 
 export function Inspector({item,port,useThread,open,resume,focus,close}:{
   resume?:ReactNode;focus?:number;close?:()=>void;item:ProjectCard;port:PipelinePort;useThread?:UseExecutorThread;open:(requirement?:string)=>void;
@@ -18,6 +19,7 @@ export function Inspector({item,port,useThread,open,resume,focus,close}:{
   return <aside className="if-detail" tabIndex={0}>
     <small>{item.projectName} · {item.runTitle} · №{item.no}</small>
     <h3>{item.title}</h3>
+    {item.heldForFinishStarted && <small>{finishStartedWords.held}</small>}
     <em data-state={item.state}>{states[item.state]} · {w.round} {item.round}{resume && " · "+w.pause}</em>
     <RequirementLinks req={requirements} id={item.cardId} open={open}/>
     <CardForecast full card={item} rev={item.runRev} runId={item.runId}/>
@@ -25,7 +27,11 @@ export function Inspector({item,port,useThread,open,resume,focus,close}:{
       showThreadWithoutQuestion useThread={useThread}/>
     <h4>{t.task}</h4>
     <p>{card?.what || item.title}</p>
+    {card && port.reviewFindings && <CardReviewFindings key={item.cardId} read={port.reviewFindings}
+      runId={item.runId} cardId={item.cardId} revision={`${item.runSeq}:${item.rev}`}/>}
     {card?.scopeNotice && <details><summary>{t.scopeNotice}</summary><p style={{whiteSpace:"pre-wrap"}}>{card.scopeNotice}</p></details>}
+    {card?.schemeNotice && <p role="status">{t.schemeNotChecked} · {card.schemeNotice}</p>}
+    {card?.schemeUnchecked && <p role="status">{card.schemeUnchecked}</p>}
     <CardExecutor holder={card?.holder ?? item.holder}/>
     {card?.attempts && <CardUsage total={card.usage} attempts={card.attempts} useThread={useThread} stale={stale}
       roleAttempt={port.roleAttempt} roleReadKey={item.runSeq}/>}
@@ -39,6 +45,7 @@ export function Inspector({item,port,useThread,open,resume,focus,close}:{
     {card===undefined ? <p>{w.loading}</p> : card?.steps.map((s,i)=><section key={i}>
         <b>{w.round} {s.round} · {steps[s.kind]}</b>
         {s.kind === "quality" ? <QualityReport step={s}/> : <><small>{steps[s.state]}</small><p style={{whiteSpace:"pre-wrap"}}>{s.text}</p></>}
+        {s.previousFailures && <PreviousCheckFailures names={s.previousFailures}/>}
         {s.commands?.map((check,j)=><CommandOutput key={j} check={check}/>)}
       </section>)}
   </aside>;

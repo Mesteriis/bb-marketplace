@@ -8,6 +8,16 @@ import type { CliOperation } from "./cli-operations.ts";
 import { IDEA_REFUSALS } from "./idea-tool.ts";
 import { outward } from "./panel.ts";
 
+export const finishStartedCli = {
+  option: "Доделать начатое и встать на паузу",
+  needsRunning: "Доделать начатое можно только у идущей заявки.",
+  active: "Доделываем начатое",
+  enabled: "Заявка доделывает начатые карточки.",
+  held: "Не начинается: доделываем начатое",
+  done: "Начатое закончено, новые карточки не запускались",
+  blocked: (cards: string) => `Начатое ждёт незапущенных карточек${cards ? " · " + cards : ""}`,
+} as const;
+
 const ERRORS: Readonly<Record<string, string>> = {
   not_found: "Объект не найден или недоступен.",
   invalid_payload: "Некорректные данные команды. См. --help.",
@@ -20,6 +30,7 @@ const ERRORS: Readonly<Record<string, string>> = {
   storage_unavailable: "Не удалось прочитать данные Империума.",
   outcome_unknown: "Исход команды неизвестен. Проверьте состояние заявки.",
   cancelled: "Вызов отменён.",
+  owner_required: "Менять этот режим может только владелец.",
 };
 
 const INVALID = new Set(["invalid_input", "invalid_payload", "invalid_envelope", "project_required", "project_ambiguous", "title_invalid", "text_invalid"]);
@@ -29,7 +40,7 @@ const STATE = new Set(["run_state_conflict", "rev_conflict", "merge_pending", "l
 
 function exitOf(code: string, status?: string): number {
   if (INVALID.has(code)) return 2;
-  if (HIDDEN.has(code) || code === "window_required") return 3;
+  if (HIDDEN.has(code) || code === "window_required" || code === "owner_required") return 3;
   if (STATE.has(code) || status === "conflict") return 4;
   return 5;
 }
@@ -75,17 +86,25 @@ function forecastText(value?: PipelineForecastsView): string {
 const renderRun = ({ run, cards }: NonNullable<ReturnType<typeof readRunView>>) => [
   `${clean(run.title)} (${run.runId})`,
   `Стадия — ${clean(run.stageTitle ?? "пока нет")}. ${NOW[run.now.kind]}. Карточек принято ${run.accepted} из ${run.total}.`,
-  ...(run.waiting ? [`Ждёт ${WAIT[run.waiting.reason] ?? "решения владельца"}.`] : []),
-  lines(cards, "Карточек пока нет.", card => `${card.no === null ? "" : `№${card.no} `}${clean(card.title)} · ${CARDS[card.state] ?? "В очереди"}`),
+  ...(run.finishStarted ? [finishStartedCli.active] : []),
+  ...(run.finishStartedDone ? [finishStartedCli.done] : []),
+  ...(run.finishStartedBlocked === undefined ? [] : [finishStartedCli.blocked(clean(run.finishStartedBlocked))]),
+  ...(run.waiting && !run.finishStartedDone && run.finishStartedBlocked === undefined ? [`Ждёт ${WAIT[run.waiting.reason] ?? "решения владельца"}.`] : []),
+  lines(cards, "Карточек пока нет.", card => `${card.no === null ? "" : `№${card.no} `}${clean(card.title)} · ${card.heldForFinishStarted ? finishStartedCli.held : CARDS[card.state] ?? "В очереди"}`),
 ].join("\n");
 
 const renderQuestions = ({ items }: AttentionRead) => lines(items, "Вопросов владельцу нет.", item => item.kind === "pipeline"
   ? `${clean(item.text)} (${item.pipeline.runId}) · ждёт ${WAIT[item.pipeline.reason] ?? "решения владельца"}` : clean(item.text || "Нужна сверка треда"));
 
-function renderDiagnostics({ dispatcher, pairs, sizes }: { dispatcher?: DispatcherHealth | null; pairs?: { warnings?: string[] }; sizes?: StorageSizes }): string {
+function renderDiagnostics({ dispatcher, pairs, sizes, start }: {
+  dispatcher?: DispatcherHealth | null; pairs?: { warnings?: string[] }; sizes?: StorageSizes;
+  start?: { mainToolsetFallback?: string };
+}): string {
   const status = dispatcher?.alert ? `Диспетчер требует внимания уже ${dispatcher.alert.minutes} мин. Подробности — в диагностике Империума.`
     : dispatcher ? "Диспетчер работает, предупреждений нет." : "Данные наблюдения за диспетчером пока недоступны.";
-  return [status, ...(pairs?.warnings ?? []), ...(sizes ? storageSizeLines(sizes) : [])].join("\n");
+  const fallback = start?.mainToolsetFallback;
+  return [status, ...(fallback ? [`Причина полного набора главного треда — ${clean(fallback)}.`] : []),
+    ...(pairs?.warnings ?? []), ...(sizes ? storageSizeLines(sizes) : [])].join("\n");
 }
 
 interface Copy { readonly name: string; readonly at: number; readonly damaged: boolean; readonly compatible: boolean }
@@ -100,12 +119,12 @@ interface Reply {
   readonly runId?: string;
   readonly existing?: boolean;
   readonly reason?: keyof typeof IDEA_REFUSALS;
-  readonly error?: { readonly code: string };
+  readonly error?: { readonly code: string; readonly params?: { readonly state?: string } };
 }
 
 function render(name: CliOperation, body: Reply): string {
   switch (name) {
-    case "runs": return lines((body.value as { runs: RunRow[] }).runs, "Заявок нет.", run => `${run.runId}  ${clean(run.title)} · ${NOW[run.now.kind]}`);
+    case "runs": return lines((body.value as { runs: RunRow[] }).runs, "Заявок нет.", run => `${run.runId}  ${clean(run.title)} · ${NOW[run.now.kind]}${run.finishStarted ? " · " + finishStartedCli.active : run.finishStartedDone ? " · " + finishStartedCli.done : run.finishStartedBlocked !== undefined ? " · " + finishStartedCli.blocked(clean(run.finishStartedBlocked)) : ""}`);
     case "run": return renderRun(body.value as NonNullable<ReturnType<typeof readRunView>>);
     case "forecast": return forecastText(body.value as PipelineForecastsView);
     case "questions": return renderQuestions(body.value as AttentionRead);
@@ -124,13 +143,15 @@ export function cliFailure(code: string, json: boolean, message?: string, status
   return { exitCode, stderr, ...(json ? { stdout: cliJson({ ok: false, code: shown }) } : {}) };
 }
 
-export function cliReply(name: CliOperation, raw: unknown, json: boolean, forecast?: unknown): PluginCliResult {
+export function cliReply(name: CliOperation, raw: unknown, json: boolean, forecast?: unknown, finishStarted = false): PluginCliResult {
   const body = outward(raw) as Reply;
   if (body.ok === true || body.status === "ok") {
     const extra = name === "run" ? `\n${forecastText((forecast as { value?: PipelineForecastsView } | undefined)?.value)}` : "";
-    return { exitCode: 0, stdout: json ? cliJson(body) : `${render(name, body)}${extra}` };
+    return { exitCode: 0, stdout: json ? cliJson(body) : `${name === "pause" && finishStarted ? finishStartedCli.enabled : render(name, body)}${extra}` };
   }
   const code = body.error?.code ?? body.code ?? body.reason ?? "not_allowed";
-  const error = cliFailure(code, json, body.reason && IDEA_REFUSALS[body.reason], body.status);
+  const stateHint = finishStarted && code === "run_state_conflict" && body.error?.params?.state !== "running"
+    ? finishStartedCli.needsRunning : undefined;
+  const error = cliFailure(code, json, stateHint ?? (body.reason && IDEA_REFUSALS[body.reason]), body.status);
   return json && error.exitCode !== 3 ? { ...error, stdout: cliJson(body) } : error;
 }

@@ -1,8 +1,10 @@
 // P3D-10 (3), (8): наблюдения хоста читаются до команды и живут в ячейке только на время своего `execute`. База и миграции
 // настоящие; приложение и порты хоста — двойники.
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { seedAssignedTask, seedLaunchWorld, seedRevision } from "../../../tests/support/launch-world.ts";
 import { createOpsKit, type Kit } from "../../../tests/support/ops-kit.ts";
+import { addCard, createRun, saveVersion } from "../../core/orchestration/pipeline/store.ts";
+import { newProjectPipeline } from "../../core/orchestration/pipeline/builtin-new-project.ts";
 import type { Application } from "../../core/application/execute.ts";
 import type { Result } from "../../core/application/result.ts";
 import type { ProvidersPort } from "../../core/ports/index.ts";
@@ -145,4 +147,65 @@ describe("подготовка пуска", () => {
   it("до запуска участка команда не исполняется", async () => {
     await expect(createLaunchPrepare().execute(command("t1"), EVIDENCE)).rejects.toThrow("launch_prepare_not_started");
   });
+});
+
+function cardsWithCommands() {
+  const inserted = k.uow.run(tx => {
+    const by = { actor: "seed", now: 1 };
+    const { definition } = newProjectPipeline(() => ({ provider_id: "codex", model_id: "gpt-x" }));
+    saveVersion(tx, { id: "p", name: "Проба", definition, base_version: 0 }, by);
+    createRun(tx, { campaign_id: "c1", pipeline_id: "p", branch: "imperium/c1" }, by);
+    for (const id of ["t1", "t2"]) addCard(tx, { task_id: id, campaign_id: "c1", stage_key: "build", kind: "work",
+      plan_key: id, role: null, label: null, what: null, commands: ["go test ./..."], subject_task_id: null, step: null, round: 1 }, by);
+  });
+  if (!inserted.ok) throw new Error(JSON.stringify(inserted.error));
+}
+
+it("первые пуски ждут установку обёртки, если она успевает", async () => {
+  cardsWithCommands();
+  const install = vi.fn(async () => {
+    await new Promise(done => setTimeout(done, 60));
+    return "'/машина/imperium-check'";
+  });
+  const prepare = createLaunchPrepare({
+    createPorts: () => ({ providers: PROVIDERS, skills: SKILLS }), installChecker: install, checkerWaitMs: 2000,
+  });
+  const commands: (string | undefined)[] = [];
+  prepare.transports({ bb: { sdk: {} as never }, storage: { uow: k.uow },
+    application: { execute: () => (commands.push(prepare.checker("t2", "h2")), ANSWER) } });
+  await Promise.all([prepare.execute(command("t2"), EVIDENCE), prepare.execute(command("t2"), EVIDENCE)]);
+  expect(commands).toEqual(["'/машина/imperium-check'", "'/машина/imperium-check'"]);
+  expect(install).toHaveBeenCalledOnce();
+});
+
+it("зависшую установку ждёт только до срока, берёт обёртку машины назначения и после отказа пускает без неё", async () => {
+  cardsWithCommands();
+  const started: string[] = [];
+  let installed!: (command: string | null) => void;
+  const remote = new Promise<string | null>(resolve => { installed = resolve; });
+  const prepare = createLaunchPrepare({
+    createPorts: () => ({ providers: PROVIDERS, skills: SKILLS }),
+    installChecker: (_sdk, hostId) => {
+      started.push(hostId);
+      return hostId === "h2" ? remote : Promise.reject(new Error("worker недоступен"));
+    },
+    checkerWaitMs: 20,
+  });
+  const commands: (string | undefined)[] = [];
+  prepare.transports({ bb: { sdk: {} as never }, storage: { uow: k.uow },
+    application: { execute: () => {
+      const host = prepare.observations()?.hostId;
+      commands.push(prepare.checker(host === "h1" ? "t1" : "t2", host ?? ""));
+      return ANSWER;
+    } },
+  });
+  expect(await prepare.execute(command("t2"), EVIDENCE)).toBe(ANSWER);
+  expect(started).toEqual(["h2"]);
+  expect(commands).toEqual([undefined]);
+  installed("'/удалённая машина/imperium-check'");
+  await remote;
+  expect(await prepare.execute(command("t2"), EVIDENCE)).toBe(ANSWER);
+  expect(await prepare.execute(command("t1"), EVIDENCE)).toBe(ANSWER);
+  expect(commands).toEqual([undefined, "'/удалённая машина/imperium-check'", undefined]);
+  expect(started).toEqual(["h2", "h1"]);
 });

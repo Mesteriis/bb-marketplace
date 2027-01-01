@@ -44,11 +44,16 @@ it("панель одним подтверждением удаляет выбр
   expect(await h.callRpc("request.delete.preview", {})).toMatchObject({ ok: true, value: { rows: [
     { id: "finished", title: "Готовая", cards: 1 }, { id: "legacy", title: "Текущие задачи", cards: 1 },
   ] } });
+  db.run(`INSERT INTO pipeline_card(task_id,campaign_id,stage_key,kind,round,created_at,updated_at,created_by)
+    VALUES ('card','finished','build','work',1,1,1,'seed')`);
+  db.run(`INSERT INTO review_finding(task_id,no,round,step,place,problem,need,state)
+    VALUES ('card',1,1,0,'main.ts:4','Нет проверки','Добавить проверку','open')`);
   const preview = await h.callRpc("request.delete.preview", { ids: ["finished", "legacy"] });
   const input = { ids: ["finished", "legacy"], fingerprint: preview.value.fingerprint };
   expect(await h.callRpc("request.delete.apply", input)).toEqual({ ok: true, value: { deleted: 2 } });
   expect(await h.callRpc("request.delete.apply", input)).toEqual({ ok: false, code: "request_changed" });
   expect(db.all("SELECT id FROM campaign ORDER BY id")).toEqual([{ id: "active" }]);
+  expect(db.all("SELECT task_id FROM review_finding")).toEqual([]);
   expect(confirm).not.toHaveBeenCalled();
 });
 

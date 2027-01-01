@@ -30,6 +30,22 @@ export function backupRestoreBlocked(port: SqlReader): boolean {
     rowExists(port, "outbox", "effect_class = 'mutating' AND state = 'inflight'");
 }
 
+function tablesInRestoreOrder(port: SqlReader, schema: readonly DbObject[]): string[] {
+  const tables = schema.filter(({ type, name }) => type === "table" && name !== "_bb_migrations" && name !== "sqlite_sequence");
+  const pending = new Map(tables.map(({ name }) => [name,
+    port.all<{ table: string }>(`PRAGMA main.foreign_key_list(${nameOf(name)})`).map(fk => fk.table)]));
+  const ordered: string[] = [];
+  while (pending.size) {
+    const ready = [...pending].filter(([, parents]) => parents.every(parent => !pending.has(parent)));
+    if (ready.length === 0) return [...ordered, ...pending.keys()]; // Цикл обрабатывает отложенная проверка SQLite.
+    for (const [table] of ready) {
+      ordered.push(table);
+      pending.delete(table);
+    }
+  }
+  return ordered;
+}
+
 function replaceRows(port: SqlPort, schema: readonly DbObject[]): void {
   const triggers = schema.filter(({ type }) => type === "trigger");
   for (const { name } of triggers) port.run(`DROP TRIGGER main.${nameOf(name)}`);
@@ -38,11 +54,13 @@ function replaceRows(port: SqlPort, schema: readonly DbObject[]): void {
     if (!name.startsWith("mark_")) throw new Error("На подключении есть неизвестный временный триггер");
     port.run(`DROP TRIGGER temp.${nameOf(name)}`);
   }
-  for (const { name, type } of schema) {
-    if (type !== "table" || name === "_bb_migrations") continue;
-    const table = nameOf(name);
-    port.run(`DELETE FROM main.${table}`);
-    port.run(`INSERT INTO main.${table} SELECT * FROM bk.${table}`);
+  // Сначала убрать все старые строки: CASCADE от родителя не должен стирать уже восстановленных потомков.
+  const tables = tablesInRestoreOrder(port, schema).map(nameOf);
+  for (const table of [...tables].reverse()) port.run(`DELETE FROM main.${table}`);
+  for (const table of tables) port.run(`INSERT INTO main.${table} SELECT * FROM bk.${table}`);
+  if (schema.some(({ type, name }) => type === "table" && name === "sqlite_sequence")) {
+    port.run("DELETE FROM main.sqlite_sequence");
+    port.run("INSERT INTO main.sqlite_sequence SELECT * FROM bk.sqlite_sequence");
   }
   for (const { sql } of triggers) port.run(sql!);
   installPipelineMarks(port);

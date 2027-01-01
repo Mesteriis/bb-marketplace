@@ -56,7 +56,7 @@ async function world() {
   });
   await vi.waitFor(() => expect(nodeIdentity.diagnostics().admitted).toBe(true));
   seed(t);
-  await vi.waitFor(() => expect(t.port.all("SELECT id FROM pipeline ORDER BY id")).toEqual([{ id: "development" }, { id: "existing-project" }, { id: "new-project" }]));
+  await vi.waitFor(() => expect(t.port.all("SELECT id FROM pipeline ORDER BY id")).toEqual([{ id: "development" }, { id: "existing-project" }, { id: "new-project" }, { id: "project-scheme" }]));
   const createCalls = vi.fn();
   host.rpc = {
     call: async (method, input) => {

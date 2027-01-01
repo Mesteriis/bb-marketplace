@@ -119,7 +119,7 @@ export function estimatedStep(run: RunForecastFacts, work: Work, spec: StepSpec,
   assumptions: StepAssumptions): PipelineForecastStep | undefined {
   const continuation = spec.role === "author" && work.card?.wait?.productChoice;
   const fact = continuation ? undefined : factOf(work.card, spec);
-  if (fact?.outcome === "pass" || (!continuation && spec.role === "author" && work.card?.phase === "review")) return undefined;
+  if (fact?.outcome === "pass" || fact?.outcome === "preexisting" || (!continuation && spec.role === "author" && work.card?.phase === "review")) return undefined;
   const { key, role, needs } = spec;
   const sharesSeat = needs.some(pool => pool === "authors" || pool === "reviewers");
   const active = fact?.startedAt != null && fact.endedAt === null && (sharesSeat && assumptions.occupied !== undefined

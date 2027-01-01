@@ -8,6 +8,7 @@ import type { ModelCatalog } from "../../core/ports/roster.ts";
 import { runMigrations } from "../../core/storage/migrate.ts";
 import { MIGRATION_DEFS } from "../../core/storage/migrations/index.ts";
 import { listRoles } from "../../core/storage/profiles.ts";
+import { readRoleVersion, readRoleVersions, saveRoleVersion, writeAttemptRoleVersion, readAttemptRoleVersion } from "../../core/storage/role-versions.ts";
 import { createUnitOfWork } from "../../core/storage/unit-of-work.ts";
 import { createTestStorage, type TestStorage } from "../../../tests/support/sqlite-port.ts";
 import { createPipelineSeed } from "./pipeline-seed.ts";
@@ -60,6 +61,42 @@ function stand(answers: readonly (ModelCatalog | null | Error)[], denied?: strin
 const settle = () => vi.advanceTimersByTimeAsync(0);
 const MINUTE = 60_000;
 
+it("обновляет неизменённую роль новой версией, сохраняет изменённую и закрепление старой попытки", async () => {
+  const uow = createUnitOfWork(st.port, () => null);
+  const roles = [
+    ["imperium-architect", "Архитектор"], ["imperium-reviewer", "Ревьюер"],
+  ] as const;
+  expect(uow.run(tx => {
+    for (const [id, name] of roles) tx.run(`INSERT INTO agent_role(id,name,name_key,department,permissions_json,created_at,updated_at,created_by)
+      VALUES (?,?,?,'mechanicus','["task.view"]',1,1,'imperium')`, [id, name, name.toLowerCase()]);
+    const old = readRoleVersion(tx, "imperium-architect")!;
+    writeAttemptRoleVersion(tx, "at-old", { roleId: old.roleId, version: 1, roleHash: old.hash, briefHash: "brief", profileRevisionId: "profile" }, { at: 1, by: "seed" });
+    const reviewer = readRoleVersion(tx, "imperium-reviewer")!;
+    saveRoleVersion(tx, reviewer, { duties: "Проверь ответы API", instructions: "", selected: { skills: ["мой-навык"], servers: [] } }, { at: 2, by: "owner" });
+  }).ok).toBe(true);
+  const first = stand([CATALOG]);
+  await settle();
+  first.dispose();
+  const second = stand([CATALOG]);
+  await settle();
+  second.dispose();
+
+  const versions = readRoleVersions(st.port, "imperium-architect");
+  expect(versions).toMatchObject([
+    { version: 2, strict: true, builtins: ["Bash", "Edit", "Glob", "Grep", "Read", "Skill", "Write"], toolsetOrigin: "default",
+      bridge: ["imperium_code_graph"], selected: { skills: ["api-and-interface-design", "architecture-principles"], servers: [] } },
+    { version: 1, hash: "5d7a7d4d49d1362445d446a2dac7eda9a1a647c6500ac70f7bdceef3e22c8531", selected: { skills: [], servers: [] } },
+  ]);
+  expect(versions[1]?.strict).toBeUndefined();
+  expect(readAttemptRoleVersion(st.port, "at-old")).toMatchObject({ version: 1, roleHash: "5d7a7d4d49d1362445d446a2dac7eda9a1a647c6500ac70f7bdceef3e22c8531" });
+  expect(readRoleVersion(st.port, "imperium-reviewer")).toMatchObject({ version: 2, duties: "Проверь ответы API", selected: { skills: ["мой-навык"] } });
+  expect(st.port.all("SELECT action,payload_json FROM event WHERE action='role.toolset_defaulted'")).toEqual([
+    { action: "role.toolset_defaulted", payload_json: "{}" },
+  ]);
+  expect(readRoleVersion(st.port, "imperium-acceptor")).toMatchObject({ version: 1, strict: true, builtins: ["Glob", "Grep", "Read"],
+    selected: { skills: [], servers: [] } });
+});
+
 describe("посев «Нового проекта»", () => {
   const rows = () => readPipelines(st.port).map(({ id, state, head_version }) => [id, state, head_version]).sort();
 
@@ -69,7 +106,7 @@ describe("посев «Нового проекта»", () => {
       await settle();
       dispose();
     }
-    expect(rows()).toEqual([["development", "active", 1], ["existing-project", "active", 1], ["new-project", "active", 1]]);
+    expect(rows()).toEqual([["development", "active", 1], ["existing-project", "active", 1], ["new-project", "active", 1], ["project-scheme", "active", 1]]);
     const discussion = readVersion(st.port, "new-project", 1)!;
     expect(discussion.limits).toEqual({ cards: 16, runHours: 2 });
     expect(discussion.stages.map(({ kind }) => kind)).toEqual(["agent", "plan", "fanout", "agent", "agent", "agent", "agent", "owner"]);
@@ -93,7 +130,8 @@ describe("посев «Нового проекта»", () => {
       .toMatchObject({ department: "mechanicus", permissions: ["task.view", "result.report"] });
     const development = readVersion(st.port, "development", 1)!;
     expect(development.stages).toHaveLength(5);
-    expect(development.stages[4]).toEqual({ kind: "owner", key: "dev-acceptance", title: "Приёмка", produces: "docs/imperium/{run}/RESULT.md" });
+    expect(development.stages[4]).toEqual({ kind: "owner", key: "dev-acceptance", title: "Приёмка", produces: "docs/imperium/{run}/RESULT.md",
+      live: { role: "imperium-acceptor", model: { provider_id: "claude-code", model_id: "claude-haiku-5-5" }, returns: 2, cardMinutes: 30 } });
   });
 
   it.each([
@@ -114,14 +152,14 @@ describe("посев «Нового проекта»", () => {
     const next = stand([{ models, unreadable: [] }]);
     await settle();
     next.dispose();
-    expect(rows()).toEqual([["development", "active", 2], ["existing-project", "active", 2], ["new-project", expectedState, version]]);
+    expect(rows()).toEqual([["development", "active", 2], ["existing-project", "active", 2], ["new-project", expectedState, version], ["project-scheme", "active", 2]]);
   });
 
   it("отказ в правах «Разработки» не мешает поставить «Новый проект»", async () => {
     const { seed, dispose } = stand([CATALOG], "review.verify");
     await settle();
     dispose();
-    expect(rows()).toEqual([["existing-project", "active", 1], ["new-project", "active", 1]]);
+    expect(rows()).toEqual([["existing-project", "active", 1], ["new-project", "active", 1], ["project-scheme", "active", 1]]);
     expect(seed.refusal("development")).toEqual({ reason: "rights_outside_template", missing: ["review.verify"] });
     expect(seed.refusal("new-project")).toBeNull();
   });
@@ -131,7 +169,7 @@ describe("посев «Нового проекта»", () => {
     const { seed, dispose } = stand([CATALOG]);
     await settle();
     dispose();
-    expect(rows()).toEqual([["development", "active", 1], ["existing-project", "active", 1]]);
+    expect(rows()).toEqual([["development", "active", 1], ["existing-project", "active", 1], ["project-scheme", "active", 1]]);
     expect(seed.refusal("development")).toBeNull();
     expect(seed.refusal("new-project")).toEqual({ reason: "storage_unavailable", missing: [] });
   });
@@ -143,7 +181,7 @@ describe("посев при старте", () => {
     expect(seed.status()).toBeNull();
     await settle();
     expect(seed.status()).toEqual({ ok: true, outcome: "installed" });
-    expect(readPipelines(st.port).map((p) => p.name).sort()).toEqual(["Знакомство с проектом", "Новый проект", "Разработка"]);
+    expect(readPipelines(st.port).map((p) => p.name).sort()).toEqual(["Знакомство с проектом", "Новый проект", "Разработка", "Схема проекта"]);
     await vi.advanceTimersByTimeAsync(60 * MINUTE);
     expect(catalog).toHaveBeenCalledTimes(1);
   });
@@ -157,6 +195,7 @@ describe("посев при старте", () => {
       "Конвейер «Разработка» не поставлен: catalog_unavailable",
       "Конвейер «Новый проект» не поставлен: catalog_unavailable",
       "Конвейер «Знакомство с проектом» не поставлен: catalog_unavailable",
+      "Конвейер «Схема проекта» не поставлен: catalog_unavailable",
     ]);
     await vi.advanceTimersByTimeAsync(5 * MINUTE);
     expect([seed.status(), catalog.mock.calls.length]).toEqual([{ ok: true, outcome: "installed" }, 4]);

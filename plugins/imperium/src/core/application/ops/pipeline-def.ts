@@ -70,8 +70,8 @@ function storedStage(sent: unknown): unknown {
   const { produces, ...rest } = renamed(sent) as Record<string, unknown>;
   const file = produces === null || produces === undefined ? {} : { produces };
   if (rest["kind"] !== "owner") return { ...rest, ...file };
-  const { key, title, decision } = rest;
-  return { key, title, kind: "owner", ...file, ...(decision === undefined ? {} : { decision }) };
+  const { key, title, decision, live } = rest;
+  return { key, title, kind: "owner", ...file, ...(decision === undefined ? {} : { decision }), ...(live === undefined ? {} : { live }) };
 }
 
 const definitionOf = (stages: readonly unknown[], limits: unknown) => ({ stages: stages.map(storedStage), limits: renamed(limits) }) as never;

@@ -48,7 +48,7 @@ async function world(models: readonly string[] = [SONNET, OPUS, HAIKU], provider
 /** Мир, где «Разработка» уже поставлена: роли посева есть. */
 async function seeded(models?: readonly string[]) {
   const w = await world(models);
-  await vi.waitFor(() => expect(sql(w.h).all("SELECT id FROM pipeline ORDER BY id")).toEqual([{ id: "development" }, { id: "existing-project" }, { id: "new-project" }]));
+  await vi.waitFor(() => expect(sql(w.h).all("SELECT id FROM pipeline ORDER BY id")).toEqual([{ id: "development" }, { id: "existing-project" }, { id: "new-project" }, { id: "project-scheme" }]));
   return w;
 }
 
@@ -84,6 +84,22 @@ it("режим выбора сохраняется операциями созд
   }
 });
 
+it("RPC сохраняет настройки приёмщика только в новой версии и отклоняет повтор со старой базой", async () => {
+  const w = await seeded();
+  const made = await w.command("pipeline.create", body("Проба приёмки"));
+  const id = made.entity_refs[0]!.id;
+  const live = { role_id: "imperium-acceptor", model: model(HAIKU), returns: 1, card_minutes: 25 };
+  const draft = { pipeline_id: id, base_version: 1, ...body("Проба приёмки", { stages: [work, { ...owner, live }] }) };
+  expect(await w.command("pipeline.save", draft)).toMatchObject({ status: "ok", new_rev: 2 });
+  expect(await w.command("pipeline.save", { ...draft, stages: [work, owner] })).toMatchObject({ status: "rejected", error: { code: "version_conflict" } });
+  const prior = (await w.view("view.pipeline", { pipelineId: id, version: 1 })).value as Definition;
+  expect(prior.stages.at(-1)).not.toHaveProperty("live");
+  expect(await w.view("view.pipeline", { pipelineId: id })).toMatchObject({ value: { version: 2, stages: [
+    { kind: "agent" }, { kind: "owner", live: { roleId: "imperium-acceptor", roleTitle: "Приёмщик",
+      model: { providerId: "claude-code", modelId: "claude-haiku-5-5" }, returns: 1, cardMinutes: 25 } },
+  ] } });
+});
+
 it.each([
   [{ ...owner, decision: "custom" }, work],
   [owner, { ...work, decision: "new-project" }],
@@ -107,6 +123,7 @@ it("индикатор встроенной редакции и чтение е�
     { pipelineId: "existing-project", builtinNewer: false, version: 1 },
     { pipelineId: "new-project", builtinNewer: true, version: 2 },
     { pipelineId: "development", builtinNewer: false, version: 1 },
+    { pipelineId: "project-scheme", builtinNewer: false, version: 1 },
   ] } });
   const builtin = await w.view("view.pipeline", { pipelineId: "new-project", builtin: true });
   expect(builtin).toMatchObject({ ok: true, value: { version: 2, limits: { cards: 16, runHours: 2 } } });
@@ -116,18 +133,20 @@ it("индикатор встроенной редакции и чтение е�
   expect(await w.view("view.pipelines")).toMatchObject({ ok: true, value: { pipelines: [
     { pipelineId: "existing-project", builtinNewer: false, version: 1 },
     { pipelineId: "new-project", builtinNewer: false, version: 3 }, { pipelineId: "development", builtinNewer: false },
+    { pipelineId: "project-scheme", builtinNewer: false, version: 1 },
   ] } });
   expect(await w.command("pipeline.archive", { pipeline_id: "new-project" })).toMatchObject({ status: "ok" });
   expect(await w.view("view.pipelines")).toMatchObject({ ok: true, value: { pipelines: [
     { pipelineId: "existing-project", state: "active", builtinNewer: false },
     { pipelineId: "new-project", state: "archived", builtinNewer: false }, { pipelineId: "development", state: "active" },
+    { pipelineId: "project-scheme", state: "active", builtinNewer: false },
   ] } });
 });
 
-it("при каталоге только Codex ставит три заготовки, показывает пропуски и сохраняет пару ревью и теста", async () => {
+it("при каталоге только Codex ставит четыре заготовки, показывает пропуски и сохраняет пару ревью и теста", async () => {
   const w = await world(["c1", "c2"], "codex");
   await vi.waitFor(async () => expect(await w.view("view.pipelines")).toMatchObject({ ok: true, value: {
-    pipelines: [{ pipelineId: "existing-project", version: 1 }, { pipelineId: "new-project", version: 1 }, { pipelineId: "development", version: 1 }],
+    pipelines: [{ pipelineId: "existing-project", version: 1 }, { pipelineId: "new-project", version: 1 }, { pipelineId: "development", version: 1 }, { pipelineId: "project-scheme", version: 1 }],
     builtin: null, builtinGaps: [],
   } }), { timeout: 1_000 });
   const read = () => w.view("view.pipeline", { pipelineId: "development" });
@@ -197,10 +216,11 @@ describe("конвейер владельца", () => {
         builtin: null,
         builtinGaps: [],
         pipelines: [
-          { pipelineId: "existing-project", name: "Знакомство с проектом", state: "active", version: 1, stageCount: 7, activeRuns: 0, builtinNewer: false },
+          { pipelineId: "existing-project", name: "Знакомство с проектом", state: "active", version: 1, stageCount: 8, activeRuns: 0, builtinNewer: false },
           { pipelineId: id, name: "Мой 2", state: "active", version: 2, stageCount: 2, activeRuns: 0, builtinNewer: false },
           { pipelineId: "new-project", name: "Новый проект", state: "active", version: 1, stageCount: 8, activeRuns: 0, builtinNewer: false },
           { pipelineId: "development", name: "Разработка", state: "active", version: 1, stageCount: 5, activeRuns: 0, builtinNewer: false },
+          { pipelineId: "project-scheme", name: "Схема проекта", state: "active", version: 1, stageCount: 1, activeRuns: 0, builtinNewer: false },
         ],
       },
     });
@@ -227,7 +247,7 @@ describe("конвейер владельца", () => {
     expect(issuesOf(await w.command("pipeline.create", body("Мой", { stages: [same, owner] })))).toEqual([
       "rejected", "pipeline_invalid", [{ stage_key: "write", field: "verify.0.model", code: "verifier_same_model" }],
     ]);
-    expect(sql(w.h).all("SELECT id FROM pipeline ORDER BY id")).toEqual([{ id: "development" }, { id: "existing-project" }, { id: "new-project" }]);
+    expect(sql(w.h).all("SELECT id FROM pipeline ORDER BY id")).toEqual([{ id: "development" }, { id: "existing-project" }, { id: "new-project" }, { id: "project-scheme" }]);
   });
 
   it("чужая версия, занятое имя и неизвестный конвейер — отказы своими кодами", async () => {
@@ -313,7 +333,7 @@ describe("шаг качества и встроенная редакция", () 
     const verify = [{ ...quality, by_language: { [language]: { complexity: 15 } } }, ...work.verify];
     const made = await w.command("pipeline.create", body("Ворота", { stages: [{ ...work, verify }, owner] }));
     expect(issuesOf(made)).toEqual(["rejected", "pipeline_invalid", [{ stage_key: "write", field: "verify.0.by_language", code: "shape_invalid" }]]);
-    expect(sql(w.h).all("SELECT version FROM pipeline_version")).toEqual([{ version: 1 }, { version: 1 }, { version: 1 }]);
+    expect(sql(w.h).all("SELECT version FROM pipeline_version")).toEqual([{ version: 1 }, { version: 1 }, { version: 1 }, { version: 1 }]);
   });
 
   it("при исчезновении прежней модели новая встроенная редакция сохраняется на нынешней модели того же семейства", async () => {

@@ -3,6 +3,10 @@ import { hasOpenProposal, damagedChange } from "../../core/storage/applied-pipel
 // слияние на машине репозитория, затем команда с его исходом — отказ слияния пишется отказом команды, а не «ok». Пока
 // отметка стоит, исход неизвестен: перед любой следующей командой заявки и на такте вершина сверяется по репозиторию.
 import { z } from "zod";
+import { randomUUID } from "node:crypto";
+import { recordSchemeConflictIdeas } from "../../core/application/scheme-conflict-ideas.ts";
+import { draftContract } from "../../core/planning/contract.ts";
+import { addRequirement } from "../../core/planning/requirements.ts";
 import { BRANCH_KEPT, branchMissing, failedMerge, hostUnavailable, settled, shownChanged, type Accepted, type Settled } from "../../core/application/ops/pipeline-accept.ts";
 import { RUN_ACCEPT_PAYLOAD } from "../../core/application/ops/pipeline-run.ts";
 import { operationError } from "../../core/application/errors.ts";
@@ -55,6 +59,13 @@ const stamp = (context: TransportsContext) => ({ actor: "owner", now: context.cl
 const write = (context: TransportsContext, work: (tx: Tx) => void) => context.storage.uow.run(work);
 const runOf = (context: TransportsContext, campaign: string) => context.storage.uow.read((reader) => readRun(reader, campaign));
 
+function finishMerged(context: TransportsContext, tx: Tx, campaign: string): void {
+  const by = stamp(context);
+  const conflicts = pipelineRunsPort.finish(tx, campaign, "merged", by);
+  recordSchemeConflictIdeas(tx, { nodeId: context.nodeId, runs: pipelineRunsPort, contract: { draft: draftContract, addRequirement }, newId: randomUUID },
+    campaign, conflicts, by.now);
+}
+
 const changeDamaged = (context: TransportsContext, campaign: string) =>
   context.storage.uow.read(reader => damagedChange(reader, campaign)) !== undefined;
 
@@ -96,7 +107,7 @@ async function settle(flow: Flow, context: TransportsContext, campaign: string):
     const sameClaim = current.merging_head === claimed && mergeUntil(tx, campaign) === until;
     const closed = current.state === "stopped" || current.result === "branch_kept";
     if (!sameClaim && !(merged && closed && current.result_head === claimed && current.merging_head === null)) return false;
-    if (merged) pipelineRunsPort.finish(tx, campaign, "merged", stamp(context));
+    if (merged) finishMerged(context, tx, campaign);
     else {
       markMerging(tx, campaign, null);
       if (current.state === "stopped") touchRun(tx, campaign);

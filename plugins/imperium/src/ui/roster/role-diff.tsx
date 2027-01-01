@@ -48,15 +48,21 @@ export function RoleComparison({ t, current, previous }: {
     { label: "roster.role.instructions", lines: textDiff(other.instructions, current.instructions) },
     { label: "roster.resources.skills", lines: selectionDiff(other.selected.skills, current.selected.skills) },
     { label: "roster.resources.servers", lines: selectionDiff(other.selected.servers.map(serverName), current.selected.servers.map(serverName)) },
-  ] as const, [current, other]);
+    { label: "roster.toolset.bridge", lines: selectionDiff(other.bridge ?? [], current.bridge ?? []) },
+    { label: "roster.toolset.builtins", lines: selectionDiff(other.builtins ?? [], current.builtins ?? []) },
+    { label: "roster.toolset.strict", lines: (other.strict ?? false) === (current.strict ?? false) ? [] :
+      [current.strict ? t("roster.toolset.strict") : t("roster.toolset.all")] },
+  ] as const, [current, other, t]);
   if (other === undefined) return null;
   return <section data-part="role-diff">
     <label data-part="field">
       <span>{t("roster.role.compare")}</span>
       <select value={String(other.version)} onChange={(event) => pick(event.currentTarget.value)}>
-        {previous.map(({ version }) => <option key={version} value={version}>{t("roster.version", { revNo: version })}</option>)}
+        {previous.map(({ version, toolsetOrigin }) => <option key={version} value={version}>{t("roster.version", { revNo: version })}
+          {toolsetOrigin === "default" && ` · ${t("roster.toolset.defaultVersion")}`}</option>)}
       </select>
     </label>
+    {current.toolsetOrigin === "default" && <p data-part="muted">{t("roster.toolset.defaultVersion")}</p>}
     {groups.filter((group) => group.lines.length > 0).map(({ label, lines }) => <div key={label}>
       <strong>{t(label)}</strong>
       <ul>{lines.map((line, index) => <li key={index}>{line}</li>)}</ul>

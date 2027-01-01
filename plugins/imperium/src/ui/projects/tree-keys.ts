@@ -39,9 +39,9 @@ function treeKey(tree: Tree, item: Item, key: string): boolean {
 }
 
 /** Roving tabindex, collapsed nodes and the selection of a project through the store. */
-export function useTree(groups: readonly NodeGroup[], store: UiStore) {
+export function useTree(groups: readonly NodeGroup[], store: UiStore, initial = "all") {
   const [closed, setClosed] = useState<ReadonlySet<string>>(new Set());
-  const [current, setCurrent] = useState("all");
+  const [current, setCurrent] = useState(initial);
   const [refused, setRefused] = useState(false);
   const elements = useRef(new Map<string, HTMLElement>());
   const items = itemsOf(groups, closed);

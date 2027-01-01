@@ -93,6 +93,66 @@ it("предпросмотр без записи, импорт пережива�
   expect(saved(restarted)).toEqual({ n: 0 });
 });
 
+it("переносит сводку проверки в историческую заявку", async () => {
+  const h = host();
+  await start(h, { presence: exportPresence });
+  seed(h, "checked", "Проверенная заявка");
+  sql(h).run("INSERT INTO project(id,name,created_at,updated_at,created_by) VALUES ('p','Стенд',1,1,'seed')");
+  sql(h).run("UPDATE campaign SET project_id='p' WHERE id='checked'");
+  sql(h).run("INSERT INTO task(id,campaign_id,project_id,title,phase,availability,created_at,updated_at,created_by) VALUES ('card','checked','p','Карточка','review','runnable',1,1,'seed')");
+  sql(h).run("INSERT INTO check_run(run_id,task_id,attempt_id,run_no,command_id,simulated,complete,version_sources_json,created_at,updated_at,created_by) VALUES ('check','card','attempt',1,'cmd',0,0,'{}',1,1,'seed')");
+  sql(h).run("INSERT INTO check_result(run_id,criterion_id,criterion_version,criterion_text,result,created_at,updated_at,created_by) VALUES ('check','k1',1,'Тесты','fail',1,1,'seed')");
+  const digest = { tool: "vitest", unit: "tests", passed: 5, failed: 1, skipped: 0, warnings: null,
+    failures: [{ name: "Пустой ответ", text: "Ожидался объект, получен null" }], more: [], hidden: 0, lines: 30 };
+  sql(h).run("INSERT INTO check_command_output(run_id,criterion_id,command,exit_code,timed_out,tail,duration_ms,digest_json,created_at,updated_at,created_by) VALUES ('check','k1','npm test',1,0,'Подробный хвост',40,?,1,1,'seed')", [JSON.stringify(digest)]);
+  const content = await file(h, "checked");
+  expect(JSON.parse(content).requests[0].checkResults).toMatchObject([{ digest: {
+    tool: "vitest", passed: 5, failed: 1, failures: [{ name: "Пустой ответ", text: "Ожидался объект, получен null" }],
+  } }]);
+  await h.unload();
+  const archive = host();
+  await start(archive, { presence: exportPresence });
+  const { token, preview } = await upload(archive, content);
+  expect(await apply(archive, token, preview)).toEqual({ ok: true, value: { imported: 1, skipped: 0 } });
+  expect(await archive.callRpc("import.read", { id: "checked" })).toMatchObject({ ok: true, value: {
+    checkResults: [{ digest: { passed: 5, failed: 1, failures: [{ name: "Пустой ответ", text: "Ожидался объект, получен null" }] } }],
+  } });
+});
+
+it("переносит снимок правил и их проверки только в историю", async () => {
+  const source = host();
+  await start(source, { presence: exportPresence });
+  seed(source, "rule-run", "Проверки правил");
+  const db = sql(source);
+  const head = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+  db.run(`INSERT INTO pipeline_run (campaign_id,pipeline_id,branch,state,rules_json,created_at,updated_at,created_by)
+    VALUES ('rule-run','p0','fixture','stopped',?,1,1,'seed')`, ['[{"id":"rule-a","text":"Проверять зависимости","command":"make lint"}]']);
+  db.run("INSERT INTO meta(key,value,created_at,updated_at,created_by) VALUES ('pipeline:whole-check:rule-run',?,1,1,'seed')", [JSON.stringify({
+    runId: "rule-run", candidateHead: head, outcome: "pass", checks: [], ruleChecks: [{
+      command: "make lint", ids: ["rule-a"], outcome: "preexisting",
+      candidate: { head, exitCode: 1, summary: "Ошибка зависимости" },
+      baseline: { head: "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", exitCode: 1, summary: "Ошибка до заявки" },
+    }],
+  })]);
+  const content = await file(source, "rule-run");
+  const expected = {
+    rules: [{ id: "rule-a", text: "Проверять зависимости", command: "make lint" }],
+    ruleChecks: [{ ids: ["rule-a"], command: "make lint", outcome: "preexisting",
+      candidate: { head: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", exitCode: 1, summary: "Ошибка зависимости" },
+      baseline: { head: "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", exitCode: 1, summary: "Ошибка до заявки" } }],
+  };
+  expect(JSON.parse(content).requests[0]).toMatchObject(expected);
+  await source.unload();
+
+  const archive = host();
+  await start(archive, { presence: exportPresence });
+  const { token, preview } = await upload(archive, content);
+  expect(await apply(archive, token, preview)).toEqual({ ok: true, value: { imported: 1, skipped: 0 } });
+  expect(await archive.callRpc("import.read", { id: "rule-run" })).toMatchObject({ ok: true, value: expected });
+  expect(sql(archive).get("SELECT count(*) AS n FROM project_rule")).toEqual({ n: 0 });
+  expect(sql(archive).get("SELECT count(*) AS n FROM pipeline_run")).toEqual({ n: 0 });
+});
+
 it("без действующего допущенного свидетельства интерфейса импорт после предпросмотра не пишет", async () => {
   const source = host();
   await start(source, { presence: exportPresence });
@@ -307,4 +367,25 @@ it("карта в прежнем проектном экспорте не мен
   const second = await upload(target, legacy);
   expect(second.preview).toMatchObject({ ok: true, value: { totals: { new: 1, present: 1, conflict: 0 } } });
   expect(await apply(target, second.token, second.preview)).toEqual({ ok: true, value: { imported: 1, skipped: 1 } });
+});
+
+
+it("экспортирует режим заявки в исторический снимок, импорт не создаёт исполнение", async () => {
+  const h = host();
+  await start(h, { presence: exportPresence });
+  const db = sql(h);
+  seed(h, "invoice-history", "История изменений счетов");
+  db.run(`INSERT INTO pipeline_run (campaign_id,pipeline_id,version,branch,state,finish_started,created_at,updated_at,created_by)
+    VALUES ('invoice-history','fixture',1,'imperium/invoice-history','running',1,1,1,'seed')`);
+  const content = await file(h, "invoice-history");
+  expect(JSON.parse(content).requests[0].run).toMatchObject({ state: "running", finishStarted: true });
+  await h.unload();
+  const other = host();
+  await start(other, { presence: exportPresence });
+  const { token, preview } = await upload(other, content);
+  expect(await apply(other, token, preview)).toEqual({ ok: true, value: { imported: 1, skipped: 0 } });
+  expect(await other.callRpc("import.read", { id: "invoice-history" }))
+    .toMatchObject({ ok: true, value: { run: { state: "running", finishStarted: true } } });
+  expect(sql(other).get("SELECT count(*) AS n FROM pipeline_run")).toEqual({ n: 0 });
+  expect(sql(other).get("SELECT count(*) AS n FROM outbox")).toEqual({ n: 0 });
 });

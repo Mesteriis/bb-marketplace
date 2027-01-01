@@ -45,7 +45,7 @@ function world(legacyBy?: "imperium" | "owner") {
     seedLaunchWorld(tx);
     if (legacyBy !== undefined) {
       const { definition } = existingProjectPipeline(model_id => ({ provider_id: "claude-code", model_id }));
-      const stages = definition.stages.filter(stage => stage.key !== "ex-merge");
+      const stages = definition.stages.filter(stage => stage.key !== "ex-merge" && stage.key !== "ex-scheme");
       const previous = legacyBy === "imperium" ? { ...definition, stages }
         : { stages: stages.map(stage => stage.key === "ex-split" ? { ...stage, title: "Моя разметка" } : stage), limits: { cards: 120, runHours: 12 } };
       tx.run("INSERT INTO pipeline (id, name, state, head_version, seq, created_at, updated_at, created_by) VALUES ('existing-project', 'Знакомство с проектом', 'active', 1, 1, 1, 1, 'imperium')");
@@ -109,7 +109,7 @@ describe("знакомство в хранилище и драйвере", () =>
     await drive(ports(record), id);
     expect(record).toHaveBeenCalledTimes(1);
     expect(readRunView(db.port, id, () => true, 2_000)?.stages.map(({ key, state }) => [key, state])).toEqual([
-      ["ex-split", "done"], ["ex-read", "done"], ["ex-map", "done"],
+      ["ex-split", "done"], ["ex-read", "done"], ["ex-map", "done"], ["ex-scheme", "skipped"],
       ["ex-review", "skipped"], ["ex-recheck", "skipped"], ["ex-merge", "skipped"], ["ex-record", "done"],
     ]);
     expect(readRun(db.port, id)).toMatchObject({ state: "done", stage_key: "ex-record", result: "branch_kept", wait_reason: null, ended_at: 2_000 });

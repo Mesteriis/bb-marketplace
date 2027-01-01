@@ -28,10 +28,42 @@ describe("существенная развилка в файле требова
       .toMatchObject({ ok: true, assumptions: ["- Сохранил порядок полей"] });
   });
 
+  it("номер требования числом, строкой и с буквой значит одно и то же, уровень доказательства принимается", () => {
+    const patch = (id: unknown, expected: string) => [{ id, title: "Запуск без базы", check: "Остановить базу и открыть адрес", expected, level: "окно" }];
+    const read = parseProductChoices(archive + "\n## Существенный выбор\n\nЗаявка просит два несовместимых поведения.\n\n```json\n" + JSON.stringify([{ ...choice, affectedR: [2],
+      alternatives: [{ ...choice.alternatives[0], patch: patch(2, "Порт закрыт") }, { ...choice.alternatives[1], patch: patch("2", "Видна причина") }] }], null, 2)
+      + "\n```\n\n## Что не входит\n");
+    expect(read).toMatchObject({ kind: "choice", groups: [{ affectedR: ["R2"], alternatives: [
+      { patch: [{ id: "R2", expected: "Порт закрыт", level: "окно" }] }, { patch: [{ id: "R2", expected: "Видна причина", level: "окно" }] }] }] });
+    if (read.kind !== "choice") throw new Error("Выбор не прочитан");
+    const picked = selectedPatches(read.groups, ["team"])!;
+    const written = (level: string) => archive + `### R2 Запуск без базы\nПроверка — Остановить базу и открыть адрес\nОжидается — Видна причина\nДоказательство — ${level}\n`;
+    expect([satisfiesPatches(written("окно"), picked), satisfiesPatches(written("тест"), picked)]).toEqual([true, false]);
+  });
+
+  it.each([
+    [{ affectedR: ["R9"] }, "affectedR называет R9: нет ни в требованиях, ни в поправках"],
+    [{ affectedR: ["девять"] }, "[1].affectedR[1] — номер вида R9"],
+    [{ recommendation: "never" }, "recommendation «never» не совпадает ни с одним id варианта"],
+    [{ reasonKind: "cache" }, "[1].reasonKind — допустимо access, deletion, cost, scenario"],
+    [{ note: "лишнее" }, "[1] — лишние поля note"],
+    [{ alternatives: [choice.alternatives[0], { ...choice.alternatives[1], patch: [{ id: "R1", title: "Архив", check: "Войти", expected: "я".repeat(1501) }] }] },
+      "[1].alternatives[2].patch[1].expected — больше 1500"],
+    [{ alternatives: [choice.alternatives[0], { ...choice.alternatives[1], patch: [{ id: "R3", title: "Архив", check: "Войти", expected: "Виден" }] }] },
+      "вариант team: R3 нет в affectedR"],
+  ])("называет точное место ошибки %#", (bad, detail) => {
+    expect(parseProductChoices(archive + form([{ ...choice, ...bad }]))).toEqual({ kind: "invalid", detail });
+  });
+
+  it("два блока и битый JSON названы словами", () => {
+    expect(parseProductChoices(archive + form([choice]) + "\n```json\n[]\n```\n")).toEqual({ kind: "invalid", detail: "нужен ровно один блок json, найдено 2" });
+    expect(parseProductChoices(archive + "\n## Существенный выбор\n```json\n[{]\n```\n")).toMatchObject({ kind: "invalid", detail: expect.stringContaining("блок json не разбирается") });
+  });
+
   it("отклоняет вариант, который оставит раздел требований пустым", () => {
     expect(parseProductChoices(archive + form([{ ...choice, alternatives: [
       choice.alternatives[0], { ...choice.alternatives[1], patch: [{ id: "R1", kind: "remove" }] },
-    ] }]))).toEqual({ kind: "invalid" });
+    ] }]))).toMatchObject({ kind: "invalid" });
   });
 
   it("в поручениях аналитика и проверяющего явно учитывается уже данное решение владельца", () => {
@@ -57,7 +89,7 @@ describe("существенная развилка в файле требова
     { alternatives: [choice.alternatives[0], { ...choice.alternatives[1], consequence: choice.alternatives[0]!.consequence }] },
     { alternatives: [choice.alternatives[0], { ...choice.alternatives[1], patch: choice.alternatives[0]!.patch }] },
   ])("возвращает негодное предложение до показа", (bad) => {
-    expect(parseProductChoices(archive + form([{ ...choice, ...bad }]))).toEqual({ kind: "invalid" });
+    expect(parseProductChoices(archive + form([{ ...choice, ...bad }]))).toMatchObject({ kind: "invalid" });
   });
 
   it("собирает независимые развилки в одну форму и требует выбор в каждой", () => {

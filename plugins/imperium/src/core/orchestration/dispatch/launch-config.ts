@@ -12,7 +12,8 @@ import { sha256Hex } from "../../storage/hash-chain.ts";
 import { readSource } from "../../storage/profiles.ts";
 import { typicalRoleDuties } from "../../domain/typical-role-duties.ts";
 import { mapResourceNames } from "../../domain/role-resources.ts";
-import type { AttemptRoleVersion, RoleVersion } from "../../domain/role-versions.ts";
+import { roleToolsetOf, type AttemptRoleVersion, type RoleVersion } from "../../domain/role-versions.ts";
+import { roleProjectPaths } from "../../storage/role-toolset-read.ts";
 import { readRoleVersion } from "../../storage/role-versions.ts";
 import { readRoleSelection } from "../../storage/role-resources.ts";
 import { cleanerOf } from "../../storage/sanitizer.ts";
@@ -173,13 +174,16 @@ function briefRows({ bbProjectId, hostId, permissionMode, revision, task, action
   };
 }
 
-function sourceRole(tx: Tx, revisionId: string): { brief: Pick<BriefRows, "roleResources" | "roleText" | "copiedDuties">; snapshot?: RoleVersion } {
+function sourceRole(tx: Tx, revisionId: string, projectId: string): { brief: Pick<BriefRows, "roleResources" | "roleText" | "copiedDuties">; snapshot?: RoleVersion } {
   const source = readSource(tx, revisionId);
   if (source === undefined) return { brief: {} };
   const snapshot = readRoleVersion(tx, source.roleId);
   if (snapshot === undefined) return { brief: { roleResources: readRoleSelection(tx, source.roleId) } };
+  const paths = snapshot.toolsetOrigin === "default" && (snapshot.typicalRoleId ?? snapshot.roleId) === "imperium-developer"
+    ? roleProjectPaths(tx, projectId) : [];
+  const { skills, servers } = roleToolsetOf(snapshot, paths);
   return { snapshot, brief: {
-    roleResources: snapshot.selected, roleText: { duties: snapshot.duties, instructions: snapshot.instructions },
+    roleResources: { skills, servers }, roleText: { duties: snapshot.duties, instructions: snapshot.instructions },
     ...(snapshot.typicalRoleId === undefined ? {} : { copiedDuties: typicalRoleDuties(snapshot.typicalRoleId) }),
   } };
 }
@@ -196,7 +200,7 @@ export function launchConfig(tx: Tx, input: ConfigInput): ConfigResult {
   const clean = (text: string): string => cleaner?.text(text) ?? text;
   const requirements = input.contractRevId === null ? [] : requirementsOf(tx, input.task.campaign_id, input.contractRevId);
   const criteria = criteriaOf(tx, input.task.id);
-  const role = sourceRole(tx, input.revisionId);
+  const role = sourceRole(tx, input.revisionId, input.task.project_id);
   const selected = role.brief.roleResources && mapResourceNames(role.brief.roleResources, clean);
   const rows = { ...briefRows(input, requirements, criteria), note: returnNote(tx, input.task.id), ...role.brief,
     ...(selected === undefined ? {} : { roleResources: selected }) };

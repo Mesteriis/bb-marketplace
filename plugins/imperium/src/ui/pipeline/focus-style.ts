@@ -9,7 +9,7 @@ export const focusStyle = `
 .ip :is(.if-filter,.if-area) button{text-align:left;border:none}
 .ip :is(.if-filter,.if-area) button[aria-pressed=true]{background:var(--accent)}
 @container(max-width:760px){.ip .if-filter>div{left:0;right:auto}}
-.ip .if-head:has(form){flex-wrap:wrap}
+.ip .if-head{flex-wrap:wrap}
 .if-head button[aria-expanded=false] svg:last-child{transform:rotate(-90deg)}
 .ip .if-view .ip-idea .if-start{padding:.37em .6em;border:0;background:none;color:color-mix(in oklch,var(--timeline-accent) 78%,var(--foreground));font-weight:600}
 .ip .if-view em{justify-self:start;width:fit-content}
@@ -97,7 +97,7 @@ export const focusStyle = `
 .if-bin:last-child{padding-right:0}
 .if-bin+.if-bin{border-left:1px solid var(--line)}
 .if-head{margin-bottom:1em;min-height:2.15em}
-.ip .if-head>button:first-child{flex:1;background:none;border:0;padding:0;font-size:1.1em}
+.ip .if-head>button:first-child{flex:1 0 auto;white-space:nowrap;background:none;border:0;padding:0;font-size:1.1em}
 .if-head button svg:last-child{margin-left:auto;color:var(--soft)}
 .ip .if-head .ip-add{width:auto;padding:.22em .72em;margin:0;border-style:solid}
 .if-work[data-inspect=true] .if-bin:not(:first-child){container:inspector-list / inline-size}

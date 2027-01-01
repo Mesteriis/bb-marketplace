@@ -8,6 +8,7 @@ import { ProfileTrial } from "./profile-trial.tsx";
 import { RoleComparison } from "./role-diff.tsx";
 import { localProjects, ResourceLists, sameSelection, serverName } from "./role-resources.tsx";
 import { rosterCommandsOf, type Outcome } from "./roster-commands.ts";
+import { BridgeControls, ToolsetControls, ToolsetStatus } from "./role-toolset.tsx";
 import type { RosterTranslator } from "./text.ts";
 
 interface Props {
@@ -20,8 +21,9 @@ interface Props {
   readonly fallbackModel?: ModelChoice | undefined;
 }
 
-const initial = ({ roleId, version, duties, instructions, selected }: RoleVersion): RoleEdit =>
-  ({ roleId, expectedVersion: version, duties, instructions, selected });
+const initial = ({ roleId, version, duties, instructions, selected, strict, builtins, bridge }: RoleVersion): RoleEdit =>
+  ({ roleId, expectedVersion: version, duties, instructions, selected,
+    ...(strict === undefined ? {} : { strict }), ...(builtins === undefined ? {} : { builtins }), ...(bridge === undefined ? {} : { bridge }) });
 
 function useRoleEditor({ port, roleId, onCopy }: Props, projectId: string) {
   const [draft, setDraft] = useState<RoleEdit>();
@@ -69,8 +71,17 @@ function useRoleEditor({ port, roleId, onCopy }: Props, projectId: string) {
   return { data, load, failed, busy, draft, edit, submit, copy, result, copied, conflict, takeCurrent };
 }
 
+function sameNames(left: readonly string[] = [], right: readonly string[] = []): boolean {
+  return left.length === right.length && left.every(name => right.includes(name));
+}
+
+function sameToolset(a: Pick<RoleEdit, "selected" | "strict" | "builtins" | "bridge">, b: typeof a): boolean {
+  return (a.strict ?? false) === (b.strict ?? false) && sameNames(a.builtins, b.builtins)
+    && sameNames(a.bridge, b.bridge) && sameSelection(a.selected, b.selected);
+}
+
 const unchanged = (edit: RoleEdit, previous: RoleVersion): boolean =>
-  edit.duties === previous.duties && edit.instructions === previous.instructions && sameSelection(edit.selected, previous.selected);
+  edit.duties === previous.duties && edit.instructions === previous.instructions && sameToolset(edit, previous);
 
 export function RoleEditor(props: Props) {
   const { t, port, linked } = props;
@@ -85,8 +96,9 @@ export function RoleEditor(props: Props) {
     {failed && <ReadFailed t={t} text={t("roster.resources.failed")} retry={load} />}
     {!data && !failed && <p role="status">{t("common.loading")}</p>}
     {data && input && <>
+      <ToolsetStatus t={t} data={data} />
       <RoleFields t={t} data={data} editor={editor} input={input} canCopy={port.copyRole !== undefined} />
-      <RoleCatalog t={t} data={data} input={input} busy={editor.busy} update={editor.edit}
+      <RoleCatalog t={t} data={data} input={input} busy={editor.busy} update={editor.edit} reload={load}
         project={{ id: projectId, choose: setProject, linked }} />
       <ProfileTrial t={t} port={port} input={{ roleId: input.roleId, roleRevision: start?.version, useRolePair: true, models: props.models, model: props.fallbackModel,
         roleText: { duties: input.duties, instructions: input.instructions }, selected: input.selected }} />
@@ -107,8 +119,14 @@ function RoleFields({ t, data, editor, input, canCopy }: {
   const dirty = !unchanged(input, start);
   const tooLong = input.duties.trim().length > ROLE_DUTIES_LIMIT || input.instructions.trim().length > ROLE_INSTRUCTIONS_LIMIT;
   const skipped = start.copiedFrom?.skippedServers ?? [];
+  const defaults = data.defaultToolset === undefined ? undefined : {
+    selected: { skills: data.defaultToolset.skills, servers: data.defaultToolset.servers },
+    strict: data.defaultToolset.strict, builtins: data.defaultToolset.builtins, bridge: data.defaultToolset.bridge,
+  };
   return <>
     <RoleWords t={t} input={input} busy={busy} edit={edit} />
+    {defaults && !sameToolset(input, defaults) &&
+      <Action off={locked} onClick={() => edit({ ...input, ...defaults })}>{t("roster.toolset.defaultOffer")}</Action>}
     {editor.conflict
       ? <ConflictChoice t={t} current={start} waiting={locked} tooLong={tooLong} input={input} editor={editor} />
       : <div data-part="buttons">
@@ -141,21 +159,28 @@ function ConflictChoice({ t, current, waiting, tooLong, input, editor }: {
   </section>;
 }
 
-const resourceSummary = ({ selected }: RoleEdit): string =>
-  [...selected.skills, ...selected.servers.map(serverName)].join(", ") || "—";
+const resourceSummary = ({ selected, bridge }: RoleEdit): string =>
+  [...selected.skills, ...selected.servers.map(serverName), ...(bridge ?? [])].join(", ") || "—";
 
-function RoleCatalog({ t, data, input, busy, update, project }: {
+function RoleCatalog({ t, data, input, busy, update, reload, project }: {
   readonly t: RosterTranslator; readonly data: RoleDetails; readonly input: RoleEdit; readonly busy: boolean;
   readonly update: (next: RoleEdit) => void;
+  readonly reload: () => void;
   readonly project: { readonly id: string; readonly choose: (value: string) => void; readonly linked: ProjectsSnapshot | undefined };
 }) {
   const selected = resourceSummary(input);
-  return <details data-part="role-resource-catalog">
+  return <details data-part="role-resource-catalog" onToggle={event => { if (event.currentTarget.open) reload(); }}>
     <summary data-part="role-resource-summary" title={selected}>{t("roster.resources.title")} · {selected}</summary>
-    <p data-part="note">{t("roster.resources.notice")}</p>
+    <ToolsetControls t={t} input={input} busy={busy} update={update} />
     <Choice t={t} label={t("roster.resources.project")} empty={t("roster.resources.chooseProject")}
       value={project.id} options={localProjects(project.linked)} onChange={project.choose} />
-    <ResourceLists t={t} catalog={data} busy={busy} selected={input.selected} update={(selected) => update({ ...input, selected })} />
+    {data.projectSkill && data.currentVersion.toolsetOrigin === "default" && <p data-part="note">
+      {t("roster.toolset.language", { name: data.projectSkill })}{data.missing?.includes(data.projectSkill) && ` · ${t("roster.resources.notInstalled")}`}
+    </p>}
+    <ResourceLists t={t} compact reload={reload} missing={data.missing} missingServers={data.missingServers}
+      catalog={data} busy={busy} selected={input.selected} update={(selected) => update({ ...input, selected })}>
+      <BridgeControls t={t} tools={data.bridgeTools} selected={input.bridge ?? []} busy={busy} update={bridge => update({ ...input, bridge })} />
+    </ResourceLists>
   </details>;
 }
 

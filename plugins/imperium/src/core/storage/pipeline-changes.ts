@@ -1,3 +1,4 @@
+import { SCHEME_PIPELINE } from "../domain/project-scheme.ts";
 import { INTRODUCTION_PIPELINE } from "../domain/introduction.ts";
 import { z } from "zod";
 import { damagedChange } from "./applied-pipeline-change.ts";
@@ -36,10 +37,10 @@ export function readPipelineChange(reader: SqlReader, runId: string, id: string)
 
 const OPEN = "r.state IN ('running','paused','waiting_owner') AND c.state = 'active'";
 
-/** У знакомства с проектом нет ни требований, ни плана работ: предложение изменения разбирать не с чем. */
+/** Знакомство и составление схемы принимают отчёты по закреплённому процессу. */
 export function changeRunOpen(reader: SqlReader, runId: string): boolean {
   return !damagedChange(reader, runId) && reader.get(`SELECT 1 FROM pipeline_run r JOIN campaign c ON c.id = r.campaign_id
-    WHERE r.campaign_id = ? AND r.pipeline_id <> ? AND ${OPEN}`, [runId, INTRODUCTION_PIPELINE]) !== undefined;
+    WHERE r.campaign_id = ? AND r.pipeline_id NOT IN (?, ?) AND ${OPEN}`, [runId, INTRODUCTION_PIPELINE, SCHEME_PIPELINE]) !== undefined;
 }
 
 interface Receipt {

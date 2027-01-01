@@ -3,6 +3,7 @@ import { saveIntroductionWishes } from "../../storage/pipeline-introduction.ts";
 import { runningCommand } from "../handler-context.ts";
 import type { OperationContext } from "../registry.ts";
 import { IntroductionStartError, type IntroductionOptions, type Inventory, wishLines } from "../../domain/introduction.ts";
+import { composingScheme } from "../../storage/project-scheme.ts";
 import type { Tx } from "../../storage/unit-of-work.ts";
 import { acceptInitialCampaignContract, type ContractTransitions } from "./campaign.ts";
 import { reject, rejectTemporary } from "./codes.ts";
@@ -14,6 +15,7 @@ interface IntroductionStartInput {
   readonly bindingId?: string;
   readonly sourceKey?: string;
   readonly map: boolean;
+  readonly scheme?: boolean;
   readonly review: boolean;
   readonly inventory: Inventory;
   readonly owner: string;
@@ -38,9 +40,11 @@ export function introductionStarter(deps: IntroductionStartDeps) {
       if (bootId === undefined || ctx?.envelope.name !== "project.introduce" || ctx.actor.kind !== "user" ||
           ctx.actor.id !== input.owner || ctx.now !== input.now) return rejectTemporary("introduction_unavailable");
       const { projectId, map, review, inventory, owner, now } = input;
+      if (input.scheme && composingScheme(tx, projectId)) return reject("scheme_already_running");
       const wishes = z.object({ wishes: z.array(z.string()) }).safeParse(ctx.envelope.payload).data?.wishes ?? [];
       try {
         const options = { map, review, commit: inventory.commit, inventory,
+          ...(input.scheme ? { scheme: true } : {}),
           ...(input.bindingId === undefined ? {} : { bindingId: input.bindingId }),
           ...(input.sourceKey === undefined ? {} : { sourceKey: input.sourceKey }),
         };

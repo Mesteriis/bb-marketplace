@@ -40,6 +40,7 @@ export function pipelinePort(
     },
     cardInteractions: (runId, cardId, checking) =>
       read(rpc, "view.card_interactions", { runId, cardId, ...(checking === undefined ? {} : { checking }) }),
+    reviewFindings: (runId, cardId) => read(rpc, "view.run", { runId, findingsFor: cardId }),
     async answerInteraction(answer) {
       try {
         return await answered<InteractionAnswerResult>(rpc, "pipeline.run.answer_interaction", answer);
@@ -63,6 +64,7 @@ export function pipelinePort(
       return runs;
     },
     commit: (runId, proofKey) => read(rpc, "view.run", {runId,proofKey}),
+    liveShot: (runId, shotId) => read(rpc, "view.live_shot", { runId, shotId }),
     async run(runId) {
       const data = await read<Snapshot>(rpc, "view.run", { runId });
       if (

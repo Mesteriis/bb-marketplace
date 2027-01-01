@@ -8,7 +8,7 @@ import { CardIcon, AreaIcon } from "./card-icon.tsx";
 import { Inspector, CardDescription } from "./inspector.tsx";
 import type { ProjectView, ProjectCard, PipelinePort } from "./port.ts";
 import type { UseExecutorThread } from "../right-pane/ports.ts";
-import { focusWords as t, words as w, cardReason, reasons, lanes, states } from "../i18n/ru/pipeline.ts";
+import { finishStartedWords, focusWords as t, words as w, cardReason, reasons, lanes, states } from "../i18n/ru/pipeline.ts";
 import { projectQuestion } from "./question-source.ts";
 
 const tracks = ["work","commands","review","test","merging"] as const;
@@ -53,6 +53,7 @@ export function Focus({pauses,covered,allProjects,group,busy,resume,data,inspect
   }
   function limits(c:ProjectCard) {
     return <>
+      {c.heldForFinishStarted && <small>{finishStartedWords.held}</small>}
       {c.waitingForSlot && <small>{w.waitingForSlot}</small>}
       {c.waitingForMain && <small>{w.waitingForMain(c.waitingForMain)}</small>}
       {c.heldBy && <ProviderLimit provider={c.heldBy}/>}

@@ -31,7 +31,7 @@ describe("посев в настоящем корне", () => {
     // Прежний запуск без Opus и Haiku сохраняет заготовки.
     const before = await installed(false);
     await vi.waitFor(() => expect(sql(before.h).all("SELECT id, head_version FROM pipeline ORDER BY id")).toEqual([
-      { id: "development", head_version: 1 }, { id: "existing-project", head_version: 1 }, { id: "new-project", head_version: 1 },
+      { id: "development", head_version: 1 }, { id: "existing-project", head_version: 1 }, { id: "new-project", head_version: 1 }, { id: "project-scheme", head_version: 1 },
     ]));
     await before.h.unload();
 
@@ -40,8 +40,9 @@ describe("посев в настоящем корне", () => {
       { id: "development", name: "Разработка", head_version: 2 },
       { id: "existing-project", name: "Знакомство с проектом", head_version: 2 },
       { id: "new-project", name: "Новый проект", head_version: 2 },
+      { id: "project-scheme", name: "Схема проекта", head_version: 1 },
     ]));
-    expect(sql(first.h).all("SELECT COUNT(*) AS n FROM agent_role")).toEqual([{ n: 14 }]);
+    expect(sql(first.h).all("SELECT COUNT(*) AS n FROM agent_role")).toEqual([{ n: 15 }]);
     // Профили посев не публикует.
     expect(sql(first.h).all("SELECT 1 FROM agent_profile")).toEqual([]);
     const written = () => WRITTEN.map((query) => sql(first.h).all(query));

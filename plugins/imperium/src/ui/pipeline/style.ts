@@ -55,6 +55,20 @@ export const style = `
 .ip .ip-card>button:hover{background:var(--accent)}
 .ip .ip-card em{font-size:.91em}
 .ip .ip-wait{padding:.75em;color:var(--gold)}
+.ip-project-check{color:var(--foreground);margin-block:.75em}
+.ip-project-check b[data-outcome]{color:var(--gold)}
+.ip-project-check b[data-outcome=pass]{color:var(--green)}
+.ip-project-check b[data-outcome=fail]{color:var(--destructive-text)}
+.ip-project-check dl{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,230px),1fr));gap:.75em;margin:.55em 0 0}
+.ip-project-check dt{color:var(--muted-foreground)}
+.ip-project-check dd{margin:0;min-width:0}
+.ip-project-check pre{color:var(--foreground);font:.94em/1.45 ui-monospace,monospace;white-space:pre-wrap;overflow-wrap:anywhere;overflow:auto;max-height:12em;margin:.25em 0 0;padding:.6em .75em;background:var(--muted);border:1px solid var(--border);border-radius:8px}
+.ip-findings ul{list-style:none;padding:0;margin:.45em 0}
+.ip-findings li{display:grid;gap:.35em;padding:.6em 0}
+.ip-findings li+li{border-top:1px solid var(--border)}
+.ip-findings header{display:flex;align-items:baseline;gap:.3em .65em;flex-wrap:wrap}
+.ip-findings details{color:var(--muted-foreground)}
+.ip-findings details em{color:inherit}
 .ip-question{min-width:0;overflow-wrap:anywhere}
 .ip-question-text,.ip-question legend{white-space:pre-wrap}
 .ip-question fieldset{border:0;padding:0;min-width:0;margin:0 0 .65em}
@@ -91,14 +105,23 @@ export const style = `
 @media(prefers-reduced-motion:no-preference){.ip .ip-card:not([data-flight]){transition:background .16s,border-color .16s}}
 .ip .ip-command summary{display:flex;align-items:center;gap:.55em;padding:.5em .65em;list-style:none}
 .ip .ip-command summary:before{content:"";width:.4em;height:.4em;border:solid currentColor;border-width:1.5px 1.5px 0 0;transform:rotate(45deg);flex:none}
-.ip .ip-command[open] summary:before{transform:rotate(135deg)}
+.ip .ip-command details[open] > summary:before,.ip .ip-command[open] > summary:before{transform:rotate(135deg)}
 .ip .ip-command code{font: .94em/1.45 ui-monospace,monospace;white-space:pre-wrap;overflow-wrap:anywhere;min-width:0}
 .ip .ip-command [role=img]{flex:none;margin-left:auto;color:var(--destructive-text)}
 .ip .ip-command [data-passed=true]{color:var(--green)}
+.ip .ip-command [data-warning=true]{color:var(--gold)}
 .ip .ip-command svg{display:block;width:1.25em;height:1.25em}
 .ip .ip-command .ip-result-label{position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden}
 .ip .ip-command small{margin-block:.45em}
 .ip .ip-command pre{white-space:pre-wrap;overflow-wrap:anywhere}
+.ip .ip-command .ip-check-title{display:flex;flex-wrap:wrap;align-items:baseline;gap:.2em .7em;min-width:0}
+.ip .ip-command .ip-check-title small{margin:0;color:var(--muted-foreground)}
+.ip .ip-command summary:focus-visible{border-radius:.25em}
+.ip .ip-check-failures{padding-inline-start:1.9em;overflow-wrap:anywhere}
+.ip .ip-check-failures li{margin-block:.45em}
+.ip .ip-check-failures pre{margin:.25em 0 .65em}
+.ip .ip-check-tail{margin-block-start:.5em}
+
 ${columnsStyle}
 ${focusStyle}
 `;

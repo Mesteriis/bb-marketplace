@@ -1,11 +1,13 @@
 import { isResearch } from "../../domain/pipeline-research.ts";
-import type { RequirementsParse } from "../../domain/pipeline-requirements.ts";
+import { evidenceLevel, type EvidenceLevel } from "../../domain/live.ts";
+import type { RequirementsFault, RequirementsParse } from "../../domain/pipeline-requirements.ts";
 import type { PipelineDefinition, Stage, WorkStage } from "./types.ts";
 
 const SECTION = /^##\s+Требования(?:\s+#+)?$/;
 const H2 = /^##\s/;
 const ITEM = /^###\s+(R[1-9][0-9]*)(?:\s+(.*))?$/;
 const FIELD = /^(Проверка|Ожидается)(?:\s*[—–:-]\s*|$)(.*)$/;
+const LEVEL = /^Доказательство(?:\s*[—–:-]\s*|$)(.*)$/;
 const FENCE = /^(`{3,}|~{3,})(.*)$/;
 
 /** Код в Markdown остаётся текстом, заголовок внутри блока не начинает пункт. */
@@ -25,10 +27,18 @@ export function* markdown(source: string) {
   }
 }
 
-type Draft = { id: string; title: string; check: string | null; expected: string | null; notes: string[] };
+type Draft = { id: string; title: string; check: string | null; expected: string | null; notes: string[]; level?: EvidenceLevel };
 
-function addLine(item: Draft | undefined, line: string, fieldAllowed: boolean): void {
+function addLine(item: Draft | undefined, line: string, fieldAllowed: boolean): RequirementsFault | undefined {
   if (!item || !line) return;
+  const level = fieldAllowed ? LEVEL.exec(line) : null;
+  if (level) {
+    const read = evidenceLevel.safeParse(level[1]!.trim());
+    if (!read.success || item.level !== undefined) return { ok: false, code: "invalid_level", ids: [item.id],
+      detail: `Допустимые уровни: ${evidenceLevel.options.join(", ")}.` };
+    item.level = read.data;
+    return;
+  }
   const field = fieldAllowed ? FIELD.exec(line) : null;
   const value = field?.[2]?.trim();
   if (value && field?.[1] === "Проверка" && item.check === null) item.check = value;
@@ -44,7 +54,11 @@ export function parseRequirements(source: string): RequirementsParse {
     if (!opened) { opened = heading && SECTION.test(line); continue; }
     if (heading && H2.test(line)) break;
     const match = heading ? ITEM.exec(line) : null;
-    if (!match) { addLine(item, line, heading); continue; }
+    if (!match) {
+      const fault = addLine(item, line, heading);
+      if (fault) return fault;
+      continue;
+    }
     const [, id, rawTitle = ""] = match;
     const title = rawTitle.replace(/(?:^|\s)#+$/, "").trim();
     if (items.has(id!)) return { ok: false, code: "duplicate_requirement", ids: [id!] };

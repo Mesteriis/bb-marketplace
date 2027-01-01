@@ -1,3 +1,4 @@
+import { finishStartedWords } from "../i18n/ru/pipeline.ts";
 import type { ForecastReason, PipelineForecastView, ForecastRunView, ConditionalPosition, ForecastPosition, ForecastPathStep } from "../../core/application/forecast/pipeline-view.ts";
 
 export function duration(ms:number) {
@@ -14,6 +15,7 @@ const roles:Record<string,string>={author:"автора",review:"ревью",tes
 export const stepName=(s?:string)=>roles[s?.split(/[:.\-]/)[0] ?? ""] ?? "шага";
 const reasons:Record<string,string>={
   waiting_owner:"Ждём вашего ответа", returns_exceeded:"Лимит возвратов исчерпан, ждём решения по карточке",
+  finish_started:finishStartedWords.held,
   bb_queue:"Ждёт места в BB", seat_queue:"Ждёт места для запуска",
   pool_busy:"По расчёту нет свободного места", pool_unknown:"Неизвестно, когда освободится место",
   provider_limit:"Лимит провайдера", paused:"Заявка на паузе", no_plan:"Срок появится после плана",

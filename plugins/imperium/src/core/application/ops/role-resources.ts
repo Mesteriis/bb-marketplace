@@ -1,6 +1,7 @@
 import { z } from "zod";
-import { ROLE_RESOURCE_LIMIT, mapResourceNames, mapServerNames, resourceName, roleSelection, sameServer, serverKey, skillNames, type RoleSelection, type ServerPair } from "../../domain/role-resources.ts";
+import { ROLE_SERVER_LIMIT, bridgeNames, mapResourceNames, mapServerNames, resourceName, roleSelection, sameServer, serverKey, skillNames, type RoleSelection, type ServerPair } from "../../domain/role-resources.ts";
 import { roleTexts } from "../../domain/role-versions.ts";
+import { defaultRoleToolset, ROLE_CODE_GRAPH, roleBuiltins } from "../../domain/role-toolset-defaults.ts";
 import { canonicalJson } from "../../storage/hash-chain.ts";
 import { isBuiltinRole } from "../../storage/profiles.ts";
 import { roleResourcesKey } from "../../storage/role-resources.ts";
@@ -16,7 +17,7 @@ const pair = z.strictObject({ plugin_id: resourceName, server_id: resourceName }
   .transform(({ plugin_id, server_id }) => ({ pluginId: plugin_id, serverId: server_id }));
 const selection = z.strictObject({
   skills: skillNames,
-  servers: z.array(pair).max(ROLE_RESOURCE_LIMIT).refine((items) => new Set(items.map(serverKey)).size === items.length),
+  servers: z.array(pair).max(ROLE_SERVER_LIMIT).refine((items) => new Set(items.map(serverKey)).size === items.length),
 });
 const body = selection.extend({ role_id: resourceName, expected: selection });
 
@@ -27,10 +28,11 @@ export const ROLE_RESOURCES_PAYLOAD = wireSelection.extend({ role_id: resourceNa
 export const ROLE_SAVE_PAYLOAD = z.strictObject({
   roleId: resourceName, expectedVersion: z.int().positive(),
   duties: z.string(), instructions: z.string(), selected: wireSelection,
+  strict: z.boolean().optional(), builtins: z.array(z.string()).optional(), bridge: z.array(z.string()).optional(),
 });
 export const ROLE_COPY_PAYLOAD = z.strictObject({ roleId: resourceName, expectedVersion: z.int().positive().optional() });
 
-const save = ROLE_SAVE_PAYLOAD.extend({ selected: selection });
+const save = ROLE_SAVE_PAYLOAD.extend({ selected: selection, builtins: roleBuiltins.optional(), bridge: bridgeNames.optional() });
 export const proposedRoleSave = (raw: unknown) => save.safeParse(raw);
 
 export function addedServers(next: readonly ServerPair[], previous: readonly ServerPair[]): ServerPair[] {
@@ -45,7 +47,9 @@ const journal = ({ roleId, version, hash }: ReturnType<typeof currentVersion>) =
 
 function checkServers(selected: RoleSelection, previous: RoleSelection, approved: readonly ServerPair[]): void {
   for (const item of addedServers(selected.servers, previous.servers)) {
-    if (!approved.some((row) => sameServer(item, row))) reject("server_not_approved", { plugin_id: item.pluginId, server_id: item.serverId });
+    if (!sameServer(item, ROLE_CODE_GRAPH) && !approved.some((row) => sameServer(item, row))) {
+      reject("server_not_approved", { plugin_id: item.pluginId, server_id: item.serverId });
+    }
   }
 }
 
@@ -63,7 +67,9 @@ function updateRoleResources(allowed: () => readonly ServerPair[]): OperationHan
     const previous = currentVersion(ctx, role_id);
     if (canonicalJson(cleanSelection(ctx, expected)) !== canonicalJson(cleanSelection(ctx, previous.selected))) reject("settings_changed");
     checkServers(selected, previous.selected, allowed());
-    const current = saveRoleVersion(ctx.tx, previous, { duties: previous.duties, instructions: previous.instructions, selected: cleanSelection(ctx, selected) }, stamp(ctx));
+    const next = cleanSelection(ctx, selected);
+    const toolsetOrigin = previous.toolsetOrigin === "default" && canonicalJson(next) !== canonicalJson(previous.selected) ? "owner" as const : previous.toolsetOrigin;
+    const current = saveRoleVersion(ctx.tx, previous, { duties: previous.duties, instructions: previous.instructions, selected: next, toolsetOrigin }, stamp(ctx));
     return { entityRefs: [{ type: "setting", id: roleResourcesKey(role_id), rev: 0 }], newRev: current.version, payload: journal(current) };
   };
 }
@@ -78,17 +84,28 @@ export function checkedRoleText(ctx: OperationContext, field: keyof typeof roleT
 
 function saveRole(allowed: () => readonly ServerPair[]): OperationHandler {
   return (ctx) => {
-    const { roleId, expectedVersion, selected, duties, instructions } = parsePayload(save, ctx);
+    const { roleId, expectedVersion, selected, duties, instructions, strict, builtins, bridge } = parsePayload(save, ctx);
     requireRev(ctx, "forbidden");
     const previous = currentVersion(ctx, roleId);
     if (previous.version !== expectedVersion) reject("settings_changed");
     checkServers(selected, previous.selected, allowed());
+    const next = cleanSelection(ctx, selected);
+    const settings = { strict: strict ?? previous.strict, builtins: builtins?.slice().sort() ?? previous.builtins, bridge: bridge?.slice().sort() ?? previous.bridge };
     const current = saveRoleVersion(ctx.tx, previous, {
       duties: checkedRoleText(ctx, "duties", duties), instructions: checkedRoleText(ctx, "instructions", instructions),
-      selected: cleanSelection(ctx, selected),
+      selected: next, ...settings, toolsetOrigin: originFor(previous, next, settings),
     }, stamp(ctx));
     return { entityRefs: [{ type: "agent_role", id: roleId, rev: current.version }], newRev: current.version, payload: journal(current) };
   };
+}
+
+function originFor(previous: ReturnType<typeof currentVersion>, selected: RoleSelection,
+  settings: { strict?: boolean | undefined; builtins?: string[] | undefined; bridge?: string[] | undefined }) {
+  const current = { ...selected, ...settings };
+  const before = { ...previous.selected, strict: previous.strict, builtins: previous.builtins, bridge: previous.bridge };
+  if (canonicalJson(current) === canonicalJson(before)) return previous.toolsetOrigin;
+  const defaults = defaultRoleToolset(previous.typicalRoleId ?? previous.roleId);
+  return defaults && canonicalJson(current) === canonicalJson(defaults) ? "default" : "owner";
 }
 
 function copyRole(deps: RosterDeps, allowed: () => readonly ServerPair[]): OperationHandler {
@@ -99,7 +116,7 @@ function copyRole(deps: RosterDeps, allowed: () => readonly ServerPair[]): Opera
     if (expectedVersion !== undefined && source.version !== expectedVersion) reject("settings_changed");
     const builtin = isBuiltinRole(ctx.tx, roleId);
     const { id, ...identity } = copyRoleIdentity(deps, ctx, roleId, builtin);
-    const approved = allowed();
+    const approved = [...allowed(), ROLE_CODE_GRAPH];
     const clean = cleanerOf(ctx.tx);
     const skippedServers = mapServerNames(addedServers(source.selected.servers, approved), (text) => clean?.text(text) ?? text);
     const servers = source.selected.servers.filter((item) => approved.some((row) => sameServer(item, row)));
@@ -107,6 +124,7 @@ function copyRole(deps: RosterDeps, allowed: () => readonly ServerPair[]): Opera
       ...identity, roleId: id, version: 1,
       duties: checkedRoleText(ctx, "duties", source.duties), instructions: checkedRoleText(ctx, "instructions", source.instructions),
       selected: cleanSelection(ctx, { skills: source.selected.skills, servers }),
+      strict: source.strict, builtins: source.builtins, bridge: source.bridge, toolsetOrigin: source.toolsetOrigin,
       typicalRoleId: builtin ? roleId : source.typicalRoleId, copiedFrom: { roleId, version: source.version, skippedServers },
     }, stamp(ctx));
     return {

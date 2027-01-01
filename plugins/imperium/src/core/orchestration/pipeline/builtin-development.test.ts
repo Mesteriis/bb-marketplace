@@ -39,7 +39,16 @@ describe("конвейер «Разработка»", () => {
   });
 
   it("каждая названная роль есть в перечне ролей", () => {
-    const named = work.flatMap((stage) => [...stage.roles, ...stage.verify.filter((entry) => entry.kind === "agent")]).map((entry) => (entry as { role: string }).role);
-    expect([...new Set(named)].sort()).toEqual(DEVELOPMENT_ROLES.map((role) => role.id).sort());
+    expect(definition.stages.at(-1)).toMatchObject({ kind: "owner", live: {
+      role: "imperium-acceptor", model: { provider_id: "claude-code", model_id: "claude-haiku-5-5" }, returns: 2, cardMinutes: 30,
+    } });
+    const named = definition.stages.flatMap(stage => stage.kind === "owner" ? (stage.live ? [stage.live] : [])
+      : [...stage.roles, ...stage.verify.filter(entry => entry.kind === "agent")]);
+    expect([...new Set(named.map(({ role }) => role))].sort()).toEqual([
+      "imperium-acceptor", "imperium-analyst", "imperium-architect", "imperium-developer", "imperium-lead", "imperium-reviewer", "imperium-tester",
+    ]);
+    expect(DEVELOPMENT_ROLES.map(role => role.id).sort()).toEqual([
+      "imperium-acceptor", "imperium-analyst", "imperium-architect", "imperium-developer", "imperium-lead", "imperium-reviewer", "imperium-tester",
+    ]);
   });
 });

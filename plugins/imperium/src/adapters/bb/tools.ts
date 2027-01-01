@@ -65,10 +65,29 @@ const reply = (result: Result, note?: string): PluginAgentToolResult => ({
   isError: result.status !== "ok" && result.status !== "accepted_pending",
 });
 
+function verdictNextStep({ reason, missing, foreign, repeated, withoutReason, example }: Readonly<Record<string, unknown>>): string | undefined {
+  if (reason === "model_mismatch") return "BB показывает другую модель или поставщика этого треда. Вердикт не принят. Сообщи владельцу о расхождении.";
+  if (reason === "review_new_findings") return `Новые замечания требуют вердикта fail. Пример payload: ${String(example)}`;
+  if (reason === "plan_answers") return [
+    "Исправь payload.planAnswers и повтори вердикт с прежней ревизией.",
+    ...(missing ? [`Ответь по флагам: ${String(missing)}.`] : []),
+    ...(foreign ? [`Убери флаги, которых нет в поручении: ${String(foreign)}.`] : []),
+    ...(repeated ? [`Оставь один ответ на флаг: ${String(repeated)}.`] : []),
+  ].join(" ");
+  if (reason !== "review_answers") return undefined;
+  return [
+    "Исправь payload.answers и повтори вердикт с прежней ревизией.",
+    ...(missing ? [`Нужен ответ fixed или withdrawn по номерам: ${String(missing)}.`] : []),
+    ...(foreign ? [`Убери номера вне открытых замечаний твоего шага: ${String(foreign)}.`] : []),
+    ...(repeated ? [`Оставь один ответ на номер: ${String(repeated)}.`] : []),
+    ...(withoutReason ? [`Укажи, где исправлено или почему снято, для номеров: ${String(withoutReason)}.`] : []),
+    `Пример полей payload: ${String(example)}`,
+  ].join(" ");
+}
+
 /** Отказы, которые исполнитель исправляет в том же ходе: кроме кода — фраза, что сделать. */
 const NEXT_STEP: Readonly<Record<string, (params: Readonly<Record<string, unknown>>) => string | undefined>> = {
-  acceptance_not_permitted: ({ reason }) => reason === "model_mismatch"
-    ? "BB показывает другую модель или поставщика этого треда. Вердикт не принят. Сообщи владельцу о расхождении." : undefined,
+  acceptance_not_permitted: verdictNextStep,
   verdict_required: ({ task }) => `Сначала вынеси вердикт инструментом ${EXECUTOR_TOOLS["review.verify"]} по задаче ${String(task)}, потом сдавайся.`,
   tester_scope: ({ files, restore }) => `Тестировщик только добавляет новые файлы тестов и новые строки в них. Лишнее в твоей копии: ${String(files)}. Выполни из корня копии и повтори вердикт:\n${String(restore)}\nЕсли дело в ошибке продукта или в неверном тесте автора — вынеси вердикт fail с замечанием.`,
 };

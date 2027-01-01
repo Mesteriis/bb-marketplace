@@ -27,8 +27,8 @@ export function requirementChecks(reader: SqlReader, verifyTaskId: string): read
 
 export function normalizedProofs(reader: SqlReader, proofs: readonly RequirementProof[]): RequirementProof[] {
   const clean = cleanerOf(reader as Tx);
-  return proofs.map(({ id, state, command, observed }) => ({
-    id, state, ...(command === undefined ? {} : { command }), observed: clean?.text(observed.trim()) ?? observed.trim(),
+  return proofs.map(({ id, state, command, neighbor, observed }) => ({
+    id, state, ...(command === undefined ? {} : { command }), ...(neighbor === undefined ? {} : { neighbor }), observed: clean?.text(observed.trim()) ?? observed.trim(),
   })).sort((a, b) => a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
 }
 

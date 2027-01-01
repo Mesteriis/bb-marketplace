@@ -15,7 +15,9 @@ const RequirementChange = z.discriminatedUnion("kind", [
 const PositionChange = z.discriminatedUnion("kind", [
   z.strictObject({ kind: z.literal("add"), card: PLAN_CARD, reason: text }),
   z.strictObject({ kind: z.literal("replace"), key: PLAN_CARD.shape.key, card: PLAN_CARD, reason: text }),
-  z.strictObject({ kind: z.literal("remove"), key: PLAN_CARD.shape.key, reason: text, compensation: PLAN_CARD.optional() }),
+  z.strictObject({ kind: z.literal("remove"), key: PLAN_CARD.shape.key, reason: text, compensation: PLAN_CARD.optional(),
+    /** Новая карточка этого же предложения, в которую перешла работа. */
+    into: PLAN_CARD.shape.key.optional() }),
   z.strictObject({ kind: z.literal("compatible"), key: PLAN_CARD.shape.key, reason: text, checks: CheckCommands }),
 ]);
 

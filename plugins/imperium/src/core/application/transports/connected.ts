@@ -6,7 +6,7 @@ import type { CatalogOperation } from "./exposure.ts";
 
 export const CONNECTED = {
   rpc: [
-    "campaign.create", "task.create", "task.assign", "task.transition", "view.filter", "view.history", "project.bind", "project.introduce", "team.limits.set",
+    "campaign.create", "task.create", "task.assign", "task.transition", "view.filter", "view.history", "project.bind", "project.introduce", "project.scheme.compose", "team.limits.set",
     "launch.settings.set", "node.admit_local", "freeze_new", "launch.unfreeze", "request_stop", "criteria.modify", "check.run", "attempt.start",
     "effects.release", "review.verify", "task.accept", "role.create", "role.resources.set", "role.save", "role.copy", "profile.create", "profile.edit", "profile.publish", "profile.validate", "profile.trial",
     // T1552 (D1184): ежедневные кнопки окна. Отмену идущей задачи окно ведёт через остановку.
@@ -36,11 +36,11 @@ export const BACKUP_STARTUP_RPC = ["backup.startup", "backup.retry_startup"] as 
 export const AUXILIARY = [
   "owner.session.context", "owner.confirm.read", "owner.confirm.set", "backup.list", "backup.make", "backup.restore", "export.list", "export.make", "view.workspace", "view.task", "view.attempt_observation", "view.journal",
   "import.begin", "import.chunk", "import.preview", "import.apply", "import.list", "import.read", "import.delete", "request.delete.preview", "request.delete.apply",
-  "view.diagnostics", "projects.list", "projects.candidates", "projects.inventory", "projects.ideas", "projects.map", "projects.map.delete", "projects.map.settings", "projects.code_graph", "view.roles", "view.models",
+  "view.diagnostics", "projects.list", "projects.candidates", "projects.inventory", "projects.ideas", "projects.map", "projects.map.delete", "projects.map.settings", "projects.scheme", "projects.code_graph", "view.project.passport", "project.passport.set", "view.project.rules", "project.rule.save", "view.roles", "view.models",
   "view.team", "view.attention", "view.board", "view.create_targets", "view.assign_options",
   "view.agents", "view.roster_options", "view.role_resources", "view.launch_gate", "view.profile_trial",
   // К8 (T1575): чтения заявок конвейера.
-  "view.runs", "view.run", "view.forecasts", "view.changes", "view.pipelines", "view.pipeline", "view.cards", "view.groups", "view.card_interactions", "pipeline.run.answer_interaction",
+  "view.runs", "view.run", "view.live_shot", "view.forecasts", "view.changes", "view.pipelines", "view.pipeline", "view.cards", "view.groups", "view.card_interactions", "pipeline.run.answer_interaction",
 ] as const;
 
 /** Чтения приёмки 06-1, функций которых ещё нет; к приёмке перечень пуст. */
@@ -93,7 +93,7 @@ export const REVISION_AT_ENTRY: Readonly<Record<"required" | "forbidden" | "none
   forbidden: [
     "task.create", "campaign.create", "role.create", "role.resources.set", "role.save", "role.copy", "profile.create", "profile.validate", "profile.trial", "team.limits.set", "launch.settings.set",
     "node.admit_local", "effects.release", "freeze_new", "launch.unfreeze", "pipeline.run.create", "pipeline.run.delete.selected",
-    "pipeline.create", "pipeline.save", "pipeline.copy", "pipeline.archive", "change.create",
+    "pipeline.create", "pipeline.save", "pipeline.copy", "pipeline.archive", "change.create", "project.scheme.compose",
   ],
   none: ["view.filter", "view.history", "result.report", "project.introduce"],
 };

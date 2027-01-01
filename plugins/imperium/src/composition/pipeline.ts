@@ -8,7 +8,7 @@ import { checkPrepare } from "./checks.ts";
 import { graphCore } from "./graph-core.ts";
 import { launchPrepare, pinExecutor } from "./launch.ts";
 import { orchestrationCore } from "./orchestration-core.ts";
-import { introductionRecord } from "./pipeline-introduction.ts";
+import { introductionRecord, schemeInspection } from "./pipeline-introduction.ts";
 import { pipelineAccept } from "./pipeline-accept.ts";
 import { createPipelineForecastCore } from "./pipeline-forecast-core.ts";
 
@@ -28,6 +28,7 @@ export function createPipelineSection(schedule?: PipelineSchedule): Participant 
       schedule,
       context => createPipelineForecastCore(context.bb),
       introductionRecord,
+      schemeInspection,
     ),
   };
 }

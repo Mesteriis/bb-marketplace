@@ -3,6 +3,8 @@ import type { TransferDoc } from "../../core/domain/transfer-fields.ts";
 import type { RequestSnapshot } from "../../core/domain/request-transfer.ts";
 import { t } from "../i18n/translator.ts";
 import { stateText } from "../right-pane/tab-frame.tsx";
+import { LiveEvidence } from "../pipeline/live-evidence.tsx";
+import type { LiveShotRead } from "../pipeline/port.ts";
 
 function Section({ title, children }: { title: string; children: readonly ReactNode[] }) {
   if (children.length === 0) return null;
@@ -60,12 +62,18 @@ function Results({ data }: { data: RequestSnapshot }) {
 }
 
 /** Снимок не совместим с живыми портами карточки: показываем факты теми же элементами окна, без интерактивного журнала. */
-export function ImportedRequest({ data }: { data: RequestSnapshot }) {
+export function ImportedRequest({ data, liveShot }: { data: RequestSnapshot; liveShot?: LiveShotRead }) {
+  const rows = [...(data.liveReport?.rows ?? [])].sort((a, b) => Number(b.state === "unchecked") - Number(a.state === "unchecked"));
   return <article aria-label={data.request.title}>
     <h3>{data.request.title}</h3>
     {stateText(t("backup.history.mark"))}
     {data.project && <p>{data.project.title}</p>}
     {text(data.request.goal)}
+    <Section title="Живая приёмка">{rows.map(row => <>
+      <b>{row.id} · {{ pass: "Выполнено", fail: "Не сделано", unchecked: "Не проверено" }[row.state]}</b>
+      {row.reason && <p>{row.reason}</p>}
+      <LiveEvidence row={row} runId={data.request.id} read={liveShot}/>
+    </>)}</Section>
     <Planning data={data} />
     <Results data={data} />
   </article>;

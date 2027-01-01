@@ -2,13 +2,14 @@
 // вопросы самих заявок и идеи (заявки в бэклоге). Без `projectId` — все проекты, которые субъекту разрешены. Запросы
 // идут пачкой: их число не растёт с числом заявок и карточек.
 import { mainWaits } from "../../storage/main-thread-wait.ts";
+import { FINISH_STARTED_BLOCKED, FINISH_STARTED_DONE, isFinishStartedPause } from "../../domain/pipeline-launch.ts";
 import { INTRODUCTION_BINDING_LOST } from "../../domain/introduction.ts";
 import { OPEN_CHANGE_CHOICES, OPEN_REQUIREMENT_CHOICES, readActiveChangeChoices } from "../../storage/product-question-read.ts";
 import { limitedProviders, temporaryProvidersByCampaign } from "../../storage/provider-limits.ts";
 import type { SqlReader } from "../../storage/sql-port.ts";
 import { cardRow } from "./pipeline-cards.ts";
 import { readBoardRecords, readFactSets, readRoleNames, readVersionBody, type RunRecord, type VersionBody } from "./pipeline-facts.ts";
-import { ASKING, contextOf, projectsMatching, type Launching, type ProjectReadFilter } from "./pipeline-read.ts";
+import { ASKING, contextOf, finishStartedPauseFields, projectsMatching, type Launching, type ProjectReadFilter } from "./pipeline-read.ts";
 import { runSources } from "./pipeline-source.ts";
 import { choiceWaiting, waitingOf } from "./pipeline-waiting.ts";
 
@@ -57,7 +58,7 @@ function cardsOf(reader: SqlReader, runs: readonly RunRecord[], launching: Launc
 const WAITING_COUNTS = `WITH wanted(id) AS (SELECT campaign_id FROM pipeline_run WHERE state IN ('running','paused','waiting_owner'))
 SELECT projectId, COUNT(*) AS count FROM (
   SELECT a.project_id AS projectId FROM pipeline_run r JOIN campaign a ON a.id = r.campaign_id
-  WHERE r.state IN ('running', 'paused', 'waiting_owner') AND r.wait_reason NOT IN ('cards_waiting', 'main_thread_closed')
+  WHERE r.state IN ('running', 'paused', 'waiting_owner') AND r.wait_reason NOT IN ('cards_waiting', 'main_thread_closed', '${FINISH_STARTED_DONE}', '${FINISH_STARTED_BLOCKED}')
   UNION ALL
   SELECT a.project_id AS projectId FROM pipeline_card c JOIN task t ON t.id = c.task_id
   JOIN pipeline_run r ON r.campaign_id = c.campaign_id JOIN campaign a ON a.id = r.campaign_id
@@ -83,7 +84,7 @@ function boardQuestions(reader: SqlReader, runs: readonly RunRecord[], cards: Re
   return active.flatMap(run => {
     const line = { ...about(run), rev: run.rev };
     const wait = waitingOf(run, null);
-    const own = wait && wait.reason !== "cards_waiting" ? [{ ...line, waiting: wait }] : [];
+    const own = wait && wait.reason !== "cards_waiting" && !isFinishStartedPause(wait.reason) ? [{ ...line, waiting: wait }] : [];
     const card = productCards.get(run.campaign_id);
     const since = choices.get(run.campaign_id);
     const choice = card ?? (since === undefined ? undefined : choiceWaiting(since));
@@ -110,6 +111,6 @@ export function readCardsView(
   const cut = new Set(done.slice(DONE_LIMIT));
   const questions = boardQuestions(reader, runs, cards);
   // Пауза видна и у заявки, где карточек ещё нет.
-  const paused = runs.filter((run) => run.state === "paused").map((run) => ({ ...about(run), rev: run.rev }));
+  const paused = runs.filter((run) => run.state === "paused").map((run) => ({ ...about(run), rev: run.rev, ...finishStartedPauseFields(run) }));
   return { cards: cards.filter((card) => !cut.has(card)), doneTotal: done.length, ideas: ideasOf(reader, runs), paused, questions, now, otherQuestions };
 }

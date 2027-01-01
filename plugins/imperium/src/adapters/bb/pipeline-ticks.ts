@@ -1,3 +1,4 @@
+import { renderDigest } from "../../../assets/imperium-check.mjs";
 import { requestStop } from "../../core/orchestration/stop/request-stop.ts";
 import { INTRODUCTION_PIPELINE } from "../../core/domain/introduction.ts";
 import { activeRequestBinding, introductionBindingId, introductionBindingLost, readIntroductionOptions } from "../../core/storage/pipeline-introduction.ts";
@@ -27,7 +28,7 @@ import { cancelCheckStarts, recordCheckBoot } from "../../core/orchestration/pip
 import { launchSweep, type LaunchSweep } from "../../core/orchestration/pipeline/fair-seats.ts";
 import { PIPELINE_TICK_MS } from "../../core/orchestration/pipeline/stall-rule.ts";
 import { closeAbandonedAttempts } from "../../core/orchestration/pipeline/abandoned-attempts.ts";
-import { supervise, superviseManual, type WatchPorts } from "../../core/orchestration/pipeline/watch.ts";
+import { LAUNCH_ISSUE, settleLaunchIssues, supervise, superviseManual, type WatchPorts } from "../../core/orchestration/pipeline/watch.ts";
 import { startWorkSampling } from "../../core/orchestration/pipeline/work-time.ts";
 import { ACTIVITY_CHANNEL } from "./executor-attention.ts";
 import type { QualityDriverPort } from "../../core/orchestration/pipeline/quality-check.ts";
@@ -40,7 +41,7 @@ import { queueTidy } from "../../core/orchestration/pipeline/tidy.ts";
 import type { RustCorePort } from "../../core/domain/dependencies.ts";
 import type { UnitOfWork } from "../../core/storage/unit-of-work.ts";
 import { safeLog } from "./events.ts";
-import { introductionSource, pipelineBlob, pipelineFile, projectSource, type ProjectSource } from "./pipeline-files.ts";
+import { introductionSource, pipelineBlob, pipelineFile, pipelinePassportFiles, projectSource, type ProjectSource } from "./pipeline-files.ts";
 import { createResultFileVerifier } from "./pipeline-artifacts.ts";
 import { reconcileTidy } from "./tidy-reconcile.ts";
 import { tidyRefs } from "./pipeline-tidy-refs.ts";
@@ -49,16 +50,18 @@ import { pipelineCheckAllowed } from "./pipeline-quality-port.ts";
 import type { TransportsContext } from "./imperium-start.ts";
 import { mainThreads } from "./main-thread.ts";
 import { HostRepoRefusalSchema, repoFactsContract } from "./projects-repo-facts-host.ts";
+import { preparePlanReviewReference } from "./plan-review-reference.ts";
 import { createRequestBranch } from "./request-branch.ts";
 import { retryAlarm } from "./retry-alarm.ts";
 import { rememberedEnvironment } from "../../core/orchestration/pipeline/thread-environment.ts";
-import { turnStates, threadWatchReads } from "./pipeline-thread-reads.ts";
+import { liveTurnEnded, turnStates, threadWatchReads } from "./pipeline-thread-reads.ts";
 import { pipelineUsageBackfill } from "./pipeline-usage.ts";
 import { changeReviewer } from "./pipeline-change-analysis.ts";
 import { pipelineMonitorStarted, pipelinePass, startPipelineMonitor } from "./pipeline-monitor.ts";
 import { drainPipeline, whileLoaded } from "./pipeline-lifetime.ts";
 import { pipelineHostProgress } from "./pipeline-host-progress.ts";
 import { graphJobsOnMachine } from "./code-graph/jobs.ts";
+import { schemeGraphOnMachine } from "./code-graph/scheme-machine.ts";
 import type { SchedulePipeline } from "../../core/ports/pipeline-forecast.ts";
 
 /** Как скоро такт замечает команду владельца или инструмент агента. */
@@ -77,6 +80,7 @@ export interface CommandWiring {
   readonly execute: Execute;
   /** Операции, перед которыми читается хост: у них свой маршрут. */
   readonly routes: Readonly<Record<string, Execute>>;
+  readonly preparePlanReview?: ReturnType<typeof preparePlanReviewReference>;
   readonly stopped?: () => boolean;
   readonly bb?: TransportsContext["bb"];
   now(): number;
@@ -92,11 +96,15 @@ function commandReason(error: Result["error"]): string | undefined {
   return typeof reason === "string" ? reason : undefined;
 }
 
-export function pipelineCommand({ issue, execute, routes, now, stopped, bb }: CommandWiring): DriverPorts["command"] {
+export function pipelineCommand({ issue, execute, routes, now, stopped, bb, preparePlanReview }: CommandWiring): DriverPorts["command"] {
   return async ({ name, scope, payload, commandId, expectedRev, stopped: stepStopped }: DriverCommand): Promise<DriverResult> => {
     if (stopped?.() || stepStopped?.()) return { ok: false, code: "pipeline_unloaded" };
     const issued = issue();
     if (!issued.ok) return { ok: false, code: "permission_denied" };
+    if (name === "attempt.start" && preparePlanReview) {
+      const refused = await preparePlanReview(scope, stepStopped);
+      if (refused || stopped?.() || stepStopped?.()) return { ok: false, code: refused ?? "pipeline_unloaded", retryable: true };
+    }
     const envelope = {
       command_id: commandId, name, scope: scope as CommandScope, payload, ...(expectedRev === undefined ? {} : { expected_rev: expectedRev }),
       issued_at: now(), correlation_id: commandId,
@@ -106,7 +114,8 @@ export function pipelineCommand({ issue, execute, routes, now, stopped, bb }: Co
     const result = await (cancelled === undefined ? run(envelope, issued.evidence) : run(envelope, issued.evidence, cancelled, bb));
     if (result.status === "ok" || result.status === "accepted_pending") return { ok: true, refs: result.entity_refs };
     const reason = commandReason(result.error);
-    return { ok: false, code: result.error?.code ?? result.status, ...(reason === undefined ? {} : { reason }) };
+    return { ok: false, code: result.error?.code ?? result.status, ...(reason === undefined ? {} : { reason }),
+      ...(result.error?.retryable || result.status === "unknown" ? { retryable: true } : {}) };
   };
 }
 
@@ -175,7 +184,7 @@ export function touching(command: DriverPorts["command"], uow: UnitOfWork, touch
 
 function driverPorts(
   context: TransportsContext, routes: CommandWiring["routes"], uow: UnitOfWork, issue: CommandWiring["issue"], core: RustCorePort, log: (error: unknown) => void,
-  stopped: () => boolean, sources: ReadonlyMap<string, ProjectSource>, quality?: QualityDriverPort,
+  stopped: () => boolean, sources: ReadonlyMap<string, ProjectSource>, stopping: AbortSignal, quality?: QualityDriverPort,
 ): DriverPorts {
   const { bb, storage, nodeId, clock, application } = context;
   const branch = createRequestBranch(bb, (threadId) => uow.read((reader) => rememberedEnvironment(reader, threadId)));
@@ -183,7 +192,7 @@ function driverPorts(
     "SELECT bb_project_id FROM project_binding WHERE project_id=? AND node_id=? AND state='active'", [project, nodeId],
   )?.bb_project_id));
   return {
-    core, readFile: pipelineFile(bb), readBlob: pipelineBlob(bb), readIntroductionBlob: pipelineBlob(bb, true),
+    core, readFile: pipelineFile(bb), readBlob: pipelineBlob(bb), readPassportFiles: pipelinePassportFiles(bb), readIntroductionBlob: pipelineBlob(bb, true),
     ...(quality === undefined ? {} : { quality }),
     refusals: new Map(),
     report: log,
@@ -197,7 +206,8 @@ function driverPorts(
       if (!id.ok) throw new Error(id.error.message);
       return id.value;
     },
-    command: touching(pipelineCommand({ issue, execute: (raw, evidence) => application.execute(raw, evidence), routes, now: clock.now, stopped, bb }), uow),
+    command: touching(pipelineCommand({ issue, execute: (raw, evidence) => application.execute(raw, evidence), routes, now: clock.now, stopped, bb,
+      preparePlanReview: preparePlanReviewReference(uow, branch, ordinaryMachine, stopped) }), uow),
     machine(projectId, campaignId) {
       if (campaignId === undefined || uow.read(reader => introductionBindingId(reader, campaignId)) === undefined) return ordinaryMachine(projectId);
       const current = uow.read(reader => !introductionBindingLost(reader, campaignId) &&
@@ -210,13 +220,16 @@ function driverPorts(
       return { authors: executorLimit(reader), reviewers: reviewerLimit(reader), halted: limitedProviders(reader, now, campaign) };
     },
     turnStates: turnStates(bb),
+    liveTurnEnded: liveTurnEnded(bb),
     branch,
+    schemeGraph: schemeGraphOnMachine(context, branch, stopped, stopping),
     wholeCheck: { allowed: pipelineCheckAllowed(context, issue), run: branch.checkResult },
   };
 }
 
 /** Что видно в заявке помимо записей конвейера: задачи карточек и их попытки. Изменилось — их тронули мимо такта. */
-const TASKS = "SELECT c.task_id || ':' || t.rev || ':' || COALESCE(a.execution_state, '') AS mark FROM pipeline_card c JOIN task t ON t.id = c.task_id " +
+const TASKS = `SELECT c.task_id || ':' || t.rev || ':' || COALESCE(a.execution_state, '') AS mark, ${LAUNCH_ISSUE} AS launchIssue
+  FROM pipeline_card c JOIN task t ON t.id = c.task_id ` +
   "LEFT JOIN execution_attempt a ON a.id = t.current_attempt_id WHERE c.campaign_id = ? ORDER BY c.task_id";
 
 /** Способность политики из границы субъекта этого запуска. */
@@ -239,6 +252,7 @@ export const pipelineTicks = (
   schedule: PipelineSchedule = regularSchedule,
   forecast?: (context: TransportsContext) => SchedulePipeline,
   recordIntroduction?: (nodeId: string, newId: () => string) => NonNullable<DriverPorts["introductionRecord"]>,
+  inspectScheme?: (nodeId: string, newId: () => string) => NonNullable<DriverPorts["schemeInspect"]>,
 ) => (boot: TransportsContext): void => {
   if (boot.boundary === undefined || pipelineMonitorStarted(boot)) return;
   let unloaded = false;
@@ -263,8 +277,11 @@ export const pipelineTicks = (
   const issue = issuer(boot.boundary);
   let sampled = false;
   const introductionSources = new Map<string, ProjectSource>();
-  const bound = driverPorts(context, routes, uow, issue, core, log, stopped, introductionSources, quality?.(context, issue, cleanup.signal));
-  const driver = recordIntroduction === undefined ? bound : { ...bound, introductionRecord: recordIntroduction(context.nodeId, bound.newId) };
+  const bound = driverPorts(context, routes, uow, issue, core, log, stopped, introductionSources, cleanup.signal, quality?.(context, issue, cleanup.signal));
+  const driver = { ...bound,
+    ...(recordIntroduction === undefined ? {} : { introductionRecord: recordIntroduction(context.nodeId, bound.newId) }),
+    ...(inspectScheme === undefined ? {} : { schemeInspect: inspectScheme(context.nodeId, bound.newId) }),
+  };
   void driver.quality?.reconcilePerformance?.().catch(log);
   const reaches = createRequestBranch(context.bb);
   const review = { ...driver, branch: { ...driver.branch, ahead: async (...[where, head, branch]: Parameters<DriverPorts["branch"]["ahead"]>) => {
@@ -368,7 +385,7 @@ export const pipelineTicks = (
     const report = (error: unknown) => { outcome(false); log(error); };
     if (!stopped() && stateOf(campaignId) === before) await observedStep(campaignId, () => inChangeOrder(database, campaignId, () => {
       if (!inactive() && stateOf(campaignId) === before) {
-        return drive({ ...ports, report, stopped: inactive }, campaignId, held !== false, timedWait, sweep);
+        return drive({ ...ports, renderCheckDigest: renderDigest, report, stopped: inactive }, campaignId, held !== false, timedWait, sweep);
       }
     }));
     if (stopped()) return;
@@ -458,12 +475,18 @@ export const pipelineTicks = (
     let changed = finished !== seenFinished && finished !== null;
     seenFinished = finished;
     for (const run of live()) {
-      const marks = context.storage.uow.read((reader) => reader.all<{ mark: string }>(TASKS, [run.campaign_id]).map((row) => row.mark).join());
+      const tasks = uow.read(reader => reader.all<{ mark: string; launchIssue: string | null }>(TASKS, [run.campaign_id]));
+      const marks = tasks.map(({ mark, launchIssue }) => `${mark}:${launchIssue ?? ""}`).join();
       const before = seen.get(run.campaign_id);
       // Задачу тронул не такт: окно узнаёт об этом по номеру изменения заявки.
       if (before !== undefined && before.split("|")[1] !== marks) context.storage.uow.run((tx) => touchRun(tx, run.campaign_id));
       const now = `${context.storage.uow.read((reader) => readRun(reader, run.campaign_id))?.seq}|${marks}`;
-      if (before !== now) changed = true;
+      if (before !== now) {
+        if (run.state !== "paused" && tasks.some(task => task.launchIssue !== null) && !uow.read(rd => damagedChange(rd, run.campaign_id))) {
+          settleLaunchIssues(watching, run.campaign_id);
+        }
+        changed = true;
+      }
       seen.set(run.campaign_id, now);
     }
     // Подошёл срок повтора после отказа — проход, хотя в базе ничего не менялось.

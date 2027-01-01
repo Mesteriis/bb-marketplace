@@ -32,10 +32,11 @@ afterEach(() => db.close());
 it("обновляет 21 до 22, сохраняет данные и повторяется без изменений", () => {
   expect(migrate(MIGRATION_DEFS.filter(def => def.version <= 21)).ok).toBe(true);
   project();
-  expect(migrate().ok).toBe(true);
+  const graphMigrations = MIGRATION_DEFS.filter(def => def.version <= 22);
+  expect(migrate(graphMigrations).ok).toBe(true);
   expect(db.port.all("SELECT id,name FROM project")).toEqual([{ id: "p", name: "Стенд" }]);
   expect(db.port.all("SELECT value FROM meta WHERE key = 'schema_version'")).toEqual([{ value: "22" }]);
-  expect(migrate().ok).toBe(true);
+  expect(migrate(graphMigrations).ok).toBe(true);
   expect(db.port.all("SELECT * FROM code_graph")).toEqual([]);
 });
 

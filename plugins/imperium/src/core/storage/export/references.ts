@@ -26,6 +26,7 @@ const maybe = (type: string, id: string | null): Ref[] => id === null ? [] : [{ 
 
 export function missingReferences(one: RequestSnapshot, local = new Set(localReferences(one).map(keyOf))): Ref[] {
   const edges = [
+    ...(one.reviewFindings ?? []).map(({ taskId: id }) => ({ type: "pipeline_card", id })),
     ...one.cards.flatMap(({ parentId }) => maybe("task", parentId)),
     ...one.dependencies.map(({ dependsOn: id }) => ({ type: "task", id })),
     ...one.requirements.flatMap(({ contractId }) => maybe("product_contract_revision", contractId)),

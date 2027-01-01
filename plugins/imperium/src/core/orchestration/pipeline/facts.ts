@@ -1,3 +1,5 @@
+import { commandCheckReport } from "../../domain/check-digest.ts";
+import { AUTHOR_STARTED } from "../../storage/pipeline-started.ts";
 import { currentSpecialist, readSpecialist } from "../../storage/pipeline-specialist.ts";
 // К6 (T1575): факты карточек для шага конвейера — чистое чтение: карточка из хранилища и то, что о её задаче знает ядро.
 // Идёт ли ход треда, база не знает: это называет вызывающий.
@@ -14,8 +16,9 @@ import { readCards } from "./store.ts";
 
 interface TaskState {
   readonly phase: TaskPhase;
+  readonly started: number;
   readonly attempt: ExecutionState | null;
-  readonly dispatched: number;
+  readonly dispatch: string | null;
   readonly thread: string | null;
   readonly seat: SeatObservation | null;
   readonly assignment: string | null;
@@ -24,9 +27,9 @@ interface TaskState {
 }
 
 const TASK = "SELECT t.phase AS phase, a.execution_state AS attempt, a.thread_id AS thread, s.state AS assignment, src.provider_id, src.model_id, " +
-  `${SEAT_READ} AS seat, ` +
-  "EXISTS (SELECT 1 FROM remote_dispatch d WHERE d.attempt_id = a.id AND d.side = 'executor') AS dispatched " +
-  "FROM task t LEFT JOIN execution_attempt a ON a.id = t.current_attempt_id LEFT JOIN assignment s ON s.id = t.current_assignment_id " +
+  `${SEAT_READ} AS seat, (${AUTHOR_STARTED}) AS started, ` +
+  "(SELECT d.state FROM remote_dispatch d WHERE d.attempt_id = a.id AND d.side = 'executor') AS dispatch " +
+  "FROM pipeline_card c JOIN task t ON t.id = c.task_id LEFT JOIN execution_attempt a ON a.id = t.current_attempt_id LEFT JOIN assignment s ON s.id = t.current_assignment_id " +
   "LEFT JOIN agent_profile_revision_source src ON src.revision_id = s.profile_revision_id WHERE t.id = ?";
 
 const assigned = (state: string | null): boolean => state !== null && (LIVE_ASSIGNMENT_STATES as readonly string[]).includes(state);
@@ -67,7 +70,7 @@ export function readCardFacts(reader: SqlReader, campaignId: string, active: Rea
     const report = reports.get(card.task_id);
     const specialist = card.kind === "work" || card.kind === "conflict" ? currentSpecialist(reader, card.task_id) : undefined;
     const used = specialist ?? (card.merge?.outcome === "conflict" ? readSpecialist(reader, card.task_id) : undefined);
-    const after = reader.all<{ id: string }>("SELECT depends_on_task_id AS id FROM task_dependency WHERE task_id = ? ORDER BY rowid", [card.task_id]);
+    const after = reader.all<{ id: string }>("SELECT depends_on_task_id AS id FROM task_dependency WHERE task_id = ? AND kind IS NOT 'discovered_from' ORDER BY rowid", [card.task_id]);
     const checks = reader.all<{ step: number; outcome: "pass" | "fail" | null; report_json: string | null }>(
       "SELECT step, outcome, report_json FROM pipeline_check WHERE task_id = ? AND round = ? ORDER BY step", [card.task_id, card.round],
     );
@@ -75,14 +78,17 @@ export function readCardFacts(reader: SqlReader, campaignId: string, active: Rea
       ...card,
       planOrigin: card.kind === "work" && card.plan_key !== null ? readPlanWorkOrigin(reader, card.task_id) : undefined,
       phase: task.phase,
+      started: task.started === 1,
       attempt: task.attempt,
-      dispatched: task.dispatched === 1,
+      dispatched: task.dispatch !== null,
+      ...(task.dispatch === "spawning" || task.dispatch === "unknown" ? { dispatchPending: true as const } : {}),
       threadKnown: task.thread !== null,
       seatObservation: task.seat ?? "unknown",
       assigned: assigned(task.assignment),
       ...(task.provider_id !== null && task.model_id !== null ? { assignedModel: { provider_id: task.provider_id, model_id: task.model_id } } : {}),
       after: after.map((row) => row.id),
-      runs: Object.fromEntries(checks.map((check) => [check.step, qualityCheckOutcome(check.outcome, check.report_json) ?? "running"])),
+      runs: Object.fromEntries(checks.map((check) => [check.step, check.outcome === "fail" && commandCheckReport(check.report_json)?.preexisting
+        ? "preexisting" : qualityCheckOutcome(check.outcome, check.report_json) ?? "running"])),
       turnActive: active.has(card.task_id) || (task.thread !== null && asked?.has(task.thread) === false),
       gave_up: task.phase === "review" ? (specialist === undefined ? reportFailure(report) : specialistReportFault(report, card.what)) : undefined,
       ...(specialist === undefined ? {} : { specialist: true }),

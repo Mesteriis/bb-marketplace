@@ -11,7 +11,7 @@ import { createHostSql } from "../src/adapters/bb/storage.ts";
 import { imperiumParts } from "../src/composition/root.ts";
 import { computeEventHash, GENESIS_HASH } from "../src/core/storage/hash-chain.ts";
 import { initIdentity } from "../src/core/storage/instance-identity.ts";
-import { MIGRATION_DEFS } from "../src/core/storage/migrations/index.ts";
+import { KNOWN_SCHEMA_VERSION, MIGRATION_DEFS } from "../src/core/storage/migrations/index.ts";
 
 // Системное окно подставлено, команды и миграции идут через настоящий корень.
 afterEach(async () => { await unloadAll(); vi.restoreAllMocks(); removeTempDirs(); });
@@ -193,7 +193,7 @@ it("после отказа сверки транспорт закрыт, пов
   expect([attempts.mock.calls.length, artifacts.mock.calls.length]).toEqual([2, 2]);
   expect(boot.status()).toMatchObject({ outcome: "ready" });
   expect(h.rpcNames()).toContain("backup.list");
-  expect(h.toolNames()).toEqual(["imperium_change_classify", "imperium_idea_add", "imperium_result_report", "imperium_review_verify", "imperium_task_transition"]);
+  expect(h.toolNames()).toEqual(["imperium_architecture", "imperium_change_classify", "imperium_idea_add", "imperium_live", "imperium_result_report", "imperium_review_verify", "imperium_task_transition"]);
 });
 
 it("выгрузка во время проверки перед повтором не создаёт копию и не применяет миграции", async () => {
@@ -227,30 +227,55 @@ it("выгрузка во время проверки перед повторо�
   expect(readdirSync(path)).toEqual([]);
 });
 
-it("перед переходом на схему 22 сохраняет схему 19, прежний код видит безопасный режим", async () => {
+it.each([{ from: 19, snapshot: "19" }, { from: 23, snapshot: "23" }])(
+  "перед переходом с $from на текущую схему сохраняет резервную копию, прежний код входит в безопасный режим",
+  async ({ from, snapshot }) => {
   const path = makeTempDir();
   const storage = createStorageHost({ settings: { backupPath: path, backupDaily: false } });
   const sql = createHostSql(storage.storage);
-  const old = MIGRATION_DEFS.filter(({ version }) => version <= 19);
+  const old = MIGRATION_DEFS.filter(({ version }) => version <= from);
   const begun = startStorage({ ...sql, defs: old, now: () => 1, backup: null, quarantine: null, register: () => undefined });
   if (!begun.ok) throw new Error(begun.error.message);
   expect(initIdentity(begun.value.uow, { newId: () => "node-backup", now: () => 1, createdBy: "system" }).ok).toBe(true);
   sql.port.run("INSERT INTO project (id,name,created_at,updated_at,created_by) VALUES ('before-0410','Проект',1,1,'seed')");
   const h = host(storage);
   await start(h);
-  expect(sql.port.get("SELECT value FROM meta WHERE key='schema_version'")).toEqual({ value: "22" });
+  expect(sql.port.get("SELECT value FROM meta WHERE key='schema_version'")).toEqual({ value: String(KNOWN_SCHEMA_VERSION) });
   const { copies } = (await h.callRpc("backup.list", {})).value;
   expect(copies).toHaveLength(1);
   expect(copies[0]).toMatchObject({ compatible: false });
   sql.port.run("ATTACH DATABASE ? AS held_copy", [join(path, copies[0].name)]);
   try {
-    expect(sql.port.get("SELECT value FROM held_copy.meta WHERE key='schema_version'")).toEqual({ value: "19" });
+    expect(sql.port.get("SELECT value FROM held_copy.meta WHERE key='schema_version'")).toEqual({ value: snapshot });
     expect(sql.port.get("SELECT name FROM held_copy.project WHERE id='before-0410'")).toEqual({ name: "Проект" });
   } finally { sql.port.run("DETACH DATABASE held_copy"); }
   await h.unload();
   const back = startStorage({ ...sql, defs: old, now: () => 2, backup: null, quarantine: null, register: () => undefined });
-  expect(back.ok && back.value.outcome).toEqual({ status: "safe_mode", schemaVersion: 22, reason: "schema_too_new" });
+  expect(back.ok && back.value.outcome).toEqual({ status: "safe_mode", schemaVersion: KNOWN_SCHEMA_VERSION, reason: "schema_too_new" });
   expect(back.ok && back.value.uow.run(tx => tx.run("DELETE FROM project"))).toMatchObject({ ok: false, error: { code: "safe_mode", reason: "schema_too_new" } });
   expect(sql.port.get("SELECT name FROM project WHERE id='before-0410'")).toEqual({ name: "Проект" });
   expect(sql.port.get("PRAGMA integrity_check")).toEqual({ integrity_check: "ok" });
+});
+
+
+it("режим переживает повторную загрузку и попадает в резервную копию", async () => {
+  const path = makeTempDir();
+  const storage = createStorageHost({ settings: { backupPath: path } });
+  const h = host(storage);
+  const parts = { presence: { available: async () => ({ available: true as const }), confirm: async () => "confirmed" as const } };
+  await start(h, parts);
+  const port = sql(h);
+  port.run("INSERT INTO campaign (id,title,state,created_at,updated_at,created_by) VALUES ('invoice','История счетов','active',1,1,'seed')");
+  port.run(`INSERT INTO pipeline_run (campaign_id,pipeline_id,version,branch,state,finish_started,created_at,updated_at,created_by)
+    VALUES ('invoice','fixture',1,'imperium/invoice','running',1,1,1,'seed')`);
+  expect(await h.callRpc("backup.make", {})).toEqual({ ok: true });
+  const copy = (await h.callRpc("backup.list", {})).value.copies[0].name;
+  await h.unload();
+  const restarted = host(storage);
+  await start(restarted, parts);
+  const reopened = sql(restarted);
+  expect(reopened.get("SELECT state,finish_started FROM pipeline_run WHERE campaign_id='invoice'")).toEqual({ state: "running", finish_started: 1 });
+  reopened.run("UPDATE pipeline_run SET state='stopped',finish_started=0 WHERE campaign_id='invoice'");
+  expect(await restarted.callRpc("backup.restore", { name: copy })).toEqual({ ok: true });
+  expect(reopened.get("SELECT state,finish_started FROM pipeline_run WHERE campaign_id='invoice'")).toEqual({ state: "paused", finish_started: 0 });
 });

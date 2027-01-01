@@ -1,3 +1,4 @@
+import { requestTextBytes } from "./live.ts";
 import { MAX_PROJECT_MAP_BYTES, projectMapShape } from "../../domain/introduction-map.ts";
 import { cleanExportStrings, portableText } from "./clean.ts";
 import type { Cleaner } from "../sanitizer.ts";
@@ -36,7 +37,7 @@ export async function encodeExport(
     else {
       const encoded = canonicalJson(safe);
       const bytes = size(encoded);
-      if (bytes > MAX_REQUEST_BYTES) skipped.push({ id: safe.request.id, title: safe.request.title, reason: "Размер заявки превышает 8 МиБ." });
+      if ((safe.liveShots === undefined ? bytes : requestTextBytes(safe)) > MAX_REQUEST_BYTES) skipped.push({ id: safe.request.id, title: safe.request.title, reason: "Размер заявки превышает 8 МиБ." });
       else { values.push(encoded); total += bytes; }
     }
     if (total > MAX_EXPORT_BYTES) return tooLarge();

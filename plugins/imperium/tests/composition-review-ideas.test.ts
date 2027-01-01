@@ -1,3 +1,7 @@
+import { schemeInspection } from "../src/composition/pipeline-introduction.ts";
+import { recordComposedScheme } from "../src/core/orchestration/pipeline/scheme-compose.ts";
+import { beginGraphJob, finishGraphJob, nextGraphJob, queueGraph, saveGraph } from "../src/core/storage/code-graph.ts";
+import { saveProjectMap } from "../src/core/storage/project-map.ts";
 import { supervise } from "../src/core/orchestration/pipeline/watch.ts";
 import { reviewMergeDocuments } from "../src/core/orchestration/pipeline/introduction-materials.ts";
 import { maskIntroductionReport, parseIntroductionReport, reviewLocations } from "../src/core/orchestration/pipeline/introduction-reports.ts";
@@ -774,4 +778,53 @@ it("секрет на границе укорачивания скрываетс
     expect(saved).not.toContain("ZZZ");
   }
   expect(send("ex-map", { overview: "О", howTo: {}, parts: { "Текст автора": { purpose: null } } })).toMatchObject({ ok: false, field: "parts.?.purpose" });
+});
+
+it("инспектор объясняет отсутствие графа и при повторе не дублирует находки по тем же блокам", () => {
+  const backlog = { nodeId: "n1", newId: () => `inspect-${++ids}`, runs: pipelineRunsPort, contract: contractTransitions };
+  const id = write(tx => startIntroduction(tx, { projectId: "p1", options: { commit, map: true, review: false, scheme: true, inventory }, now: 1_000, by: "owner" }, () => undefined));
+  const scheme = {
+    blocks: [{ key: "a", title: "Приём", purpose: "Принимает", parts: ["source"] }, { key: "b", title: "Хранилище", purpose: "Хранит", parts: ["store"] }],
+    rules: [{ from: "a", to: "b", state: "forbidden" as const, why: "Граница хранения" }],
+  };
+  const sourceKey = "a".repeat(64);
+  accepted(id, "ex-scheme", null);
+  const input = { projectId: "p1", runId: id, stage: "ex-scheme", planRound: 1, now: 2_000, actor: "pipeline" };
+  const inspect = schemeInspection(backlog.nodeId, backlog.newId);
+  write(tx => {
+    seedBuiltin(tx, {
+      catalog: { models: [], unreadable: [] }, templates: DEPARTMENT_TEMPLATES, now: 1, newId: backlog.newId,
+      originNodeId: "n1", grantable: action => isPermissionAction(action) && actionSubjects(action).includes("agent"),
+    }, "development");
+    saveProjectMap(tx, { projectId: "p1", runId: id, bindingId: "b1", sourceKey, commit, now: 1,
+      map: { overview: "Карта", howTo: { build: null, run: null, install: null, check: null }, external: [], unread: [],
+        parts: [
+          { key: "source", title: "Приём", purpose: "Принимает", paths: ["receive.ts"], mainFiles: [], dependsOn: [], tests: [] },
+          { key: "store", title: "Хранилище", purpose: "Хранит", paths: ["save.ts"], mainFiles: [], dependsOn: [], tests: [] },
+        ],
+      },
+    });
+    saveIntroductionReport(tx, { taskId: "ex-scheme", cardRound: 1, planRound: 1, report: scheme, masked: 0 });
+    recordComposedScheme(tx, input, inspect);
+  });
+  const result = () => db.port.get("SELECT what FROM pipeline_card WHERE task_id='ex-scheme'");
+  expect(result()).toEqual({ what: "Схема сохранена. Граф кода недоступен, связи не проверены." });
+  expect(db.port.all("SELECT key FROM meta WHERE key LIKE 'review-idea:%'")).toEqual([]);
+  write(tx => {
+    queueGraph(tx, "p1", commit, 3);
+    const lease = beginGraphJob(tx, nextGraphJob(tx)!, { token: "lease", bindingId: "b1", sourceKey, commit })!;
+    saveGraph(tx, "p1", "ast-bro", { ok: true, commit, files: [{ from: "receive.ts", to: "save.ts", line: 12 }],
+      counts: { files: 2, symbols: 0, edges: 1 }, bytes: 42, ms: 1 }, 4);
+    finishGraphJob(tx, lease);
+    recordComposedScheme(tx, input, inspect);
+  });
+  expect(result()).toEqual({ what: "Схема сохранена. Находок инспектора: 2, новых записей в бэклоге: 2." });
+  const ideas = () => db.port.all<{ title: string; goal: string }>(`SELECT c.title,c.goal FROM campaign c JOIN meta m ON m.key='review-idea:'||c.id ORDER BY c.title`);
+  expect(ideas()).toEqual([
+    { title: "Блок с большинством зависимых блоков: Хранилище", goal: 'Блок с большинством зависимых блоков: Хранилище\n"receive.ts":12 → "save.ts"' },
+    { title: "Запрещённая связь: Приём → Хранилище", goal: 'Запрещённая связь: Приём → Хранилище\n"receive.ts":12 → "save.ts"' },
+  ]);
+  write(tx => recordComposedScheme(tx, input, inspect));
+  expect(result()).toEqual({ what: "Схема сохранена. Находок инспектора: 2, новых записей в бэклоге: 0." });
+  expect(ideas().map(row => row.title)).toEqual(["Блок с большинством зависимых блоков: Хранилище", "Запрещённая связь: Приём → Хранилище"]);
 });

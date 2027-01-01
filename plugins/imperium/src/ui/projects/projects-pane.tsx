@@ -12,7 +12,7 @@ import { useFocusKeeper } from "./focus-keeper.ts";
 import { line, type Look } from "./project-row.tsx";
 import { acceptsAssignments, projectsT, type ProjectsTranslator } from "./server-badge.tsx";
 import { useTree, type TreeState } from "./tree-keys.ts";
-import { itemsOf, groupByNode, hasUnbound, listed, type Row } from "./tree-model.ts";
+import { bindingKey, itemsOf, groupByNode, hasUnbound, listed, type Row } from "./tree-model.ts";
 import { useUnbind } from "./use-unbind.ts";
 
 export { acceptsAssignments, groupByNode };
@@ -86,6 +86,30 @@ const STYLE = `
 [data-testid="projects-list"] [data-part="mark"], [data-testid="projects-list"] [data-part="blocked"] { border: 1px solid var(--border); border-radius: 4px; padding: 0 4px; font-size: 12px; }
 [data-testid="projects-list"] [data-part="work"] { color: var(--muted-foreground); font-size: 12px; }
 [data-testid="projects-list"] [data-part="details"] { display: flex; flex-basis: 100%; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; font-size: 12px; overflow-wrap: anywhere; }
+[data-part="project-passport"], [data-part="project-rules"] { flex-basis: 100%; min-width: 0; display: grid; justify-items: start; gap: 8px; padding-block: 8px; }
+[data-part="project-passport"] dl, [data-part="project-rules"] dl { align-self: stretch; justify-self: stretch; display: grid; grid-template-columns: minmax(7.5em, 34%) minmax(0, 1fr); align-items: baseline; gap: 8px 12px; margin: 0; }
+[data-part="project-passport"] dd, [data-part="project-rules"] dd { margin: 0; min-width: 0; }
+[data-part="project-passport"] dd input, [data-part="project-rules"] dd input { width: 100%; box-sizing: border-box; }
+[data-part="project-passport"] small { display: block; margin-top: 4px; color: var(--muted-foreground); }
+[data-part="passport-toggle"] { display: flex; align-items: center; gap: 6px; }
+@media (max-width: 600px) {
+  [data-part="project-passport"] dl, [data-part="project-rules"] dl { grid-template-columns: minmax(0, 1fr); gap: 4px; }
+  [data-part="project-passport"] dd + dt, [data-part="project-rules"] dd + dt { margin-top: 4px; }
+}
+[data-part="project-rules"] { border-top: 1px solid var(--border); }
+[data-part="project-rules"] [data-part="rule-offer"],
+[data-part="project-rules"] [data-part="active-rules"],
+[data-part="project-rules"] [data-part="rule-editor"] { width: 100%; box-sizing: border-box; min-width: 0; }
+[data-part="rule-offer"] { display: grid; gap: 8px; padding: 8px; border: 1px solid var(--border); border-radius: 4px; background: var(--background); }
+[data-part="rule-offer"] p, [data-part="rule-offer"] ol { margin: 0; }
+[data-part="rule-offer"] ol { padding-inline-start: 20px; }
+[data-part="rule-offer"] li + li { margin-top: 6px; }
+[data-part="project-rules"] code { display: block; min-width: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+[data-part="rule-offer"] li code { color: var(--muted-foreground); }
+[data-part="active-rules"] { display: grid; gap: 8px; padding: 0; margin: 0; list-style: none; }
+[data-part="active-rules"] li { display: grid; gap: 4px; border-bottom: 1px solid var(--border); padding-block-end: 8px; }
+[data-part="rule-actions"] { display: flex; flex-wrap: wrap; gap: 4px 8px; }
+[data-part="rule-editor"] { display: grid; gap: 8px; }
 [data-testid="projects-list"] [data-part="campaigns"] { display: flex; flex-basis: 100%; flex-direction: column; }
 [data-testid="projects-list"] [data-part="commit"] { min-width: 0; overflow-wrap: anywhere; user-select: all; }
 [data-testid="projects-list"] [data-part="stale"], [data-testid="projects-list"] [data-part="refusal"] { margin: 6px 0; padding: 6px 8px; border: 1px solid var(--border); border-radius: 4px; }
@@ -98,6 +122,7 @@ const STYLE = `
 `;
 
 export interface ProjectsPaneProps {
+  readonly detailsBinding?: string | undefined;
   readonly sidebar?: boolean;
   readonly campaign?: Look["campaign"];
   readonly store: UiStore;
@@ -137,8 +162,8 @@ function ListView({ look, tree, status, unbound }: {
 const byProject = (work: readonly ProjectWork[] = []): ReadonlyMap<string, ProjectWork> => new Map(work.map((of) => [of.projectId, of]));
 
 /** A set of keys and the switch of one of them. */
-function useToggled() {
-  const [on, setOn] = useState<ReadonlySet<string>>(new Set());
+function useToggled(initial?: string) {
+  const [on, setOn] = useState<ReadonlySet<string>>(() => new Set(initial ? [initial] : []));
   const toggle = (key: string) => setOn((old) => {
     const next = new Set(old);
     if (!next.delete(key)) next.add(key);
@@ -147,11 +172,11 @@ function useToggled() {
   return [on, toggle] as const;
 }
 
-export function ProjectsPane({ campaign, sidebar, store, port, work, now = Date.now, t = projectsT }: ProjectsPaneProps) {
+export function ProjectsPane({ campaign, sidebar, store, port, work, detailsBinding, now = Date.now, t = projectsT }: ProjectsPaneProps) {
   const [showUnbound, setShowUnbound] = useState(false);
   const { data, status, load } = useProjects(port, store, showUnbound);
   const groups = data === undefined ? [] : groupByNode(data, showUnbound);
-  const grouped = useTree(groups, store);
+  const grouped = useTree(groups, store, detailsBinding ? bindingKey(detailsBinding) : undefined);
   const flat = !!sidebar && data?.nodes.length === 1 && groups.length === 1 && groups[0]!.node.local && groups[0]!.node.linkState === "up";
   const items = flat ? itemsOf(groups, new Set()).filter((item) => !("group" in item)) : grouped.items;
   const tree = flat ? { ...grouped, items, tabbed: items.some(item => item.key === grouped.tabbed) ? grouped.tabbed : "all" } : grouped;
@@ -161,7 +186,7 @@ export function ProjectsPane({ campaign, sidebar, store, port, work, now = Date.
   const selected = useUiValue(store, (s) => s.view.projectId);
   const timeZone = useUiValue(store, (s) => timeZoneOf(s.view));
   const rebind = ({ project, binding }: Row) => dialog.show({ opener: `rebind:${binding.bindingId}`, rebind: project.projectId });
-  const [detailed, toggleDetails] = useToggled();
+  const [detailed, toggleDetails] = useToggled(detailsBinding);
   const look: Look = { flat, campaign, t, now: now(), timeZone, selected, unbind, rebind, work: byProject(work), store, port, detailed, toggleDetails };
   const unbound = data !== undefined && hasUnbound(data) ? { shown: showUnbound, toggle: () => setShowUnbound(!showUnbound) } : undefined;
   // The dialog takes the list's place: no layer over the shell (ADR-0004 §3.2а).

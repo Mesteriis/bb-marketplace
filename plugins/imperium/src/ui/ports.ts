@@ -1,3 +1,6 @@
+import type { ProjectRules, RuleEdit } from "../core/domain/project-rule.ts";
+import type { ProjectPassport } from "../core/domain/project-passport.ts";
+import type { SchemeViewPort } from "./projects/scheme-view.tsx";
 import type { ProjectMapView } from "../core/domain/introduction-map.ts";
 import type { CodeGraphSettingsPort, CodeGraphViewData } from "./code-graph.ts";
 import type { IntroductionFlags, IntroductionPreview } from "../core/domain/introduction.ts";
@@ -173,6 +176,16 @@ export interface ProjectCampaign {
   readonly state: string;
 }
 
+export interface ProjectPassportPort {
+  read(projectId: string): Promise<{ passport: ProjectPassport; editable: boolean }>;
+  save(projectId: string, patch: { check?: string | null; checkOff?: boolean }): Promise<void>;
+}
+
+export interface ProjectRulesPort {
+  read(projectId: string): Promise<ProjectRules & { readonly editable: boolean }>;
+  save(projectId: string, change: RuleEdit): Promise<void>;
+}
+
 /** The port of the project list and its dialog; the operations behind it are P3B-09. */
 export interface ProjectsPort {
   ideas?(): Promise<{ readonly path: string | null; readonly pipelineIds: readonly string[] }>;
@@ -182,6 +195,9 @@ export interface ProjectsPort {
   introduce?(input: IntroduceInput): Promise<ProjectsAnswer>;
   map?(projectId: string): Promise<ProjectMapView & { readonly graph?: CodeGraphViewData }>;
   codeGraph?: CodeGraphSettingsPort;
+  scheme?: SchemeViewPort;
+  passport?: ProjectPassportPort;
+  rules?: ProjectRulesPort;
   mapSettings?(projectId: string, enabled?: boolean): Promise<{ readonly enabled: boolean; readonly editable: boolean }>;
   removeMap?(projectId: string, fingerprint: string): Promise<void>;
   inventory?(bbProjectId: string, flags: IntroductionFlags): Promise<IntroductionPreview>;
@@ -584,6 +600,9 @@ export interface RoleVersionInput {
 
 export interface RoleEdit extends RoleVersionInput, RoleTexts {
   readonly selected: RoleSelection;
+  readonly strict?: boolean;
+  readonly builtins?: readonly string[];
+  readonly bridge?: readonly string[];
 }
 
 export type TrialCheck = { readonly ok: true; readonly hash: string; readonly fingerprint: string; readonly trialId?: string | undefined; readonly warnings?: TrialWarnings | undefined }

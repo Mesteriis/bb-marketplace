@@ -1,9 +1,10 @@
 import { ProjectChoice } from "./project-choice.tsx";
+import { SchemeProposal } from "./scheme-proposal.tsx";
 import { StartField } from "./start-field.tsx";
 import { CurrentPlace } from "./place.ts";
 import { useContext, useLayoutEffect, useState, type ReactNode } from "react";
 import { Decision } from "../kit/decision.tsx";
-import { actions, words as w, errors, editor, resultCommitMissing } from "../i18n/ru/pipeline.ts";
+import { finishStartedWords, actions, words as w, errors, editor, resultCommitMissing } from "../i18n/ru/pipeline.ts";
 import type { Snapshot, Draft, Action } from "./port.ts";
 import type { UseExecutorThread } from "../right-pane/ports.ts";
 
@@ -85,6 +86,8 @@ function RevisionMenu({ data, busy, send, error, useThread, allowed, threadId, c
   }, [place, card, key, dialog, rev, stage, note]);
   const choices = stages.filter((s) => s.state !== "ahead" && s.state !== "skipped" && s.kind !== "owner");
   const target = choices.at(-1);
+  const liveRetry = run.waiting?.reason === "returns_exceeded" && run.waiting.params.cause === "live";
+  const liveRetryStage = liveRetry ? choices.find(({ key }) => key === run.waiting?.params.retryStage) : undefined;
   const submit = async () => {
     if (
       !stale &&
@@ -97,6 +100,8 @@ function RevisionMenu({ data, busy, send, error, useThread, allowed, threadId, c
     if (a === "show_as_is" || a === "allow_protected" || a === "return_protected") return null;
     if (a === "choose") return <ProjectChoice key={a} {...{ data, busy, send, error, retryChoiceRead }} />;
     if (a === "open_thread") return useThread && threadId ? <Thread key={a} useThread={useThread} id={threadId} /> : null;
+    if (a === "repeat" && liveRetry) return liveRetryStage
+      ? <button key={a} disabled={busy} onClick={() => void send(command(data, a, { stage_key: liveRetryStage.key }))}>{w.retry}</button> : null;
     if ((a === "return" || a === "repeat") && !target) return null;
     const accept = a === "accept_merge" || a === "accept_keep";
     return (
@@ -130,6 +135,7 @@ function RevisionMenu({ data, busy, send, error, useThread, allowed, threadId, c
   }
   const survey = canAnswerSurvey(run, allowed, card);
   return (<>
+    {run.schemeProposal && allowed?.includes("accept_merge") && <SchemeProposal proposal={run.schemeProposal} />}
     {changed && allowed?.includes("accept_merge") && <small role="alert">{errors.result_shown_changed}</small>}
     {unverified && <small role="status">{verificationMessage(run)}</small>}
     {survey && <SurveyAnswer key={run.runId + ":" + run.waiting?.since} data={data} busy={busy} send={send} />}
@@ -138,15 +144,12 @@ function RevisionMenu({ data, busy, send, error, useThread, allowed, threadId, c
         allowed.filter((a) => !survey || a !== "resume").map(action)
       ) : run.state === "backlog" ? (
         <StartField item={run} busy={busy} send={send} useThread={useThread}/>
-      ) : run.state === "running" || run.state === "paused" ? (
+      ) : run.state === "running" || run.state === "paused" || run.finishStarted ? (
         <>
-          {run.state === "running" ? (
-            <button disabled={busy} onClick={() => send(command(data, "pause"))}>
-              {w.pause}
-            </button>
-          ) : (
-            action("resume")
-          )}
+          {run.state !== "paused" && <button disabled={busy} onClick={() => send(command(data, "pause"))}>{w.pause}</button>}
+          {run.state === "running" && !run.finishStarted && <button disabled={busy}
+            onClick={() => send(command(data, "pause", { finish_started: true }))}>{finishStartedWords.action}</button>}
+          {(run.finishStarted || run.state === "paused") && action("resume")}
           <details>
             <summary>{w.manage}</summary>
             <div>

@@ -9,17 +9,20 @@ import { checkoutCheckCopy } from "./check-workspace-restore.ts";
 export const resultCopy = z.string().regex(/^imperium-check-[a-zA-Z0-9]{6}$/u);
 export const resultCheck = z.discriminatedUnion("phase", [
   z.strictObject({ ok: z.literal(true), phase: z.literal("prepare"), copy: resultCopy }),
-  z.strictObject({ ok: z.literal(true), phase: z.literal("run"), ...checkCommandsContract.runCheckCommand.output.shape }),
+  z.strictObject({ ok: z.literal(true), phase: z.literal("run"), ...checkCommandsContract.runCheckCommand.output.shape, changedPaths: z.array(z.string().max(4096)).max(40).optional() }),
   z.strictObject({ ok: z.literal(true), phase: z.literal("discard") }),
 ]);
+
+export const PROJECT_CHECK_MS = 30 * 60_000;
 
 type Context = Parameters<ReturnType<typeof createCheckCommandHandlers>["runCheckCommand"]>[1];
 const scratch = (ctx: Context) => ctx.experimental_paths.tempDir ?? ctx.experimental_paths.dataDir;
 const runner = createCheckCommandHandlers();
 const resultRunKey = (repository: string, request: string) => `result-check:${JSON.stringify([repository, request])}`;
 
-export async function prepareResultCopy(place: Place, request: string, head: string, ctx: Context, command: string, launch: GitLaunch) {
-  if (await resolved(place.git.repository, `refs/heads/${place.branch}`) !== head) refuse("branch_moved");
+export async function prepareResultCopy(place: Place, request: string, head: string, ctx: Context, command: string, launch: GitLaunch, baselineOf?: string) {
+  if (await resolved(place.git.repository, `refs/heads/${place.branch}`) !== (baselineOf ?? head)) refuse("branch_moved");
+  if (baselineOf && (await place.git.repository(["merge-base", "--is-ancestor", head, baselineOf])).code !== 0) refuse("branch_moved");
   if (!(await stopCheckRun(ctx.experimental_paths.dataDir, resultRunKey(await realpath(place.repository), request)))) refuse("git_busy");
   const cwd = await mkdtemp(join(scratch(ctx), "imperium-check-"));
   try {
@@ -48,7 +51,16 @@ async function restoreResultCopy(cwd: string, head: string, ctx: Context) {
   return restored.restored ? undefined : failed;
 }
 
-export async function runResultCommand(input: { repository: string; request: string; copy: string; head: string; command: string }, ctx: Context) {
+async function trackedChanges(cwd: string, ctx: Context): Promise<string[] | undefined> {
+  const workspace = await workspaceGit(cwd);
+  if (!workspace) return undefined;
+  const { command, env, prefix } = workspace;
+  const reply = await createGitLaunch()([...prefix, "diff", "--no-ext-diff", "--no-textconv", "--no-renames", "--name-only", "-z", "HEAD", "--"],
+    { command, cwd, env, timeoutMs: 30_000, signal: ctx.signal });
+  return reply.code === 0 ? reply.stdout.split("\0").filter(Boolean).slice(0, 40) : undefined;
+}
+
+export async function runResultCommand(input: { repository: string; request: string; copy: string; head: string; command: string; projectCheck?: true | undefined }, ctx: Context) {
   const { repository, request, copy, head, command } = input;
   const sameRepository = await realpath(repository).catch(() => undefined);
   if (sameRepository === undefined) return failed;
@@ -56,9 +68,10 @@ export async function runResultCommand(input: { repository: string; request: str
   const cwd = join(scratch(ctx), copy);
   const refused = await restoreResultCopy(cwd, head, ctx);
   if (refused !== undefined) return refused;
-  const outcome = await runner.runCheckCommand({ cwd, command, timeoutMs: CHECK_COMMAND_MS }, ctx, key);
+  const outcome = await runner.runCheckCommand({ cwd, command, timeoutMs: input.projectCheck ? PROJECT_CHECK_MS : CHECK_COMMAND_MS }, ctx, key);
   if ((await runner.workspaceHead({ cwd })).head !== head) return changed;
-  return { ok: true as const, phase: "run" as const, ...outcome };
+  const changedPaths = input.projectCheck ? await trackedChanges(cwd, ctx) : undefined;
+  return { ok: true as const, phase: "run" as const, ...outcome, ...(changedPaths === undefined ? {} : { changedPaths }) };
 }
 
 export async function discardResultCopy(copy: string, ctx: Context) {

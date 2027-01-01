@@ -69,6 +69,7 @@ export function Workspace({
   groupProblem,
   all,
   projects,
+  openProjectDetails,
   useThread,
 }: {
   port: PipelinePort;
@@ -77,6 +78,7 @@ export function Workspace({
   groupProblem?: string;
   all?: () => void;
   projects?: ProjectsPort;
+  openProjectDetails?: (id: string) => void;
   useThread?: UseExecutorThread;
 }) {
   const [list, setList] = useState(false);
@@ -195,8 +197,10 @@ export function Workspace({
             reload={ui.reload}
             retryChoiceRead={ui.retryChoiceRead}
             roleAttempt={port.roleAttempt}
+            reviewFindings={port.reviewFindings}
             deletion={port.deletion}
             commit={port.commit}
+            liveShot={port.liveShot}
             key={ui.id}
             data={ui.snapshot}
             stale={lost || ui.failed}
@@ -206,6 +210,7 @@ export function Workspace({
             send={ui.send}
             back={() => ui.open()}
             openRun={ui.open}
+            openProjectDetails={openProjectDetails}
           />
         ) : (
           <button onClick={() => ui.open()}>

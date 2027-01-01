@@ -5,6 +5,7 @@
 import { metaGet } from "./meta-marks.ts";
 import { transitionAttempt } from "../../domain/attempt-machine.ts";
 import { LIVE_ASSIGNMENT_STATES, type BlockReason, type ExecutionState, type TaskAvailability } from "../../domain/vocab.ts";
+import { retiredCardSince } from "../../storage/uncertain-card-launch.ts";
 import type { Tx } from "../../storage/unit-of-work.ts";
 
 export interface CurrentWorkFacts {
@@ -52,7 +53,7 @@ const assignmentIsCurrent = (f: Present): boolean =>
   f.assignment !== null && f.assignment.id === f.response.assignment_id && LIVE_ASSIGNMENT_STATES.includes(f.assignment.state as never);
 const attemptIsOpen = (f: Present): boolean => f.attempt !== null && OPEN_ATTEMPT_STATES.includes(f.attempt.state);
 const epochMatches = (f: Present): boolean => f.assignment !== null && f.assignment.epoch === f.response.epoch;
-const fenceMatches = (f: Present): boolean => f.attempt !== null && f.attempt.fence_epoch === f.response.fence_epoch && f.attempt.fence_attempt === f.response.fence_attempt;
+const fenceMatches = (f: CurrentWorkFacts): boolean => f.attempt !== null && f.attempt.fence_epoch === f.response.fence_epoch && f.attempt.fence_attempt === f.response.fence_attempt;
 
 /** Порядок фиксирован (после `task_not_found`): первая не выполненная проверка и есть причина отказа. */
 const CHECKS: readonly (readonly [LateResponseReason, (f: Present) => boolean])[] = [
@@ -209,6 +210,15 @@ export function stopForModelMismatch(tx: Tx, response: CurrentWorkResponse, now:
   const stop = checkWrite(facts, "task_closed");
   if (!stop.allow) return stop;
   return { allow: true, attemptMoved: moveAttemptState(tx, facts.attempt!, "stopped", now), blockWritten: false };
+}
+
+/** Закрывает только прежнюю попытку по её fence. Текущая работа и блокировки задачи при этом не меняются. */
+export function finishRetiredAttempt(tx: Tx, response: CurrentWorkResponse, to: "failed_infra" | "stopped", now: number): boolean {
+  const facts = readCurrentWorkFacts(tx, response);
+  const attempt = facts.attempt;
+  if (!facts.task || !attempt || attempt.assignment_id !== response.assignment_id || !fenceMatches(facts)
+    || retiredCardSince(tx, attempt.id) === undefined || (to === "failed_infra" && attempt.state !== "unknown")) return false;
+  return moveAttemptState(tx, attempt, to, now);
 }
 
 const DECISION: BlockState = { availability: "waiting_decision", block_reason: "decision_pending" };

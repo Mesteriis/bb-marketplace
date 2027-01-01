@@ -1,4 +1,6 @@
 import type { PluginAgentConfigurationContext, PluginAgentToolContext, PluginAgentToolResult } from "@get-bb/plugin-sdk";
+import { isRoleCodeGraph } from "../../core/domain/role-toolset.ts";
+import { pinnedToolset, readAttemptToolsetObservation } from "../../core/storage/attempt-toolset.ts";
 import { fileUsers } from "../../core/domain/code-graph.ts";
 import { INTRODUCTION_PIPELINE } from "../../core/domain/introduction.ts";
 import { TERMINAL_ATTEMPT_STATES } from "../../core/domain/attempt-machine.ts";
@@ -22,6 +24,8 @@ import { createRequestBranch } from "./request-branch.ts";
 import { registerImperiumTool } from "./tools.ts";
 
 export type { CodeGraphToolPorts, GraphRoute } from "./code-graph-tool-query.ts";
+export { authorized as graphThreadAccess, bindingOf as graphProjectBinding, graphLocation as graphWorkspace, graphRoute,
+  portsOf as graphToolPorts, resolveAt as graphAccessIn, seenCard as graphCardIn, stillReadable as graphStillReadable, unchanged as sameGraphAccess };
 export const CODE_GRAPH_TOOL = "imperium_code_graph";
 
 type HostReads = "source" | "workspace" | "changed";
@@ -64,6 +68,7 @@ type Binding = { id: string; projectId: string; rev: number; sourceRef: string |
 const graphRoute = ({ id, rev }: Binding, bbProjectId: string): GraphRoute => ({ id, rev, bbProjectId });
 type Card = { attemptId: string; projectId: string; campaign: string; hostId: string | null; state: string;
   current: string | null; role: string | null; pipeline: string | null; version: number | null; stage: string | null; kind: string | null;
+  step: number | null;
   fenceEpoch: number; fenceAttempt: number };
 
 const read = createHostReader({ defaultTimeoutMs: 15_000 });
@@ -77,7 +82,7 @@ function bindingOf(reader: SqlReader, nodeId: string, bbProjectId: string) {
 }
 
 const CARD = `SELECT a.id AS attemptId,t.project_id AS projectId,t.campaign_id AS campaign,a.host_id AS hostId,
-  a.execution_state AS state,t.current_attempt_id AS current,c.role,r.pipeline_id AS pipeline,r.version,c.stage_key AS stage,c.kind,
+  a.execution_state AS state,t.current_attempt_id AS current,c.role,r.pipeline_id AS pipeline,r.version,c.stage_key AS stage,c.kind,c.step,
   a.fence_epoch AS fenceEpoch,a.fence_attempt AS fenceAttempt
   FROM execution_attempt a JOIN task t ON t.id=a.task_id
   LEFT JOIN pipeline_card c ON c.task_id=t.id LEFT JOIN pipeline_run r ON r.campaign_id=t.campaign_id`;
@@ -117,6 +122,13 @@ function cardGraphDuty(reader: SqlReader, card: Card): boolean {
   return hasCodeGraphDuty(role, card.kind);
 }
 
+function graphInToolset(reader: SqlReader, attemptId: string): boolean {
+  if (readAttemptToolsetObservation(reader, attemptId)?.state !== "selected") return true;
+  const { selected, legacyBridge } = pinnedToolset(reader, attemptId);
+  return legacyBridge || selected.bridge.some(name => name === CODE_GRAPH_TOOL || (name.endsWith("_") && CODE_GRAPH_TOOL.startsWith(name)))
+    || selected.servers.some(isRoleCodeGraph);
+}
+
 /** При configure тред может ещё числиться незавершённым пуском. При вызове нужна записанная привязка. */
 export function graphConfiguration(context: TransportsContext, ports: CodeGraphToolSource | undefined, seen: PluginAgentConfigurationContext) {
   if (!ports || context.stopping()) return undefined;
@@ -128,7 +140,7 @@ export function graphConfiguration(context: TransportsContext, ports: CodeGraphT
       const available = ports.available?.(reader, binding.projectId, route) ?? hasBuilder(ports.read(reader, binding.projectId, route));
       if (!available) return undefined;
       const card = seenCard(context, reader, seen, binding);
-      if (card === null) return undefined;
+      if (card === null || (card && !graphInToolset(reader, card.attemptId))) return undefined;
       const instructions = card && cardGraphDuty(reader, card) ? CODE_GRAPH_DUTY : undefined;
       return { tool: CODE_GRAPH_TOOL, instructions };
     });
@@ -172,18 +184,25 @@ function portsOf(context: TransportsContext, ports: CodeGraphToolSource): CodeGr
       const changed = await branch.readCopyChangedPaths({ hostId: source.hostId, repository: source.path, request: scope.campaign }, copy.path, commit, { signal });
       return changed.ok ? changed.value : undefined;
     }),
+    schemeBasis: ports.schemeBasis ?? (async (scope, source, copy, signal) => {
+      if (!scope.campaign || source.hostId !== copy.hostId) return undefined;
+      const read = await branch.schemeGraphBasis({ hostId: source.hostId, repository: source.path, request: scope.campaign }, { path: copy.path }, { signal });
+      return read.ok ? read.value : undefined;
+    }),
   };
 }
 
+function resolveAt(context: TransportsContext, reader: SqlReader, threadId: string, projectId: string) {
+  const binding = bindingOf(reader, context.nodeId, projectId);
+  const card = cardOf(reader, context.nodeId, threadId);
+  if (!binding || (card && !cardAllowed(reader, context.nodeId, binding, card))) return undefined;
+  const scope: GraphScope = { projectId: binding.projectId, bbProjectId: projectId,
+    ...(card ? { campaign: card.campaign, hostId: card.hostId } : {}) };
+  return { binding, card, scope };
+}
+
 function resolve(context: TransportsContext, threadId: string, projectId: string) {
-  return context.storage.uow.read(reader => {
-    const binding = bindingOf(reader, context.nodeId, projectId);
-    const card = cardOf(reader, context.nodeId, threadId);
-    if (!binding || (card && !cardAllowed(reader, context.nodeId, binding, card))) return undefined;
-    const scope: GraphScope = { projectId: binding.projectId, bbProjectId: projectId,
-      ...(card ? { campaign: card.campaign, hostId: card.hostId } : {}) };
-    return { binding, card, scope };
-  });
+  return context.storage.uow.read(reader => resolveAt(context, reader, threadId, projectId));
 }
 
 function unchanged(initial: NonNullable<ReturnType<typeof resolve>>, current: ReturnType<typeof resolve>): boolean {
@@ -205,7 +224,11 @@ async function authorized(context: TransportsContext, threads: ThreadsPort, call
   const { environmentId } = thread.value;
   const remembered = access.card && context.storage.uow.read(reader => rememberedEnvironment(reader, threadId));
   if (remembered !== undefined && remembered !== environmentId) return undefined;
-  return { ...access, environmentId };
+  const toolsetCopy = access.card && environmentId && context.storage.uow.read(reader => reader.get(
+    `SELECT 1 FROM meta WHERE key GLOB 'toolset-copy:*'
+      AND json_extract(CASE WHEN json_valid(value) THEN value END,'$.environmentId')=? LIMIT 1`, [environmentId],
+  ) !== undefined);
+  return { ...access, environmentId, toolsetCopy };
 }
 
 type Access = NonNullable<Awaited<ReturnType<typeof authorized>>>;
@@ -214,10 +237,10 @@ type Location = NonNullable<Awaited<ReturnType<CodeGraphToolPorts["source"]>>>;
 
 const samePlace = (a: Location | undefined, b: Location | undefined): boolean => a?.hostId === b?.hostId && a?.path === b?.path;
 
-function ownedCopy(copy: Workspace, environmentId: string, threadId: string, { card, scope }: Access): boolean {
+function ownedCopy(copy: Workspace, environmentId: string, threadId: string, { card, scope, toolsetCopy }: Access): boolean {
   // BB может не заполнить heldBy. Тогда принадлежность подтверждает окружение действующей попытки.
   return copy.id === environmentId && copy.projectId === scope.bbProjectId && copy.hostId === card?.hostId
-    && (copy.heldBy === null || copy.heldBy === `thread:${threadId}`) && copy.status === "ready" && copy.path.startsWith("/")
+    && (copy.heldBy === null || copy.heldBy === `thread:${threadId}` || (copy.heldBy === "user" && toolsetCopy === true)) && copy.status === "ready" && copy.path.startsWith("/")
     && (copy.workspaceProvisionType === "managed-worktree" || (copy.managed && copy.isWorktree));
 }
 

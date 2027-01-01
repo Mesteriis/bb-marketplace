@@ -44,6 +44,28 @@ it("сначала проблемы, из R1 к последней команд�
   expect(document.activeElement).toBe(rows[2]!.querySelector("summary"));
 });
 
+it("помещает непроверенное вживую первым и читает снимок только по нажатию", async () => {
+  const png = "iVBORw0KGgo=";
+  const call = vi.fn(async () => ({ ok: true, value: { id: "shot-r1", png, sha256: "a".repeat(64) } }));
+  const port = pipelinePort({ call } as never, {} as never);
+  const value = { ...data, requirements: { ...data.requirements, rows: data.requirements.rows.map(row => {
+    if (row.id === "R3") return { ...row, level: "запуск", reasonText: "Не найден браузер", live: { id: "R3", state: "unchecked", reason: "Не найден браузер" } };
+    if (row.id === "R1") return { ...row, level: "окно", live: { id: "R1", state: "pass", did: "Нажал Enter", saw: "Видна запись", shot: "shot-r1" } };
+    return row;
+  }) } } as unknown as Snapshot;
+  const { host } = mount(<Board data={value} busy={false} send={send} back={() => {}} liveShot={port.liveShot}/>);
+  const rows = host.querySelectorAll<HTMLElement>("[data-requirement]");
+  expect(Array.from(rows, row => row.dataset.requirement)).toEqual(["R3", "R2", "R1"]);
+  expect(rows[0]?.querySelector("summary")?.textContent).toContain("Не найден браузер");
+  expect(call).not.toHaveBeenCalled();
+  await click(rows[2]!.querySelector("summary")!);
+  expect(rows[2]?.textContent).toContain("Нажал Enter");
+  expect(rows[2]?.textContent).toContain("Видна запись");
+  await click(button("Показать снимок"));
+  expect(call).toHaveBeenCalledWith("view.live_shot", { runId: "r", shotId: "shot-r1" });
+  expect(rows[2]?.querySelector("img")?.getAttribute("src")).toBe("data:image/png;base64,iVBORw0KGgo=");
+});
+
 it("обе приёмки привязаны к показанному итогу, старое сохранение ветки не меняется",async()=>{
   const {rerender}=mount(board());
   for(const [label,merge] of [["Принять и влить",true],["Принять, ветку оставить",false]] as const){

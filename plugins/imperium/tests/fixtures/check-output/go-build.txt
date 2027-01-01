@@ -1,0 +1,5 @@
+ok  	example.test/digest/one	(cached)
+# example.test/digest/two [example.test/digest/two.test]
+two/check_test.go:3:32: undefined: notDefined
+FAIL	example.test/digest/two [build failed]
+FAIL

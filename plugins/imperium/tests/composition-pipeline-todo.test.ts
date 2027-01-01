@@ -4,6 +4,7 @@ import { imperiumParts } from "../src/composition/root.ts";
 import { runInContext } from "../src/core/application/handler-context.ts";
 import { readPipelineProfile } from "../src/core/application/ops/pipeline-profiles.ts";
 import type { OperationContext } from "../src/core/application/registry.ts";
+import type { ReviewVerifyPayload } from "../src/core/application/review-verify-payload.ts";
 import { journal } from "./support/launch-world.ts";
 // К6 (T1575): полный todo — «Разработка» целиком через настоящий корень. Ядро, право, хранилище, host-вход, git и команды
 // проверки настоящие; исполнители — подставные треды: тест играет за каждого в его рабочей копии и зовёт его инструменты.
@@ -126,7 +127,8 @@ interface Card {
 }
 
 /** Всё, что тест знает о заявке и тредах. */
-function stage(w: World, forecast?: { readonly plan: string; readonly active: (job: Job) => Promise<void> }) {
+function stage(w: World, scenario?: { readonly plan: string; readonly requirements?: string; readonly active?: (job: Job) => Promise<void>;
+  readonly live?: (job: Job) => Promise<void> }) {
   const { t, sandbox, repo, copies } = w;
   const run = () => t.port.get<{ campaign_id: string; state: string; wait_reason: string | null; branch: string }>("SELECT campaign_id, state, wait_reason, branch FROM pipeline_run")!;
   const cards = () => t.port.all<Card>(
@@ -196,7 +198,7 @@ function stage(w: World, forecast?: { readonly plan: string; readonly active: (j
     } else if (job.key === null) {
       const name = { "dev-requirements": "requirements.md", "dev-architecture": "design.md", "dev-plan": "plan.json" }[job.stage]!;
       const file = `docs/imperium/${run().campaign_id}/${name}`;
-      const content = name === "plan.json" ? forecast?.plan ?? planFile : name === "requirements.md" ? REQUIREMENTS : `${job.stage}\n`;
+      const content = name === "plan.json" ? scenario?.plan ?? planFile : name === "requirements.md" ? scenario?.requirements ?? REQUIREMENTS : `${job.stage}\n`;
       write(path, file, content);
       t.files[`${path}/${file}`] = content;
     } else {
@@ -222,11 +224,29 @@ function stage(w: World, forecast?: { readonly plan: string; readonly active: (j
   let late = false;
 
   /** Вердикт — настоящим инструментом треда. */
-  async function verdict(job: Job, subject: string, result: "pass" | "fail") {
+  async function verdict(job: Job, subject: string, payload: ReviewVerifyPayload) {
     const rev = t.port.get<{ rev: number }>("SELECT rev FROM task WHERE id = ?", [subject])!.rev;
-    const payload = { result, ...(result === "fail" ? { comment: "Доделай" } : {}) };
     const reply = await t.h.callTool("imperium_review_verify", { scope: { task: subject }, payload, expected_rev: rev }, job.thread);
     return JSON.parse(reply.content[0]!.text) as { status: string; error?: { code: string; params: Record<string, unknown> } };
+  }
+
+  function resolvedNumbers(subject: Card, tester: boolean): readonly number[] {
+    if (subject.round === 1) return [];
+    if (tester) return subject.plan_key === "f" ? [1] : [];
+    if (subject.plan_key === "r") return [1];
+    if (subject.plan_key === "z") return [1, 2, 3, 4];
+    return [];
+  }
+
+  async function verifyPass(job: Job, subject: Card, tester: boolean) {
+    if (!tester && subject.plan_key === "r" && subject.round === 2) {
+      expect(await verdict(job, subject.task_id, { result: "pass" })).toMatchObject({
+        status: "rejected", error: { code: "acceptance_not_permitted", params: { reason: "review_answers", missing: "1" } },
+      });
+    }
+    const numbers = resolvedNumbers(subject, tester);
+    const answers = numbers.map(no => ({ no, state: "fixed" as const, note: `cards/${subject.plan_key}.txt:1` }));
+    return verdict(job, subject.task_id, { result: "pass", ...(answers.length ? { answers } : {}) });
   }
 
   /** Проверяющий коммитит то, чего ему нельзя: ревьюер — файл ревью, тестировщик — продуктовый файл. */
@@ -247,15 +267,17 @@ function stage(w: World, forecast?: { readonly plan: string; readonly active: (j
     if (tester && subject.plan_key === "f" && subject.round === 1) {
       // Копию не прочитать — «лишнего нет» из этого не следует.
       renameSync(path, `${path}.away`);
-      const blind = await verdict(job, subject.task_id, "pass");
+      const blind = await verdict(job, subject.task_id, { result: "pass" });
       renameSync(`${path}.away`, path);
       refusals.push(`${blind.error?.code}: ${String(blind.error?.params["reason"])}`);
       await commit(path, "server.txt");
-      const answer = await verdict(job, subject.task_id, "pass");
+      const answer = await verdict(job, subject.task_id, { result: "pass" });
       refusals.push(`${answer.error?.code}: ${String(answer.error?.params["files"])}`);
       result = "fail";
     }
-    const answer = await verdict(job, subject.task_id, result);
+    const answer = result === "pass"
+      ? await verifyPass(job, subject, tester)
+      : await verdict(job, subject.task_id, { result: "fail", comment: "Доделай" });
     if (answer.status !== "ok") throw new Error(`review.verify ${subject.plan_key ?? job.stage}: ${JSON.stringify(answer.error)}`);
     if (tester && subject.plan_key === "f" && result === "pass" && !late) {
       late = true;
@@ -273,7 +295,8 @@ function stage(w: World, forecast?: { readonly plan: string; readonly active: (j
   }
 
   async function act(job: Job, path: string): Promise<void> {
-    await (job.kind === "verify" ? verifier(job, path) : author(job, path));
+    if (job.stage === "dev-acceptance" && job.kind === "verify" && scenario?.live) await scenario.live(job);
+    else await (job.kind === "verify" ? verifier(job, path) : author(job, path));
     t.h.fake.controls.confirmStop(job.thread);
     await t.h.idle(job.thread);
   }
@@ -288,8 +311,8 @@ function stage(w: World, forecast?: { readonly plan: string; readonly active: (j
       const after = PLAN.find(([key]) => key === job.key)?.[1] ?? [];
       if (job.kind === "work" && after.some((key) => planned(key)?.phase !== "accepted")) early.push(job.key!);
       const path = await copyFor(job);
-      if (forecast) await forecast.active(job);
-      if (!forecast && job.stage === "dev-build" && places(job).peak === 0) places(job).held.push([job, path]);
+      await scenario?.active?.(job);
+      if (!scenario && job.stage === "dev-build" && places(job).peak === 0) places(job).held.push([job, path]);
       else await act(job, path);
     }
     for (const [wave, cap] of [[waves.authors, AUTHORS], [waves.reviewers, REVIEWERS]] as const) {
@@ -423,6 +446,34 @@ it("три карточки через драйвер сохраняют сро�
 }, 210_000);
 
 describe("полный todo через настоящий корень", () => {
+  it("назначает одного приёмщика, возобновляет его тред и предъявляет отчёт приложения", async () => {
+    const w = await world();
+    const { t, repo, sandbox } = w;
+    await handToWork(w, 1);
+    const todo = stage(w, {
+      plan: JSON.stringify({ cards: [{ key: "a", title: "Список дел", what: "Создать файл", after: [], covers: ["R1"], commands: ["test -f cards/a.txt"] }] }),
+      requirements: "## Требования\n### R1 Список открывается\nПроверка — открыть окно\nОжидается — виден список\nДоказательство — окно\n",
+      live: async job => {
+        const bound = t.port.get<{ head: string }>("SELECT head FROM live_run");
+        expect(bound).toEqual({ head: await sandbox.git(repo, "rev-parse", todo.run().branch) });
+        const started = t.h.fake.calls.filter(call => call.method === "threads.spawn").at(-1)?.args as { prompt: string };
+        expect(started.prompt).toContain("затем wait");
+        expect(started.prompt).toContain("Список открывается");
+        expect(started.prompt).not.toContain("Сделано");
+        await todo.reload();
+        const tool = await t.h.callTool("imperium_live", { action: "wait", head: bound!.head }, job.thread, "bbp1");
+        expect(JSON.parse(tool.content[0]!.text)).toEqual({ ok: false, reason: "not_started" });
+        const reported = await t.h.callTool("imperium_result_report", { scope: { task: job.task }, payload: { result: "inconclusive",
+          live: [{ id: "R1", state: "unchecked", reason: "Браузер недоступен" }] } }, job.thread, "bbp1");
+        expect(JSON.parse(reported.content[0]!.text)).toMatchObject({ status: "ok" });
+      },
+    });
+    await todo.until("итог с живой приёмкой", () => todo.run().wait_reason === "result_ready");
+    expect(t.port.all("SELECT c.step,c.role,count(a.id) AS attempts FROM pipeline_card c JOIN execution_attempt a ON a.task_id=c.task_id WHERE c.step=-2 GROUP BY c.task_id"))
+      .toEqual([{ step: -2, role: "imperium-acceptor", attempts: 1 }]);
+    expect(await sandbox.git(repo, "show", `${todo.run().branch}:docs/imperium/${todo.run().campaign_id}/RESULT.md`)).toContain("Браузер недоступен");
+  }, 210_000);
+
   it("«Разработка»: от заявки до итога с возвратами, конфликтом, ожиданием владельца и тремя перезагрузками", async () => {
     const w = await world();
     const { t, repo, base, sandbox } = w;

@@ -198,6 +198,12 @@ export const PARENT_CLOSED = "parent_closed";
 /** Главный тред карточки сейчас не читается. Пуск можно повторить без счёта сбоев. */
 export const PARENT_UNREADABLE = "parent_unreadable";
 
+/** Копия занята до пуска, поэтому намерение можно повторить без сверки тредов. */
+export const TOOLSET_BUSY = "toolset_busy";
+export const SPAWN_DEFERRED = "spawn_deferred";
+export const SPAWN_RECHECK = "spawn_recheck";
+export const SPAWN_RETRY_BLOCKED = "spawn_retry_blocked";
+
 /** Пуск главного треда заявки: задачи за ним нет. */
 export type SpawnMainRequest = Omit<SpawnThreadRequest, "metadata" | "parentThreadId" | "lifecycleOwnerThreadId" | "parentNotifications" | "parentOptional"> & {
   readonly metadata: ImperiumMainMetadata;

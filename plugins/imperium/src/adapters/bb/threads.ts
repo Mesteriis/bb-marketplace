@@ -11,6 +11,7 @@
 //  - ответ создания и чтения треда не того вида — `invalid_response`: у `spawn` это `AdapterUnknownOutcome`, у чтения `AdapterRejected` (P3C-02e);
 //  - сырые DTO наружу не отдаются, метаданные плагина — недоверенный ввод (разбирает ImperiumMetadataFromHostSchema).
 import type { ProfileTrial } from "../../core/domain/profile-trial.ts";
+import { createHash } from "node:crypto";
 import type { PluginBbSdk } from "@get-bb/plugin-sdk";
 import { z } from "zod";
 import {
@@ -35,7 +36,7 @@ import {
   type ThreadSnapshot,
   type ThreadsPort,
 } from "../../core/ports/index.ts";
-import { PARENT_CLOSED, PARENT_UNREADABLE } from "../../core/ports/threads.ts";
+import { PARENT_CLOSED, PARENT_UNREADABLE, TOOLSET_BUSY } from "../../core/ports/threads.ts";
 import {
   classifyHostError,
   eventFromHost,
@@ -45,12 +46,14 @@ import {
   type HostErrorContext,
   type HostThreadRow,
 } from "./dto-mapping.ts";
+import type { createRoleToolsetLaunch } from "./role-toolset-launch.ts";
 import { queuedFromPlugin } from "./queued-messages.ts";
 
 type Threads = PluginBbSdk["threads"];
 
 /** Подмножество `bb.sdk.threads`, которое использует адаптер (плагинная привязка SDK 0.6.255). */
-export type ThreadsSdk = Pick<Threads, "spawn" | "get" | "list" | "getPluginMetadata" | "send" | "stop" | "archive" | "defaultExecutionOptions"> & {
+export type ThreadsSdk = Pick<Threads, "spawn" | "get" | "list" | "getPluginMetadata" | "send" | "stop" | "archive" | "defaultExecutionOptions"> &
+  Partial<Pick<Threads, "count" | "experimental_listPluginMetadata">> & {
   readonly events: Pick<Threads["events"], "list">;
   readonly queue: Pick<Threads["queue"], "list">;
   readonly queuedMessages?: Pick<Threads["queuedMessages"], "delete">;
@@ -110,6 +113,7 @@ function expectReply<T>(schema: z.ZodType, reply: T): T {
 
 /** Брошенное при вызове хоста: негодный ответ — по таблице P3C-02e, остальное — `classifyHostError`. */
 function classify(error: unknown, ctx: HostErrorContext): AdapterError {
+  if (error instanceof ProjectReadError) return error.failure;
   if (!(error instanceof InvalidReply)) return classifyHostError(error, ctx);
   return adapterError(ctx.mutating ? "AdapterUnknownOutcome" : "AdapterRejected", error.message, { reason: "invalid_response" });
 }
@@ -132,13 +136,14 @@ interface Host {
   readonly defaultTimeoutMs: number;
   readonly pluginId?: string | undefined;
   readonly tidyArchive?: TidyArchiveCheck | undefined;
+  readonly prepareToolset?: ReturnType<typeof createRoleToolsetLaunch>["prepare"] | undefined;
   readonly usageArchive?: ((threadId: string, signal: AbortSignal) => Promise<"keep" | "retry" | "archive">) | undefined;
 }
 
 export type TidyArchiveCheck = (campaignId: string, threadId: string, signal: AbortSignal) => Promise<"archive" | "keep" | "retry">;
 
-export function createThreadsAdapter(deps: ThreadsAdapterDeps, tidyArchive?: TidyArchiveCheck, pluginId?: string, usageArchive?: Host["usageArchive"]): ThreadsPort {
-  const h: Host = { threads: deps.threads, defaultTimeoutMs: deps.defaultTimeoutMs ?? DEFAULT_TIMEOUT_MS, tidyArchive, pluginId, usageArchive };
+export function createThreadsAdapter(deps: ThreadsAdapterDeps, tidyArchive?: TidyArchiveCheck, pluginId?: string, usageArchive?: Host["usageArchive"], prepareToolset?: Host["prepareToolset"]): ThreadsPort {
+  const h: Host = { threads: deps.threads, defaultTimeoutMs: deps.defaultTimeoutMs ?? DEFAULT_TIMEOUT_MS, tidyArchive, pluginId, usageArchive, prepareToolset };
   return {
     spawnThread: (request, options) => spawnThread(h, request, options),
     getThread: (request, options) => getThread(h, request, options),
@@ -588,11 +593,31 @@ async function spawnAsAsked(h: Host, request: SpawnRequest, options: CallOptions
     return fail(adapterError("AdapterTimeout", `time budget left for spawn is ${Math.max(0, remaining)} ms, less than ${MIN_MUTATING_REMAINING_MS} ms`, { beforeCreation: true }));
   }
   return run(h, MUTATE_SPAWN, spawnCallOptions(options, remaining), async (signal) => {
-    const created = expectReply(ThreadRowReply, await h.threads.spawn(spawnArgs(request)));
+    const budget = Math.min(options?.toolsetBudget?.() ?? 8000, remaining - MIN_MUTATING_REMAINING_MS);
+    let release: (() => void) | undefined;
+    let spawning: (() => void) | undefined;
+    let created;
+    try {
+      const limit = budget > 0 ? AbortSignal.any([signal, AbortSignal.timeout(budget)]) : AbortSignal.abort();
+      options?.onToolsetPreparation?.(Boolean(h.prepareToolset && budget > 0));
+      const prepared = await h.prepareToolset?.(request, limit, (done, start) => { release = done; spawning = start; }, signal, options?.intentId)
+        .finally(() => options?.onToolsetPreparation?.(false));
+      proceed(signal);
+      if (prepared === "busy") return fail(adapterError("AdapterUnavailable", TOOLSET_BUSY, { beforeCreation: true }));
+      if (prepared === "occupied") return fail(adapterError("AdapterUnknownOutcome", "prepared environment already has a thread"));
+      // Отметка раньше взятия намерения: её сбой возвращает пуск в очередь, а не в неопределённый исход.
+      try { spawning?.(); }
+      catch { return fail(adapterError("AdapterUnavailable", TOOLSET_BUSY, { beforeCreation: true })); }
+      const refused = options?.refuseAfterPreparation?.();
+      if (refused) return fail(adapterError("AdapterRejected", refused, { beforeCreation: true }));
+      const args = spawnArgs(prepared ? { ...request, environment: prepared } : request);
+      created = expectReply(ThreadRowReply, await h.threads.spawn(args));
+    } finally { release?.(); }
     // До чтения снимка: копия готовится секунды, и остановка должна прийти раньше первого хода.
     if ("stopAtOnce" in request) await stopAtOnce(h, created.id);
     return snapshotAfterSpawn(h, created, signal);
   });
+
 }
 
 function getThread(h: Host, request: { threadId: string }, options: CallOptions | undefined): Promise<AdapterResult<ThreadSnapshot>> {
@@ -625,6 +650,152 @@ function listThreads(h: Host, filter: ThreadListFilter, options: CallOptions | u
     }
     return succeed<readonly ThreadSnapshot[]>(out);
   });
+}
+
+/** Общий предел для списка, метаданных, контрольных и адресных чтений сверки. */
+const shared = new WeakMap<ThreadsSdk, ThreadsSdk>();
+
+export function reconciliationSdk({ threads: sdk }: ThreadsAdapterDeps): ThreadsSdk {
+  const previous = shared.get(sdk);
+  if (previous !== undefined) return previous;
+  let active = 0;
+  const waiting: (() => void)[] = [];
+  const limit = <A extends { signal?: AbortSignal } | undefined, T>(call: (arg: A) => Promise<T>) => async (arg: A): Promise<T> => {
+    if (active >= 4) await new Promise<void>(resolve => waiting.push(resolve));
+    else active++;
+    try {
+      arg?.signal?.throwIfAborted();
+      return await call(arg);
+    } finally {
+      const next = waiting.shift();
+      if (next) next();
+      else active--;
+    }
+  };
+  const methods = ["list", "get", "getPluginMetadata", "defaultExecutionOptions", "count", "experimental_listPluginMetadata"] as const;
+  const limited = Object.create(sdk) as ThreadsSdk;
+  for (const name of methods) {
+    if (typeof sdk[name] !== "function") continue;
+    Object.defineProperty(limited, name, { value: limit((arg: never) => Reflect.apply(sdk[name]!, sdk, [arg]) as Promise<unknown>) });
+  }
+  if (sdk.events?.list) {
+    Object.defineProperty(limited, "events", { value: {
+      ...sdk.events, list: limit((arg: Parameters<ThreadsSdk["events"]["list"]>[0]) => sdk.events.list(arg)),
+    } });
+  }
+  shared.set(sdk, limited);
+  return limited;
+}
+
+const PROJECT_READ_MS = 180_000;
+class ProjectReadError extends Error {
+  constructor(readonly failure: AdapterError) { super(failure.message); }
+}
+
+async function projectRequest<T>(h: Host, signal: AbortSignal, read: (signal: AbortSignal) => Promise<T>): Promise<T> {
+  const result = await run(h, READ, { signal, timeoutMs: Math.min(h.defaultTimeoutMs, 20_000) },
+    async inside => succeed(await read(inside)));
+  if (!result.ok) throw new ProjectReadError(result.error);
+  return result.value;
+}
+
+type ProjectThreadRow = Awaited<ReturnType<Threads["list"]>>[number];
+
+/** Стык страниц подтверждается последним ID предыдущей страницы. */
+async function projectRows(h: Host, projectId: string, signal: AbortSignal) {
+  const filter = { projectId, includeHidden: true };
+  const rows = new Map<string, ProjectThreadRow>();
+  let last: string | undefined;
+  for (let page = 0; page < MAX_LIST_PAGES; page++) {
+    proceed(signal);
+    const chunk = expectReply(ListReply, await projectRequest(h, signal, inside => h.threads.list(listArgs(filter, Math.max(0, rows.size - 1), inside))));
+    if (last !== undefined && chunk[0]?.id !== last) return { rows, complete: false };
+    const next = last === undefined ? chunk : chunk.slice(1);
+    if (next.length === 0) {
+      proceed(signal);
+      const count = h.threads.count;
+      const total = count && (await projectRequest(h, signal, inside => count({ ...filter, includeArchived: true, signal: inside }))).total;
+      return { rows, complete: total === undefined || total === rows.size };
+    }
+    for (const raw of next) {
+      const row = expectReply(ThreadRowReply, raw);
+      if (row.projectId !== projectId || row.deletedAt !== null || rows.has(row.id)) return { rows, complete: false };
+      rows.set(row.id, row);
+      last = row.id;
+    }
+  }
+  return { rows, complete: false };
+}
+
+async function projectControl(h: Host, ids: ReadonlySet<string>, rows: ReadonlyMap<string, ProjectThreadRow>,
+  projectId: string, pluginId: string, signal: AbortSignal, probe?: string) {
+  const sources = [...(probe === undefined ? ids : new Set([...ids, probe]))];
+  const visible = (id: string) => rows.get(id)?.originPluginId === pluginId;
+  for (const id of [...sources.filter(visible), ...sources.filter(id => !visible(id))]) {
+    try {
+      proceed(signal);
+      const control = await projectRequest(h, signal, inside => readThread(h, id, inside));
+      if (control.deletedAt !== null || control.projectId !== projectId) continue;
+      const listed = rows.get(id);
+      if (listed?.originPluginId === pluginId) return { canRetry: true, incomplete: false };
+      if (listed === undefined && (ids.has(id) || ("originPluginId" in control && control.originPluginId === pluginId))) {
+        return { canRetry: false, incomplete: true };
+      }
+    } catch (error) {
+      if (classify(error, READ).reason !== "thread_not_found") throw error;
+    }
+  }
+  return { canRetry: false, incomplete: false };
+}
+
+/** Полный список делят все записи проекта. Сдвиг страниц требует нового чтения. */
+export function listProjectCandidates(deps: ThreadsAdapterDeps, pluginId: string, projectId: string, controls: ReadonlySet<string>,
+  known: ReadonlySet<string>, signal: CallOptions["signal"], probe?: string, budgetMs = PROJECT_READ_MS) {
+  const h: Host = { threads: deps.threads, defaultTimeoutMs: deps.defaultTimeoutMs ?? DEFAULT_TIMEOUT_MS };
+  return run(h, READ, { signal, timeoutMs: budgetMs }, async (inside) => {
+    let { rows, complete } = await projectRows(h, projectId, inside);
+    if (!complete) ({ rows, complete } = await projectRows(h, projectId, inside));
+    if (!complete) return succeed({ threads: [], canRetry: false, incomplete: true, fingerprint: undefined });
+    const control = await projectControl(h, controls, rows, projectId, pluginId, inside, probe);
+    const candidates = [...rows.values()].filter(row => row.originPluginId === pluginId);
+    const snapshots = await candidateMetadata(h, candidates, inside, known);
+    if (!snapshots.ok) return snapshots;
+    return succeed({ threads: snapshots.value, ...control,
+      ...(!control.canRetry && !control.incomplete ? { fingerprint: createHash("sha256").update(JSON.stringify([...rows.keys()].sort())).digest("hex") } : {}) });
+  });
+}
+
+async function candidateMetadata(h: Host, candidates: readonly HostThreadRow[], signal: AbortSignal, known: ReadonlySet<string>): Promise<AdapterResult<ThreadSnapshot[]>> {
+  const out: ThreadSnapshot[] = [];
+  for (let offset = 0; offset < candidates.length; offset += 200) {
+    const batch = candidates.slice(offset, offset + 200);
+    proceed(signal);
+    const bulk = h.threads.experimental_listPluginMetadata;
+    const found = bulk ? await projectRequest(h, signal, inside => bulk({ threadIds: batch.map(row => row.id), signal: inside })) : undefined;
+    const byId = new Map(found?.threads.map(row => [row.threadId, row.metadata]));
+    const fallback = batch.filter(row => !byId.has(row.id));
+    const individual = new Map<string, ThreadSnapshot>();
+    for (let index = 0; index < fallback.length; index += 4) {
+      proceed(signal);
+      const items = await Promise.all(fallback.slice(index, index + 4)
+        .map(row => projectRequest(h, signal, inside => listedSnapshot(h, row, inside))));
+      for (const item of items) {
+        if (!item.ok) return item;
+        if (item.value !== null) individual.set(item.value.id, item.value);
+      }
+    }
+    for (const row of batch) {
+      let snapshot = individual.get(row.id);
+      if (byId.has(row.id)) {
+        const imperium = ImperiumMetadataFromHostSchema.parse({ pluginMetadata: byId.get(row.id), providerId: row.providerId ?? null });
+        const item = checked(snapshotFromHost(row, { imperium, model: null }));
+        if (!item.ok) return item;
+        snapshot = item.value ?? undefined;
+      }
+      if (snapshot && (!known.has(snapshot.id) || snapshot.imperium.state === "dispatch" || snapshot.imperium.state === "invalid")) out.push(snapshot);
+    }
+  }
+  return succeed(out);
 }
 
 function listThreadEvents(h: Host, request: ThreadEventsRequest, options: CallOptions | undefined): Promise<AdapterResult<ThreadEventsPage>> {
@@ -687,9 +858,11 @@ async function removeOwnQueued(h: Host, threadId: string, signal: AbortSignal): 
 
 function stopThread(h: Host, request: StopThreadRequest, options: CallOptions | undefined): ReturnType<ThreadsPort["stopThread"]> {
   return run(h, MUTATE_THREAD, options, async (signal) => {
+    if (options?.refuseBeforeStop?.()) return succeed({ status: "unknown" as const });
     if (request.firstTurnOnly === true && await ownerWrote(h, request.threadId, signal)) return succeed({ status: "unknown" as const });
     if (request.firstTurnOnly !== true) await removeOwnQueued(h, request.threadId, signal);
     proceed(signal);
+    if (options?.refuseBeforeStop?.()) return succeed({ status: "unknown" as const });
     const stopped = await h.threads.stop({ threadId: request.threadId });
     return succeed({ status: threadStatusFromHost(stopped.status) });
   });
@@ -703,6 +876,7 @@ function archiveThread(h: Host, { threadId, campaignId }: Parameters<ThreadsPort
       const beforeCreation = campaignId !== undefined || tidy !== "retry";
       return fail(adapterError("AdapterUnavailable", "Уборка треда отложена.", { beforeCreation }));
     }
+    if (options?.refuseBeforeStop?.()) return succeed({ archived: false });
     const archived = await h.threads.archive({ threadId, ...(campaignId === undefined ? {} : { signal }) });
     const moved = archived.archivedThreadIds.includes(threadId);
     if (!moved && campaignId !== undefined) return fail(adapterError("AdapterUnknownOutcome", "BB не подтвердил архивирование треда."));

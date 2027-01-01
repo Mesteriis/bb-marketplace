@@ -101,7 +101,7 @@ function applySpawnResponse(tx: Tx, deps: DispatchDeps, dispatchId: string, valu
     recordDispatchEvent(tx, deps, current, current.rev, { action: "dispatch.retry_response", result: "received", confidence: "observed", threads: [{ nodeId: deps.nodeId, threadId: spawned.data.id }] });
   }
   // Чужой тред уже привязан, запись закрыта или метаданные подделаны: идентификатор нашего треда записан событием в `bindInTx`; страж дубликатов — P3D-03.
-  if (bound.outcome !== "bound" && bound.outcome !== "already_bound") return;
+  if (bound.historical || (bound.outcome !== "bound" && bound.outcome !== "already_bound")) return;
   // Хост модель не отдал (ADR-0004 §2а.2) — событие «не наблюдена», повторная проверка у сверки; иначе сравнение с запрошенной (§1 п.5).
   checkObservedModel(tx, deps, dispatchId, { nodeId: deps.nodeId, threadId: spawned.data.id }, typeof spawned.data.model === "string" ? spawned.data.model : null);
 }
@@ -141,7 +141,7 @@ function writeSpawnOutcome(deps: DispatchDeps, dispatchId: string, outcome: Disp
       return settleWithoutThread(tx, deps, dispatchId, onlyCall(attempts) ? "rejected" : "unknown", outcome.reason);
     }
     if (outcome.status === "unknown") return settleWithoutThread(tx, deps, dispatchId, "unknown", outcome.reason);
-    if (outcome.status !== "done") return; // `retry` у mutating невозможен (диспетчер переводит в unknown)
+    if (outcome.status !== "done") return; // `retry` до вызова SDK оставляет запись spawning
     applySpawnResponse(tx, deps, dispatchId, outcome.value, attempts);
   });
 }

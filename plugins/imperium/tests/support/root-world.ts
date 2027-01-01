@@ -290,7 +290,8 @@ function createHost(storageHost: StorageHost, files: Record<string, string>, bbP
   /** Инструменты исполнителей: тест зовёт их тем же путём, что и тред. */
   const tools = new Map<string, (params: unknown, context: unknown) => Promise<{ content: { text: string }[] }>>();
   const agents = { registerTool: (tool: { name: string; parameters?: unknown; execute: (params: unknown, context: unknown) => Promise<{ content: { text: string }[] }> }) => { acceptToolSchema(tool); tools.set(tool.name, tool.execute); }, configure: (provider: Configure) => void (configure = provider) };
-  const callTool = (name: string, params: unknown, threadId: string) => tools.get(name)!(params, { threadId, signal: new AbortController().signal });
+  const callTool = (name: string, params: unknown, threadId: string, projectId?: string) => tools.get(name)!(params,
+    { threadId, ...(projectId === undefined ? {} : { projectId }), signal: new AbortController().signal });
   const cli = cliDouble();
   const bb = {
     pluginId: PLUGIN_ID,

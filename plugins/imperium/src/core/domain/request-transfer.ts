@@ -1,5 +1,11 @@
+import { CommandCheckReport } from "./check-digest.ts";
 // R19: переносимые снимки. Вложенные документы состоят из типизированных полей для чтения.
 import { z } from "zod";
+import { findingState } from "./review-finding.ts";
+import { MAX_LIVE_SHOT_BYTES, liveRows } from "./live.ts";
+import { CheckDigestSchema } from "./check-digest.ts";
+import { RULE_LIMIT } from "./project-rule.ts";
+import { projectPassport } from "./project-passport.ts";
 import { projectMapShape } from "./introduction-map.ts";
 import { portableCode, transferCode, transferDocument, transferHash, transferIdentifier, transferInteger, transferText } from "./transfer-fields.ts";
 
@@ -41,17 +47,47 @@ export type ProjectMapOmission = z.infer<typeof projectMapOmission>;
 export type ExportedProjectMap = z.infer<typeof exportedProjectMap>;
 export type ProjectMapAttachment = { projectMap?: ExportedProjectMap; projectMapOmitted?: ProjectMapOmission };
 
+const archivedLiveReport = z.strictObject({
+  attemptId: id, head: hash, basisHash: digest, round: num.positive(), rows: liveRows,
+});
+
+export const archivedLiveShot = z.strictObject({
+  id, sha256: digest, png: z.string().min(1).max(Math.ceil(MAX_LIVE_SHOT_BYTES / 3) * 4),
+});
+
+const archivedRule = z.strictObject({ id, text: z.string().max(800), command: text.optional() });
+const archivedRuleMeasurement = z.strictObject({
+  head: hash, exitCode: num.nullable(), summary: text, command: text.optional(), changedPaths: z.array(text).max(40).optional(),
+  unavailable: text.optional(),
+});
+const archivedRuleCheck = z.strictObject({
+  ids: z.array(id).min(1).max(RULE_LIMIT), command: text,
+  outcome: z.enum(["pass", "fail", "preexisting", "unavailable"]), reason: text.optional(),
+  candidate: archivedRuleMeasurement, baseline: archivedRuleMeasurement.optional(),
+  sourceRefs: z.array(z.strictObject({ taskId: id, round: num.positive(), commandNo: num.positive() })).optional(),
+});
+
 export const requestSnapshot = z.strictObject({
   request: z.strictObject({ id, title: text, goal: optionalText, state: code, createdAt: num, updatedAt: num }),
   project: z.strictObject({
     id, title: text, repository: z.strictObject({ source: code.nullable(), base: hash.nullable(), fingerprint: hash.nullable() }).nullable(),
     map: z.unknown().optional(),
+    passport: projectPassport.optional(),
   }).nullable(),
   run: z.strictObject({
     state: code, stage: code.nullable(), branch: text, head: hash.nullable(), result: code.nullable(),
-    startedAt: num.nullable(), endedAt: num.nullable(),
+    startedAt: num.nullable(), endedAt: num.nullable(), projectCheck: text.optional(),
+    finishStarted: z.literal(true).optional(),
   }).nullable(),
   cards: z.array(card),
+  rules: z.array(archivedRule).max(RULE_LIMIT).optional(),
+  ruleChecks: z.array(archivedRuleCheck).max(RULE_LIMIT).optional(),
+  liveReport: archivedLiveReport.optional(),
+  liveShots: z.array(archivedLiveShot).optional(),
+  reviewFindings: z.array(z.strictObject({
+    taskId: id, no: num.positive(), round: num.positive(), step: num.nonnegative(), place: text, problem: text,
+    need: text, state: findingState, note: optionalText,
+  })).optional(),
   dependencies: z.array(z.strictObject({ taskId: id, dependsOn: id, kind: text })),
   contracts: z.array(z.strictObject({ id, revision: num, purpose: optionalText, scope: doc, exclusions: doc, acceptance: doc, status: code })),
   requirements: z.array(z.strictObject({ id, code: text, text, status: code, contractId: id.nullable(), revision: num })),
@@ -60,9 +96,9 @@ export const requestSnapshot = z.strictObject({
   plans: z.array(z.strictObject({ id, revision: num, changes: doc })),
   decisions: z.array(z.strictObject({ id, kind: code, subject: doc, basis: optionalText, affected: doc, at: num })),
   checks: z.array(z.strictObject({ id, taskId: id, run: num, candidate: hash.nullable(), complete: num, simulated: num })),
-  checkResults: z.array(z.strictObject({ runId: id, criterionId: id, evidenceId: id.nullable(), revision: num, text, result: code, reason: optionalText, size: num.nullable(), sha256: digest.nullable() })),
+  checkResults: z.array(z.strictObject({ runId: id, criterionId: id, evidenceId: id.nullable(), revision: num, text, result: code, reason: optionalText, size: num.nullable(), sha256: digest.nullable(), digest: CheckDigestSchema.optional() })),
   acceptance: z.array(z.strictObject({ id, taskId: id, result: code, at: num })),
-  stageChecks: z.array(z.strictObject({ taskId: id, step: num, round: num, commit: hash, outcome: code.nullable() })),
+  stageChecks: z.array(z.strictObject({ taskId: id, step: num, round: num, commit: hash, outcome: code.nullable(), baseline: CommandCheckReport.optional() })),
   evidence: z.array(z.strictObject({ id, taskId: id, level: code, result: code, commit: hash.nullable(), requirementIds: z.array(id), hash: hash.nullable() })),
   pipelines: z.array(version),
   roles: z.array(version),

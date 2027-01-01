@@ -1,3 +1,6 @@
+import { cardRetryGate } from "../../core/orchestration/dispatch/card-retry-gate.ts";
+import { refuseAutomaticStop } from "../../core/orchestration/dispatch/card-launch.ts";
+import { eventReadRevision, projectControls, projectReading } from "./reconcile-reads.ts";
 // Старт Империума (P3D-01c): вся логика — порядок подшагов, исходы, состояние для диагностики, остановка. Корень
 // (`src/composition/root.ts`) только связывает и подаёт сюда фабрики значениями: адаптер композицию не импортирует.
 // Порядок шагов — `runStartup`; шаг `register_handlers` делится на application → operations → seal → transports → handlers.
@@ -29,6 +32,7 @@ import { refusedStops, type RefusedStop } from "../../core/orchestration/stop/re
 import type { StopDeps } from "../../core/orchestration/stop/request-stop.ts";
 import { createReadyGate, type ReadyGate, type Reconciler, type StartupOutcome, type StartupStep, type StartupStorage } from "../../core/orchestration/dispatcher/startup.ts";
 import { adapterError, type ClockPort, type FederationOut } from "../../core/ports/index.ts";
+import { roleToolsetRuntime, warmRoleToolset, watchToolsetCopies } from "./role-toolset-runtime.ts";
 import { findCommand } from "../../core/storage/command-log.ts";
 import { readMeta } from "../../core/storage/meta.ts";
 import { createOutboxRepository, isStopRequest, openIntentIds, readQueue, type QueueView } from "../../core/storage/outbox.ts";
@@ -43,7 +47,7 @@ import { modeBeforeReconcile } from "../../core/capabilities/start-mode.ts";
 import { startBootMode, startOrchestration, toOrchestrationBb, type BootMode, type StorageStarter } from "./orchestration-start.ts";
 import { cleanLog } from "./events.ts";
 import { createSensitiveSnapshot, type SensitiveSnapshot } from "./sensitive-snapshot.ts";
-import { createThreadsAdapter } from "./threads.ts";
+import { reconciliationSdk, createThreadsAdapter } from "./threads.ts";
 
 export type Substep = "application" | "operations" | "seal" | "transports" | "handlers";
 
@@ -184,6 +188,8 @@ const OPTIONAL_TRANSPORTS = {
   idea: "инструмент идей",
   classify: "инструмент классификации",
   codeGraph: "инструмент графа кода",
+  architecture: "инструмент архитектурной схемы",
+  live: "инструмент живой приёмки",
 } as const;
 type OptionalTransport = keyof typeof OPTIONAL_TRANSPORTS;
 
@@ -240,6 +246,7 @@ export interface ImperiumStatus {
   readonly journal: "ok" | "down" | null;
   /** Код причины при `down`; текста ошибки и записей журнала здесь нет. */
   readonly journal_reason: "tamper_suspected" | null;
+  readonly main_toolset_fallback?: string;
 }
 
 /** Читатель состояния регистрируется до хранилища и работает при любом исходе. */
@@ -312,9 +319,11 @@ interface Boot {
   ideasDirectory?: () => Promise<string>;
   /** Плагин выгружен: старт дальше не идёт. */
   disposed: boolean;
+  readonly abort: AbortController;
   unsubscribe: (() => void) | null;
   storage: StartedStorage | null;
   journal: ImperiumStatus["journal"];
+  mainToolsetFallback?: string;
   outcome: StartupOutcome | null;
   dispatcher: Dispatcher | null;
   mode: BootMode | null;
@@ -395,11 +404,17 @@ function statusOf(boot: Boot): ImperiumStatus {
     storage_safe_mode: boot.storage?.safeMode.current() ?? null,
     journal: boot.journal,
     journal_reason: boot.journal === "down" ? "tamper_suspected" : null,
+    ...(boot.mainToolsetFallback ? { main_toolset_fallback: boot.mainToolsetFallback } : {}),
     ...queueOf(boot),
   };
 }
 
 function tickOf(boot: Boot): Promise<TickSummary> {
+  const urgent = boot.dispatcher?.stopsWhilePreparing();
+  if (urgent) {
+    boot.inFlight = Promise.allSettled([boot.inFlight, urgent]).then(() => undefined);
+    return urgent;
+  }
   const next = boot.inFlight.then(async () => {
     const summary = await (boot.dispatcher?.tick() ?? NOT_STARTED);
     releaseDrainedHold(boot);
@@ -614,11 +629,29 @@ async function startDelivery(boot: Boot, storage: StartupStorage, tidyEnabled: (
   if (!recovered.ok) throw Object.assign(new Error("stops"), { code: `stops_${recovered.error.code}` });
   const usage = { bb: boot.bb, uow: storage.uow, nodeId, now: boot.clock.now };
   const usageNotice = watchPipelineUsage(usage, boot.log.warn);
+  const toolsets = roleToolsetRuntime(boot.bb, storage.uow, nodeId, boot.clock.now, boot.log.warn, code => {
+    boot.mainToolsetFallback = code;
+    boot.log.warn("imperium.main_toolset_fallback " + code);
+  });
+  watchToolsetCopies(boot.bb, () => boot.gate.isReady() && writable(), toolsets.sweep);
+  const reads = reconciliationSdk(boot.bb.sdk);
+  const retryReads = { threads: createThreadsAdapter({ threads: reads }), pluginId: boot.bb.pluginId };
+  const dispatch = { uow: storage.uow, clock: boot.clock, nodeId, newId: randomUUID, createdBy: "orchestration", pluginId: boot.bb.pluginId };
+  const retry = cardRetryGate(dispatch, (project, signal, budgetMs) => {
+    const { controls, probe } = storage.uow.read(rd => projectControls(rd, project));
+    return projectReading(reads, retryReads, project, controls, controls, signal, probe, budgetMs);
+  }, () => eventReadRevision(reads));
   const dispatcher = createDispatcher({
     recoverStops: (tx) => recoverStops(tx, stops),
     uow: storage.uow, outbox: createOutboxRepository(storage.uow, holdFrozenSpawn), clock: boot.clock,
     // Адаптер потоков получает `bb.sdk` целиком и сам берёт из него `threads`: ручку тредов вне `threads.ts` никто не держит.
-    threads: createThreadsAdapter(boot.bb.sdk, tidyArchiveCheck({ ...usage, enabled: tidyEnabled }), boot.bb.pluginId, usageArchiveCheck(usage)),
+    threads: createThreadsAdapter(boot.bb.sdk, tidyArchiveCheck({ ...usage, enabled: tidyEnabled }), boot.bb.pluginId, usageArchiveCheck(usage),
+      toolsets.prepare),
+    spawnClaimAtCall: true, reconcileSignal: boot.abort.signal, repeatSpawn: retry,
+    refuseStop(row, threadId) {
+      const decision = storage.uow.run(tx => refuseAutomaticStop(tx, dispatch, row, threadId));
+      return !decision.ok || decision.value;
+    },
     federation: NO_FEDERATION, isReady: () => boot.gate.isReady() && writable(), safeMode: storage.safeMode.current, held: boot.hold.holds, callTimeoutMs: DEFAULT_CALL_TIMEOUT_MS,
     fresh: () => freshValues(boot.sensitive, storage),
     pace: spawnPace(boot.clock.now), defer: (delay, run) => void timerClock(boot.clock).schedule(delay, run),
@@ -653,6 +686,7 @@ function unsubscribeNow(boot: Boot): void {
 function halt(boot: Boot): void {
   if (boot.disposed) return;
   boot.disposed = true;
+  boot.abort.abort();
   boot.mode?.stop();
   unsubscribeNow(boot);
   boot.dispatcher?.stop();
@@ -772,6 +806,7 @@ function completeStart(boot: Boot): void {
   }
   if (outcome?.status === "ready") {
     log.info(readyLine(boot));
+    warmRoleToolset(boot.bb);
     tickQuietly(boot);
   }
   if (boot.storage !== null && !boot.sensitive.loaded()) log.error("Снимок известных значений не получен: sensitive_unavailable");
@@ -816,7 +851,7 @@ export async function startImperium(host: BbPluginApi, parts: ImperiumParts): Pr
   const boot: Boot = {
     bb, parts, sensitive, log, id: randomUUID(), clock: createClock(), hold: createEffectHold(),
     progress: { substeps: [], participant: null, operations: 0, declared: [], warnings: [] },
-    outcomes: new Map(), gate: createReadyGate(), transportsToPublish: [], disposed: false, unsubscribe: null,
+    outcomes: new Map(), gate: createReadyGate(), transportsToPublish: [], disposed: false, abort: new AbortController(), unsubscribe: null,
     storage: null, journal: null, outcome: null, dispatcher: null, mode: null, reconciled: false, inFlight: Promise.resolve(),
   };
   bb.onDispose(() => unload(boot));

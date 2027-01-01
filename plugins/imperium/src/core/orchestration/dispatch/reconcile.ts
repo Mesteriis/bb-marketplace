@@ -1,22 +1,25 @@
+import { confirmedCardAbsence, retiredCardSince } from "../../storage/uncertain-card-launch.ts";
 // Сверка неопределённого исхода запуска треда (P3D-03; ADR-0005 §2, §2а, ADR-0003 §4). Хост только читается; повтор создания —
 // намерение outbox (`release` строки `unknown` с результатом `absent_confirmed`), исполняет диспетчер. Главный инвариант: сверка не
 // приводит ко второму треду на хосте — повтор только после подтверждённого отсутствия, не пишущему поручению с `retry_on_absence`
 // и не более одного раза. Окно `T_settle` отсчитывается по внедрённым часам и переживает перезапуск (отметка в `meta`).
 import { escalationPlan, reconcileStartAction } from "./reconcile-policy.ts";
-import { authorizeCurrentWork, changeCurrentWork, readCurrentWorkFacts } from "./current-work.ts";
+import { authorizeCurrentWork, changeCurrentWork, finishRetiredAttempt, readCurrentWorkFacts } from "./current-work.ts";
 import type { ThreadSnapshot } from "../../ports/index.ts";
 import { cancelInTx, createOutboxRepository, holdInTx } from "../../storage/outbox.ts";
 import { metaDelete, metaGet, metaSet } from "./meta-marks.ts";
 import { countReadFailure, noteReadSuccess, watchReads, type ReadFailure } from "./read-failures.ts";
 import { checkThreadPresence } from "./thread-presence.ts";
 import { InvalidArgument, type Tx } from "../../storage/unit-of-work.ts";
+import type { SqlReader } from "../../storage/sql-port.ts";
 import type { ThreadReadPort } from "../../ports/threads.ts";
-import { fenceDuplicate, guardDuplicates, journaledOwned, recordThreadEventOnce, rivalRefs, roundCandidates, searchCandidates, type Candidates, type GuardDeps, type ThreadRef } from "./duplicate-guard.ts";
+import { eventCandidateIds, fenceDuplicate, guardDuplicates, journaledOwned, recordThreadEventOnce, rivalRefs, roundCandidates, searchCandidates, type Candidates, type GuardDeps, type ThreadRef } from "./duplicate-guard.ts";
 import {
-  askBindingConflict, MANY_THREADS, bindObservedThread, hasIssuedRetry, modelEvent, checkObservedModel, intentOf, raiseQuestion, rememberBlock, responseOf, recordLateResponse, readDispatch, recordDispatchEvent, refusal, storageRefusal, threadRefOf, transitionDispatch,
+  askBindingConflict, MANY_THREADS, bindObservedThread, hasIssuedRetry, metadataMismatch, modelEvent, checkObservedModel, intentOf, raiseQuestion, rememberBlock, responseOf, recordLateResponse, readDispatch, recordDispatchEvent, refusal, storageRefusal, threadRefOf, transitionDispatch,
   openReconcileRound, responseLost, restoreDuplicateQuestion, type DispatchDeps, type DispatchResult, type DispatchRow, type ModelEvidence, type RoundCandidate,
 } from "./registry.ts";
 import { recoverSpawningDispatches, settleWithoutThread, type RecoverSpawningValue } from "./spawn-flow.ts";
+import { CARD_DECISION_LIMIT_MS, CARD_SEEK_FAST_MS, CARD_SEEK_FOR_MS, cardBindingEffects, forgetCardAbsence, recordCardAbsence, stopLateCardThread } from "./card-launch.ts";
 
 /** Окно ожидания перед повторным поиском (ADR-0005 §2 п.4). Значение — гипотеза: подтверждается замером на стенде (P3C-07, ADR4:A-2). */
 export const T_SETTLE_DEFAULT_MS = 30_000;
@@ -25,6 +28,10 @@ export interface ReconcileDeps extends GuardDeps {
   readonly threads: Pick<ThreadReadPort, "listThreads" | "getThread" | "listThreadEvents">;
   /** `T_settle`, мс. */
   readonly settleMs?: number;
+  /** Для карточки конвейер повторяет работу отдельной попыткой. */
+  readonly requiresNewAttempt?: (reader: SqlReader, attemptId: string) => boolean;
+  readonly eventReadFailed?: () => void;
+  readonly projectAbsence?: () => Promise<DispatchResult<{ fingerprint?: string; canRetry: boolean }>>;
   /** Строка диагностики в журнал хоста (D803); проводка — P3D-01e. */
   readonly diagnose?: (line: string) => void;
 }
@@ -202,7 +209,8 @@ async function recheckPendingModel(deps: ReconcileDeps, row: DispatchRow, thread
  */
 export async function reconcile(deps: ReconcileDeps, dispatchId: string): Promise<DispatchResult<ReconcileResult>> {
   const reads = watchReads(deps.threads);
-  const res = await reconcileOnce({ ...deps, threads: reads.port }, dispatchId);
+  const res = await reconcileOnce({ ...deps, threads: reads.port,
+    ...(deps.requiresNewAttempt === undefined ? {} : cardBindingEffects(deps)) }, dispatchId);
   if (!res.ok && res.error.code === "host_read_failed") {
     const noted = noteReadFailure(deps, dispatchId, res.error.reason, reads.failure());
     return noted.ok ? res : noted;
@@ -240,11 +248,72 @@ async function reconcileOnce(deps: ReconcileDeps, dispatchId: string): Promise<D
   if (!found.ok) return found;
   return reconcileCandidates(deps, row, facts, intent.projectId, found.value.owned, found.value.forged, roundCandidates(deps.nodeId, found.value));
 }
+
+/** Ускорение по событию BB. При пропуске события тред всё равно найдёт плановая сверка. */
+export async function reconcileCreatedThread(deps: ReconcileDeps, threadId: string): Promise<boolean> {
+  if (!deps.uow.read(rd => rd.get("SELECT 1 FROM remote_dispatch WHERE state = 'unknown' OR last_error_code = 'late_thread_not_seen'"))) return false;
+  const found = await deps.threads.listThreads({ originPluginId: deps.pluginId, threadIds: [threadId], includeHidden: true });
+  if (!found.ok) {
+    deps.eventReadFailed?.();
+    return false;
+  }
+  const candidate = found.value.find(thread => thread.id === threadId);
+  if (candidate?.imperium.state !== "dispatch") return false;
+  const id = candidate.imperium.value.dispatchId;
+  const row = deps.uow.read(rd => readDispatch(rd, id));
+  if (row === undefined || !deps.uow.read(rd => deps.requiresNewAttempt?.(rd, row.attempt_id))) return false;
+  const project = deps.uow.read(rd => intentOf(rd, id)).projectId;
+  if (project === undefined || project !== candidate.projectId) return false;
+  if (row.state === "unknown" && metadataMismatch(candidate.imperium, row) === null) {
+    const noted = deps.uow.run(tx => recordThreadEventOnce(tx, deps, row, {
+      action: "dispatch.thread_candidate", result: "observed", confidence: "observed",
+    }, { nodeId: deps.nodeId, threadId }));
+    if (!noted.ok) return false;
+  }
+  const facts = deps.uow.read(rd => attemptFacts(rd, row.attempt_id));
+  if (facts.hostId !== null) {
+    const local = await deps.threads.listThreads({ originPluginId: deps.pluginId, projectId: project, hostId: facts.hostId, threadIds: [threadId], includeHidden: true });
+    if (!local.ok || !local.value.some(thread => thread.id === threadId)) {
+      if (!local.ok) {
+        deps.eventReadFailed?.();
+        noteReadFailure(deps, id, local.error.code, { code: local.error.reason ?? local.error.code, threadId });
+      }
+      return false;
+    }
+  }
+  if (row.state === "terminal") {
+    const ended = deps.uow.run(tx => {
+      if (tx.get("SELECT 1 FROM remote_dispatch WHERE dispatch_id = ? AND last_error_code = 'late_thread_not_seen'", [id]) === undefined
+        || metadataMismatch(candidate.imperium, row) !== null) return false;
+      stopLateCardThread(tx, row, { nodeId: deps.nodeId, threadId }, deps.clock.now());
+      return true;
+    });
+    return ended.ok && ended.value;
+  }
+  if (row.state !== "unknown") return false;
+  const historical = deps.uow.read(rd => retiredCardSince(rd, row.attempt_id)) !== undefined;
+  const got = historical ? { ok: true as const, value: candidate } : await deps.threads.getThread({ threadId });
+  if (!got.ok) {
+    deps.eventReadFailed?.();
+    noteReadFailure(deps, id, got.error.code, { code: got.error.reason ?? got.error.code, threadId });
+    return false;
+  }
+  const bound = bindObservedThread({ ...deps, ...cardBindingEffects(deps) }, {
+    dispatchId: id, threadId, threadNodeId: deps.nodeId, source: "event", threadMetadata: got.value.imperium,
+    threadProjectId: got.value.projectId, ...(historical ? {} : { observedModel: got.value.model }),
+  });
+  return bound.ok && bound.value.changed;
+}
 async function reconcileCandidates(deps: ReconcileDeps, row: DispatchRow, facts: AttemptFacts, projectId: string, original: readonly ThreadSnapshot[], forged: readonly ThreadSnapshot[], seen: readonly RoundCandidate[]): Promise<DispatchResult<ReconcileResult>> {
+  if ((original.length > 0 || forged.length > 0) && deps.projectAbsence !== undefined) {
+    const cleared = deps.uow.run(tx => forgetCardAbsence(tx, row.dispatch_id));
+    if (!cleared.ok) return storageRefusal(cleared);
+  }
   let owned = original;
   if (owned.length > 0 && facts.hostId !== null) {
     // ADR-0005 §2 п.7: молчаливого «host = H» нет — тред должен быть виден по фильтру записанного host.
-    const atHost = await deps.threads.listThreads({ originPluginId: deps.pluginId, projectId: projectId, hostId: facts.hostId, includeHidden: true });
+    const atHost = await deps.threads.listThreads({ originPluginId: deps.pluginId, projectId: projectId, hostId: facts.hostId, includeHidden: true,
+      ...(deps.projectAbsence === undefined ? {} : { threadIds: owned.map(thread => thread.id) }) });
     if (!atHost.ok) return refusal("host_read_failed", atHost.error.code);
     const ids = new Set(atHost.value.map((s) => s.id));
     owned = owned.filter((s) => ids.has(s.id));
@@ -278,17 +347,20 @@ async function tryOwned(deps: ReconcileDeps, row: DispatchRow, facts: AttemptFac
 
 async function inspectCandidates(deps: ReconcileDeps, row: DispatchRow, facts: AttemptFacts, owned: readonly ThreadSnapshot[], forged: readonly ThreadSnapshot[], ordered: readonly ThreadSnapshot[], seen: readonly RoundCandidate[]): Promise<DispatchResult<ReconcileResult>> {
   const dispatchId = row.dispatch_id;
+  const historical = owned.length === 1 && deps.requiresNewAttempt !== undefined
+    && deps.uow.read(rd => retiredCardSince(rd, row.attempt_id)) !== undefined;
   const failed: ThreadSnapshot[] = [];
   for (const candidate of ordered) {
-    const got = await deps.threads.getThread({ threadId: candidate.id });
+    const got = historical ? { ok: true as const, value: candidate } : await deps.threads.getThread({ threadId: candidate.id });
     if (!got.ok) return refusal("host_read_failed", got.error.code);
     const bind = bindObservedThread(deps, {
       dispatchId, threadNodeId: deps.nodeId, threadId: got.value.id, source: "reconcile", threadMetadata: got.value.imperium,
-      threadProjectId: got.value.projectId, observedModel: got.value.model,
+      threadProjectId: got.value.projectId, ...(historical ? {} : { observedModel: got.value.model }),
       ...rivalsOf(owned, seen, rejected(deps.nodeId, failed)),
     }, (tx, current) => ({ rivals: rivalRefs(tx, deps.nodeId, current, owned) }));
     if (!bind.ok) return bind;
     if (bind.value.outcome === "bound" || bind.value.outcome === "already_bound") {
+      if (historical || (bind.value.historical && owned.length === 1)) return ok({ result: "bound", thread: { nodeId: deps.nodeId, threadId: got.value.id } });
       return finishCandidate(deps, dispatchId, got.value.id, owned, failed, [...seen, ...rejected(deps.nodeId, failed)]);
     }
     if (bind.value.outcome === "other_thread_bound" || bind.value.outcome === "not_bindable") {
@@ -365,15 +437,56 @@ function askHostMismatch(tx: Tx, deps: DispatchDeps, row: DispatchRow, facts: At
 
 /** Тред не найден: окно `T_settle`, второй поиск, `absent_confirmed`, повтор или вопрос. */
 async function noThread(deps: ReconcileDeps, row: DispatchRow, facts: AttemptFacts, forged: readonly ThreadSnapshot[], seen: readonly RoundCandidate[]): Promise<DispatchResult<ReconcileResult>> {
+  const proof = await deps.projectAbsence?.();
+  if (proof?.ok === false) return proof;
+  // Список снова читается. Прежний вопрос о недоступности больше не должен блокировать решение по найденным фактам.
+  const { requiresNewAttempt } = deps;
+  if (requiresNewAttempt && deps.uow.read(rd => requiresNewAttempt(rd, row.attempt_id))) {
+    const cleared = noteReadSuccess(deps, row.dispatch_id);
+    if (!cleared.ok) return cleared;
+  }
   const candidates = [...seen, ...rejected(deps.nodeId, forged)];
   const now = deps.clock.now();
+  if (requiresNewAttempt && deps.uow.read(rd => requiresNewAttempt(rd, row.attempt_id))) {
+    const aged = deps.uow.run(tx => {
+      const cur = readDispatch(tx, row.dispatch_id);
+      if (cur?.state !== "unknown" || cur.rev !== row.rev || candidates.some(item => item.verdict === "owned" || item.verdict === "forged")) return false;
+      const checked = new Set(candidates.map(item => item.thread_id));
+      if (eventCandidateIds(tx, cur, deps.nodeId).some(id => !checked.has(id))) return false;
+      const since = retiredCardSince(tx, cur.attempt_id);
+      return since !== undefined && now >= since + CARD_SEEK_FOR_MS && closeLateWatch(tx, deps, cur, now);
+    });
+    if (!aged.ok) return storageRefusal(aged);
+    if (aged.value) return ok({ result: "not_applicable", state: "terminal" });
+  }
   const missKey = `dispatch_first_miss:${row.dispatch_id}`;
+  const listKey = `dispatch_card_list:${row.dispatch_id}`;
   const started = deps.uow.read((rd) => metaGet(rd, missKey));
+  const fingerprint = proof?.value.fingerprint;
+  const updated = fingerprint === undefined ? undefined
+    : deps.uow.read(rd => rd.get<{ updated_at: number }>("SELECT updated_at FROM remote_dispatch WHERE dispatch_id = ?", [row.dispatch_id]))?.updated_at;
+  const deadline = updated === undefined ? Infinity : updated + CARD_DECISION_LIMIT_MS;
+  if (fingerprint !== undefined && deps.uow.read(rd => metaGet(rd, listKey)) !== fingerprint) {
+    if (now >= deadline) {
+      return whileUnknown(deps, row, { result: "unknown_attempt_state" },
+        tx => askUnknownOutcome(tx, deps, row, facts.sideEffecting, lostThreads(candidates), candidates, false));
+    }
+    return whileUnknown(deps, row, { result: "waiting", settleAt: Math.min(now + settleOf(deps), deadline) }, tx => {
+      metaSet(tx, listKey, fingerprint, now, deps.createdBy);
+      metaSet(tx, missKey, String(now), now, deps.createdBy);
+    });
+  }
   if (started === undefined) {
     return whileUnknown(deps, row, { result: "waiting", settleAt: now + settleOf(deps) }, tx => metaSet(tx, missKey, String(now), now, deps.createdBy));
   }
   const settleAt = Number(started) + settleOf(deps);
-  if (now < settleAt) return ok({ result: "waiting", settleAt });
+  if (now < settleAt) {
+    if (now >= deadline) {
+      return whileUnknown(deps, row, { result: "unknown_attempt_state" },
+        tx => askUnknownOutcome(tx, deps, row, facts.sideEffecting, lostThreads(candidates), candidates, false));
+    }
+    return ok({ result: "waiting", settleAt: Math.min(settleAt, deadline) });
+  }
   // Q-R04 (ADR-0005 §2 п.4, T343): тред с НАШИМ `originPluginId` (его ставит хост — создан нашим плагином) и нашим `dispatchId`, не прошедший проверку ключей,
   // блокирует автоповтор: второй `spawn` мог бы породить второй тред. `absent_confirmed` не пишется, запись остаётся `unknown`, владельцу — вопрос
   // (привязать / считать подделкой / отменить). Треды с чужим `originPluginId` сюда не попадают (список отфильтрован хостом) и повтор не блокируют.
@@ -391,7 +504,7 @@ async function noThread(deps: ReconcileDeps, row: DispatchRow, facts: AttemptFac
     return whileUnknown(deps, row, { result: "unknown_attempt_state" }, tx => askForged(tx, deps, row, suspects, candidates));
   }
   // Здесь второй поиск уже выполнен (reconcile начинается с него) и тред не найден после окна: отсутствие подтверждено.
-  return retryAbsent(deps, row, facts, now, missKey, candidates);
+  return retryAbsent(deps, row, facts, now, missKey, candidates, proof?.value.canRetry);
 }
 
 function askForged(tx: Tx, deps: DispatchDeps, row: DispatchRow, suspects: readonly string[], candidates: readonly RoundCandidate[]): void {
@@ -421,11 +534,11 @@ function withJournaled(tx: Tx, deps: DispatchDeps, row: DispatchRow, candidates:
 const lostThreads = (candidates: readonly RoundCandidate[]): string[] => candidates.filter((c) => c.verdict === "recorded").map((c) => c.thread_id);
 
 /** Повтор запрещён: вопрос об исходе; увиденный и пропавший тред назван в нём. */
-function askUnknownOutcome(tx: Tx, deps: DispatchDeps, row: DispatchRow, sideEffecting: boolean, lost: readonly string[], candidates: readonly RoundCandidate[]): void {
-  const detail = { dispatchId: row.dispatch_id, sideEffecting };
+function askUnknownOutcome(tx: Tx, deps: DispatchDeps, row: DispatchRow, sideEffecting: boolean, lost: readonly string[], candidates: readonly RoundCandidate[], newAttempt?: boolean): void {
+  const detail = { dispatchId: row.dispatch_id, sideEffecting, ...(newAttempt ? { newAttempt } : {}) };
   escalateUnknownAttempt(tx, deps, {
     attemptId: row.attempt_id, dispatch: row, code: "dispatch.unknown_attempt_state",
-    text: lost.length === 0
+    text: lost.length === 0 && newAttempt !== undefined ? "orchestration.spawn_uncertain" : lost.length === 0
       ? "Исход запуска неизвестен: тред не найден после окна сверки, повтор запрещён. Определите результат вручную."
       : "Тред запуска был виден, но больше не читается как тред этого запуска: повтор запрещён. Определите результат вручную.",
     detail: lost.length === 0 ? detail : { ...detail, threadIds: lost }, candidates,
@@ -443,7 +556,7 @@ function retryAllowed(tx: Tx, intent: SpawnIntent | undefined, facts: AttemptFac
   return lost.length === 0 && !facts.sideEffecting && facts.retryOnAbsence && intent?.state === "unknown" && metaGet(tx, retriedKey) === undefined;
 }
 
-function retryAbsent(deps: ReconcileDeps, row: DispatchRow, facts: AttemptFacts, now: number, missKey: string, candidates: readonly RoundCandidate[]): DispatchResult<ReconcileResult> {
+function retryAbsent(deps: ReconcileDeps, row: DispatchRow, facts: AttemptFacts, now: number, missKey: string, candidates: readonly RoundCandidate[], canRetry = true): DispatchResult<ReconcileResult> {
   const retriedKey = `dispatch_retried:${row.dispatch_id}`;
   const result = deps.uow.run((tx): ReconcileResult => {
     const cur = readDispatch(tx, row.dispatch_id)!;
@@ -454,12 +567,37 @@ function retryAbsent(deps: ReconcileDeps, row: DispatchRow, facts: AttemptFacts,
     const current = attemptFacts(tx, cur.attempt_id);
     const shown = withJournaled(tx, deps, cur, candidates);
     const lost = lostThreads(shown);
+    if (deps.requiresNewAttempt?.(tx, cur.attempt_id)) {
+      const since = retiredCardSince(tx, cur.attempt_id);
+      if (since !== undefined) {
+        if (lost.length !== 0 || !canRetry) return { result: "not_applicable", state: cur.state };
+        const alreadyConfirmed = confirmedCardAbsence(tx, cur.dispatch_id);
+        if (!alreadyConfirmed) {
+          recordDispatchEvent(tx, deps, cur, cur.rev, { action: "dispatch.absent_confirmed", result: "absent_confirmed", confidence: "reconciled", payload: { retryDenied: true } });
+          return { result: "waiting", settleAt: now + CARD_SEEK_FAST_MS };
+        }
+        return { result: "not_applicable", state: cur.state };
+      }
+    }
     const blocked = tx.get("SELECT 1 FROM question WHERE status='open' AND id IN (?,?,?,?)", [
       `question:attempt.host_mismatch:${cur.attempt_id}`, `question:dispatch.forged_thread_blocks_retry:${cur.attempt_id}`,
       `question:attempt.thread_gone:${cur.attempt_id}`, `question:dispatch.reconcile_stuck:${cur.dispatch_id}`]);
     if (blocked || current.hostId !== facts.hostId) return { result: "unknown_attempt_state" };
     const intent = tx.get<{ id: string; state: string; attempts: number }>("SELECT id,state,attempts FROM outbox WHERE dedupe_key=?", [`dispatch:spawn:${cur.dispatch_id}`]);
-    if (!retryAllowed(tx, intent, current, retriedKey, lost)) {
+    const allowed = retryAllowed(tx, intent, current, retriedKey, lost) && canRetry;
+    if (deps.requiresNewAttempt?.(tx, cur.attempt_id)) {
+      if (!authorizeCurrentWork(readCurrentWorkFacts(tx, responseOf(cur))).allow) return { result: "not_applicable", state: cur.state };
+      // Два снимка BB без треда не исключают запоздалое создание. Повтор карточки получает новый fence и новую попытку.
+      if (lost.length === 0 && canRetry) {
+        if (allowed) recordCardAbsence(tx, deps, cur, now);
+        if (!confirmedCardAbsence(tx, cur.dispatch_id)) recordDispatchEvent(tx, deps, cur, cur.rev, {
+          action: "dispatch.absent_confirmed", result: "absent_confirmed", confidence: "reconciled", payload: { retryDenied: !allowed },
+        });
+      }
+      askUnknownOutcome(tx, deps, cur, current.sideEffecting, lost, shown, allowed);
+      return { result: "unknown_attempt_state" };
+    }
+    if (!allowed) {
       // Пропавший свой тред — не подтверждённое отсутствие: `absent_confirmed` не пишется.
       if (lost.length === 0) recordThreadEventOnceless(tx, deps, cur, "dispatch.absent_confirmed", { retryDenied: true });
       askUnknownOutcome(tx, deps, cur, current.sideEffecting, lost, shown);
@@ -468,6 +606,17 @@ function retryAbsent(deps: ReconcileDeps, row: DispatchRow, facts: AttemptFacts,
     return authorizeRetry(tx, deps, cur, intent, now, missKey, retriedKey);
   });
   return result.ok ? ok(result.value) : storageRefusal(result);
+}
+
+function closeLateWatch(tx: Tx, deps: ReconcileDeps, row: DispatchRow, now: number): boolean {
+  const intent = tx.get<{ id: string; state: string }>("SELECT id,state FROM outbox WHERE dedupe_key=?", [`dispatch:spawn:${row.dispatch_id}`]);
+  if (intent?.state === "inflight" || intent?.state === "pending") return false;
+  if (intent?.state === "unknown") cancelInTx(tx, intent.id, { now, error: "late_thread_not_seen", reconciliation: "absent_confirmed" });
+  tx.updateByRev({ table: "remote_dispatch", key: { column: "dispatch_id", value: row.dispatch_id }, rev: row.rev,
+    set: { state: "terminal", last_error_code: "late_thread_not_seen", settled_at: now, updated_at: now } });
+  finishRetiredAttempt(tx, responseOf(row), "failed_infra", now);
+  recordDispatchEvent(tx, deps, row, row.rev + 1, { action: "dispatch.terminal", result: "late_thread_not_seen", confidence: "reconciled" });
+  return true;
 }
 
 function authorizeRetry(tx: Tx, deps: ReconcileDeps, cur: DispatchRow, intent: { id: string; attempts: number }, now: number, missKey: string, retriedKey: string): ReconcileResult {
@@ -570,22 +719,29 @@ async function holdUnreadRetry(deps: ReconcileDeps, dispatchId: string, code: st
   if (!noted.ok) return noted;
   const probe = await deps.threads.listThreads({ originPluginId: deps.pluginId, threadIds: [HOST_PROBE], includeHidden: true });
   if (!probe.ok) return refusal("host_read_failed", probe.error.code);
-  const held = deps.uow.run((tx) => {
-    const cur = readDispatch(tx, dispatchId);
-    const intent = tx.get<{ id: string; state: string }>("SELECT id, state FROM outbox WHERE dedupe_key = ?", [`dispatch:spawn:${dispatchId}`]);
-    if (cur?.state !== "spawning" || intent?.state !== "pending") return;
-    holdInTx(tx, intent.id, { now: deps.clock.now(), error: "retry_unconfirmed" });
-    // Вызова не было: разрешение на единственный повтор возвращается, его снова даст сверка после удавшегося чтения.
-    metaDelete(tx, `dispatch_retried:${dispatchId}`);
-    settleWithoutThread(tx, deps, dispatchId, "unknown", "retry_unconfirmed", "reconciled");
-  });
+  const held = deps.uow.run(tx => holdSpawnRetry(tx, deps, dispatchId));
   return held.ok ? { ok: true, value: true } : storageRefusal(held);
+}
+
+function holdSpawnRetry(tx: Tx, deps: ReconcileDeps, dispatchId: string): void {
+  const cur = readDispatch(tx, dispatchId);
+  const intent = tx.get<{ id: string; state: string }>("SELECT id, state FROM outbox WHERE dedupe_key = ?", [`dispatch:spawn:${dispatchId}`]);
+  if (cur?.state !== "spawning" || intent?.state !== "pending") return;
+  holdInTx(tx, intent.id, { now: deps.clock.now(), error: "retry_unconfirmed" });
+  // Вызова не было: право на единственный повтор возвращается.
+  metaDelete(tx, `dispatch_retried:${dispatchId}`);
+  settleWithoutThread(tx, deps, dispatchId, "unknown", "retry_unconfirmed", "reconciled");
 }
 
 async function confirmPendingRetry(deps: ReconcileDeps, dispatch_id: string): Promise<DispatchResult<true>> {
   const done = { ok: true, value: true } as const;
   const row = deps.uow.read(rd => readDispatch(rd, dispatch_id));
   if (row?.state !== "spawning") return done;
+  const { requiresNewAttempt } = deps;
+  if (requiresNewAttempt && deps.uow.read(rd => requiresNewAttempt(rd, row.attempt_id))) {
+    const held = deps.uow.run(tx => holdSpawnRetry(tx, deps, dispatch_id));
+    return held.ok ? done : storageRefusal(held);
+  }
   const project = deps.uow.read(rd => intentOf(rd, dispatch_id)).projectId;
   if (!project) return refusal("intent_not_found");
   const found = await searchCandidates(deps, row, project);
@@ -607,14 +763,22 @@ export async function reconcileOnStart(deps: ReconcileDeps): Promise<DispatchRes
   if (!recovered.ok) return recovered;
   const pending = await checkPendingRetries(deps);
   if (!pending.ok) return pending;
-  const unknown = deps.uow.read((rd) => rd.all<{ dispatch_id: string }>("SELECT dispatch_id FROM remote_dispatch WHERE state = 'unknown' ORDER BY dispatch_id"));
+  const startupRows = (state: "unknown" | "bound") => deps.uow.read(rd => {
+    const rows = rd.all<{ dispatch_id: string }>(`SELECT dispatch_id FROM remote_dispatch WHERE state = '${state}' ORDER BY dispatch_id`);
+    const { requiresNewAttempt } = deps;
+    return requiresNewAttempt ? rows.filter(({ dispatch_id }) => {
+      const row = readDispatch(rd, dispatch_id);
+      return row === undefined || !requiresNewAttempt(rd, row.attempt_id);
+    }) : rows;
+  });
+  const unknown = startupRows("unknown");
   const results: StartupReconcileValue["results"][number][] = [];
   // Придержанная в этом старте запись уже посчитана: второй раз за проход не читается.
   for (const u of unknown.filter((x) => !pending.value.has(x.dispatch_id))) {
     const r = await reconcile(deps, u.dispatch_id);
     results.push(r.ok ? { dispatchId: u.dispatch_id, result: r.value.result } : { dispatchId: u.dispatch_id, error: r.error.code });
   }
-  const boundRows = deps.uow.read((rd) => rd.all<{ dispatch_id: string }>("SELECT dispatch_id FROM remote_dispatch WHERE state = 'bound' ORDER BY dispatch_id"));
+  const boundRows = startupRows("bound");
   const guarded: { dispatchId: string; fenced: number }[] = [];
   for (const b of boundRows) {
     const checked = await reconcile(deps, b.dispatch_id);

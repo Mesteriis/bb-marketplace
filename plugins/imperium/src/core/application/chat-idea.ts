@@ -1,3 +1,4 @@
+import { SCHEME_PIPELINE } from "../domain/project-scheme.ts";
 // К8 (T1575, «Бэклог»): общая запись идеи из обычного треда или CLI. Сохраняет кампанию, черновик контракта и
 // требование со своим источником и событиями журнала. Принять контракт, исправить и убрать может лишь владелец.
 import { IDEAS_BINDING, IDEAS_PROJECT, ideasPipelines } from "./projects/ideas.ts";
@@ -81,7 +82,7 @@ export function pipelineFor(tx: Tx): string | undefined {
   const special = new Set(ideasPipelines(tx));
   return tx.all<{ id: string }>(
     "SELECT id FROM pipeline WHERE state = 'active' ORDER BY id = 'development' DESC, created_at, id",
-  ).find(({ id }) => id !== INTRODUCTION_PIPELINE && !special.has(id))?.id;
+  ).find(({ id }) => id !== INTRODUCTION_PIPELINE && id !== SCHEME_PIPELINE && !special.has(id))?.id;
 }
 
 /** Отпечаток текста: пробелы, переносы и регистр идею не меняют. Сам текст в пометке не повторяется. */

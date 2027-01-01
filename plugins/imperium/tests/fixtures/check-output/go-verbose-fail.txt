@@ -1,0 +1,28 @@
+=== RUN   TestGood
+--- PASS: TestGood (0.00s)
+PASS
+ok  	example.test/digest/one	(cached)
+=== RUN   TestOther
+=== RUN   TestOther/nested
+    check_test.go:3: incorrect result
+--- FAIL: TestOther (0.00s)
+    --- FAIL: TestOther/nested (0.00s)
+=== RUN   TestPanic
+--- FAIL: TestPanic (0.00s)
+panic: panic marker [recovered, repanicked]
+
+goroutine 20 [running]:
+testing.tRunner.func1.2({0x1046e5a60, 0x104718a60})
+	/work:1974 +0x1a0
+testing.tRunner.func1()
+	/work:1977 +0x318
+panic({0x1046e5a60?, 0x104718a60?})
+	/work:860 +0x12c
+example.test/digest/two.TestPanic(0x49a48556a6c8?)
+	/work/two/check_test.go:4 +0x2c
+testing.tRunner(0x49a48556a6c8, 0x104717f00)
+	/work:2036 +0xc4
+created by testing.(*T).Run in goroutine 1
+	/work:2101 +0x3a8
+FAIL	example.test/digest/two	0.072s
+FAIL

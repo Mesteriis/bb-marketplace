@@ -1,3 +1,4 @@
+import type { CheckDigestRenderer } from "../../domain/check-digest.ts";
 import { isResearch } from "../../domain/pipeline-research.ts";
 import type { RequestBranchPort, RequestBranchTarget } from "../../ports/request-branch.ts";
 import { authorAllowsSpecialist, readSpecialist, specialistProfile, type SpecialistPacket } from "../../storage/pipeline-specialist.ts";
@@ -111,6 +112,7 @@ function assignedSpecialist(reader: SqlReader, card: PipelineCard, cause: Specia
 }
 
 interface HandoffPorts {
+  readonly renderCheckDigest?: CheckDigestRenderer;
   readonly uow: UnitOfWork;
   readonly branch: Pick<RequestBranchPort, "workspaceOf" | "specialistEvidence">;
   turnStates(ids: readonly string[]): Promise<ReadonlyMap<string, ThreadTurn>>;
@@ -132,7 +134,7 @@ export async function collectSpecialist(ports: HandoffPorts, candidate: Prepared
   if (!git?.ok) return undefined;
   const mergeHead = candidate.card.merge?.requestHead;
   if (cause.reason === "merge_conflict" && mergeHead !== git.value.runHead) return "merge_moved";
-  const packet = ports.uow.read((reader) => specialistPacket(reader, candidate.card, cause, git.value, candidate.limit));
+  const packet = ports.uow.read((reader) => specialistPacket(reader, candidate.card, cause, git.value, candidate.limit, ports.renderCheckDigest));
   return packet === undefined ? undefined : { previous_attempt: candidate.attempt, previous_assignment: candidate.assignment, packet };
 }
 

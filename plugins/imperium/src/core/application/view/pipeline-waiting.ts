@@ -59,6 +59,8 @@ export function waitingOf({ wait_reason, wait_params_json, wait_since }: Waited,
   const actions = params.productChoice === 1 ? ["stop"]
     : projectChoice && cardId === null && wait_reason === "result_ready" ? ["choose", "return", "stop"]
     : cardId !== null && typeof params.wholeCheckHead === "string" && typeof params.wholeCheckWarning === "string" ? ["repeat", "show_as_is", "stop"]
+    : cardId === null && wait_reason === "returns_exceeded" && params.cause === "live"
+      ? typeof params.retryStage === "string" ? ["repeat", "stop"] : ["stop"]
     : wait_reason === "protected_paths" ? protectedActions(params)
     : (cardId === null ? undefined : ON_CARD[wait_reason]) ?? ACTIONS[wait_reason] ?? ["stop"];
   return { reason: wait_reason, cardId, since: wait_since!, params, actions };

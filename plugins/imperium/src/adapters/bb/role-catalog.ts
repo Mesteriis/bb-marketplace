@@ -2,13 +2,14 @@ import type { PluginBbSdk } from "@get-bb/plugin-sdk";
 import { z } from "zod";
 import { operationError } from "../../core/application/errors.ts";
 import { addedServers, proposedRoleResources, proposedRoleSave, ROLE_COPY_PAYLOAD } from "../../core/application/ops/role-resources.ts";
-import { resourceName, serverPair, SERVER_STATES, type ResourceServer, type RoleResources, type ServerPair } from "../../core/domain/role-resources.ts";
+import { bridgeToolName, resourceName, serverPair, SERVER_STATES, type ResourceServer, type ResourceTool, type RoleResources, type ServerPair } from "../../core/domain/role-resources.ts";
 import { readRoleSelection } from "../../core/storage/role-resources.ts";
 import type { CallOptions } from "../../core/ports/errors.ts";
 import { createHostReader } from "./host-read.ts";
 import type { TransportsContext } from "./imperium-start.ts";
 import { refused } from "./panel.ts";
 import type { Prepared } from "./rpc.ts";
+import { CODE_GRAPH_TOOL } from "../../core/domain/role-toolset-defaults.ts";
 import { listWorkspaceSkills } from "./skills.ts";
 
 const snapshot = z.object({
@@ -32,13 +33,39 @@ export async function listRoleServers(sdk: PluginBbSdk, options?: CallOptions): 
   }));
 }
 
-export async function readRoleCatalog(sdk: PluginBbSdk, projectId?: string, signal?: AbortSignal): Promise<Pick<RoleResources, "skills" | "servers" | "serversAvailable">> {
+export async function readRoleCatalog(sdk: PluginBbSdk, projectId?: string, signal?: AbortSignal): Promise<Pick<RoleResources, "skills" | "servers" | "serversAvailable"> & { skillsAvailable: boolean }> {
   const options = signal === undefined ? undefined : { signal };
   const [skills, servers] = await Promise.all([
-    projectId === undefined ? [] : listWorkspaceSkills(sdk, read, projectId, options),
+    projectId === undefined ? null : listWorkspaceSkills(sdk, read, projectId, options),
     listRoleServers(sdk, options),
   ]);
-  return { skills, servers: servers ?? [], serversAvailable: servers !== null };
+  return { skills: skills ?? [], skillsAvailable: skills !== null, servers: servers ?? [], serversAvailable: servers !== null };
+}
+
+const personalProjects = z.array(z.object({ id: resourceName, kind: z.string() }));
+const toolPlugins = z.object({ plugins: z.array(z.object({
+  id: resourceName, name: resourceName.nullable(), enabled: z.boolean(),
+  capabilities: z.array(z.object({ kind: z.string(), id: z.string() })),
+})) });
+
+export async function roleCatalogProject(sdk: PluginBbSdk, signal?: AbortSignal): Promise<string | undefined> {
+  const answer = await read(signal && { signal }, signal => sdk.projects.list({ includePersonal: true, signal }));
+  return answer.ok ? personalProjects.safeParse(answer.value).data?.find(project => project.kind === "personal")?.id : undefined;
+}
+
+export async function readBridgeTools(sdk: PluginBbSdk, signal?: AbortSignal): Promise<ResourceTool[] | undefined> {
+  const answer = await read(signal && { signal }, signal => sdk.plugins.list({ signal }));
+  const plugins = answer.ok ? toolPlugins.safeParse(answer.value).data?.plugins : undefined;
+  if (!plugins) return undefined;
+  const tools = new Map<string, ResourceTool>();
+  for (const plugin of plugins.filter(plugin => plugin.enabled)) {
+    for (const capability of plugin.capabilities.filter(capability => capability.kind === "agent-tool")) {
+      const name = bridgeToolName.safeParse(capability.id).data;
+      if (!name || (name.startsWith("imperium_") && name !== CODE_GRAPH_TOOL)) continue;
+      tools.set(name, { name, pluginId: plugin.id, pluginName: plugin.name ?? plugin.id });
+    }
+  }
+  return [...tools.values()].sort((a, b) => a.name.localeCompare(b.name));
 }
 
 function needsCatalog(context: TransportsContext, { name, payload }: { name: string; payload: unknown }): boolean {

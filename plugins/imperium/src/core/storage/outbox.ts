@@ -78,7 +78,7 @@ export interface OutboxRepository {
    * `pending` с `next_at ≤ now` → `inflight`, `attempts + 1`, в одной транзакции; не больше `limit` строк. Строка, которую
    * держит `held` (P3D-01c) или порченая (D748), остаётся `pending` без изменений и места в пределе не занимает.
    */
-  claim(now: number, limit: number, held?: (row: OutboxRow) => boolean): StorageResult<OutboxRow[]>;
+  claim(now: number, limit: number, held?: (row: OutboxRow) => boolean, previewSpawn?: true): StorageResult<OutboxRow[]>;
   markDone(id: string, options: MarkOptions): StorageResult<void>;
   markFailed(id: string, options: MarkOptions): StorageResult<void>;
   markUnknown(id: string, options: MarkOptions): StorageResult<void>;
@@ -329,6 +329,27 @@ function release(tx: Tx, id: string, o: ReleaseOptions): void {
   requireChanged(res, id);
 }
 
+/** Пуск остаётся pending во время подготовки, в том числе при переходе базы в режим чтения. */
+export function claimPreparedSpawn(tx: Tx, row: Pick<OutboxRow, "id" | "attempts">, now: number): boolean {
+  if (!isTime(now)) refuse("now_invalid", "Момент выдачи должен быть целым числом мс.");
+  return tx.run(`UPDATE outbox SET state='inflight', attempts=attempts+1, updated_at=?
+    WHERE id=? AND kind='thread.spawn' AND effect_class='mutating' AND state='pending' AND attempts=?`, [now, row.id, row.attempts]).changes === 1;
+}
+
+/** Повтор ещё не взят, а свежая сверка не завершилась. Другие события не должны ускорять опрос. */
+export function postponePreparedSpawn(tx: Tx, row: Pick<OutboxRow, "id" | "attempts">, nextAt: number): void {
+  tx.run("UPDATE outbox SET next_at = ? WHERE id = ? AND state = 'pending' AND attempts = ?", [nextAt, row.id, row.attempts]);
+}
+
+/** Возврат выдачи, которая не дошла до вызова создания треда. Счётчик остаётся числом прежних выдач. */
+export function deferUncalledSpawn(tx: Tx, row: Pick<OutboxRow, "id" | "attempts">, o: ReleaseOptions): void {
+  requireReleaseTimes(o);
+  const updated = tx.run(`UPDATE outbox SET state='pending', attempts=attempts-1, next_at=?, updated_at=?
+    WHERE id=? AND kind='thread.spawn' AND effect_class='mutating' AND state='inflight' AND attempts=? AND attempts>0`,
+    [o.nextAt, o.now, row.id, row.attempts]);
+  requireChanged(updated, row.id);
+}
+
 function requireCancelInput(o: MarkOptions): void {
   if (!isTime(o.now)) refuse("now_invalid", "Время перехода должно быть целым числом мс.");
   if (blank(o.error)) refuse("error_required", "Для отмены нужна причина (error).");
@@ -399,7 +420,7 @@ export const openIntentIds = (reader: SqlReader): string[] =>
 export function createOutboxRepository(uow: UnitOfWork, blocked?: (reader: SqlReader, row: OutboxRow) => boolean): OutboxRepository {
   const mark = (id: string, spec: Move, o: MarkOptions): StorageResult<void> => uow.run((tx) => move(tx, id, spec, o));
   return {
-    claim(now, limit, held) {
+    claim(now, limit, held, previewSpawn) {
       return uow.run((tx) => {
         if (!isTime(now)) refuse("now_invalid", "Момент выдачи должен быть целым числом мс.");
         if (!Number.isInteger(limit)) refuse("limit_invalid", "Лимит выдачи должен быть целым числом.");
@@ -419,6 +440,10 @@ export function createOutboxRepository(uow: UnitOfWork, blocked?: (reader: SqlRe
         });
         const claimed: OutboxRow[] = [];
         for (const row of due) {
+          if (previewSpawn && row.kind === "thread.spawn" && row.effect_class === "mutating") {
+            claimed.push(toRow(row));
+            continue;
+          }
           // Условное обновление: выдать строку может только тот, у кого оно изменило строку (ADR-0003 §2).
           const res = tx.run("UPDATE outbox SET state = 'inflight', attempts = attempts + 1, updated_at = ? WHERE id = ? AND state = 'pending'", [now, row.id]);
           if (res.changes === 1) claimed.push(toRow({ ...row, state: "inflight", attempts: row.attempts + 1 }));

@@ -45,6 +45,7 @@ const Ask = z.union([
 const Query = z.union([
   z.strictObject({ builder: Builder, projectId: Project, ask: Ask }),
   z.strictObject({ builder: z.literal("ast-bro"), cardPath: Absolute, ask: CardFilesAsk }),
+  z.strictObject({ builder: z.literal("ast-bro"), repository: Absolute, commit: Commit, ask: CardFilesAsk }),
 ]);
 const BuildInput = z.strictObject({ builder: Builder, projectId: Project, repository: Absolute, commit: Commit });
 
@@ -231,6 +232,21 @@ export function codeGraphHandlers() {
     } }, signal, timeoutMs);
   }
 
+  async function localFiles(root: string, input: Extract<CodeGraphMachineQuery, { cardPath: string } | { repository: string }>, signal: AbortSignal) {
+    const scratch = await graphScratch(root, "card");
+    try {
+      const tree = "repository" in input
+        ? await syncSnapshot(input.repository, scratch, input.commit, signal)
+        : await directory(join(scratch, "tree"));
+      if ("cardPath" in input) await copyCard(input.cardPath, tree, signal);
+      const output = await launch(root, "ast-bro", { root: scratch, cwd: tree, args: ["graph", ".", "--json"], writable: [], record: "card" }, signal, 13_000);
+      requireSuccess(output);
+      const graph = astOutput(output.stdout);
+      const answer = answerCardFiles(graph.files, input.ask);
+      return { ok: true as const, ...answer, ...("commit" in input ? { commit: input.commit } : {}) };
+    } finally { await rm(scratch, { recursive: true, force: true }); }
+  }
+
   async function build(input: Input, context: Host): Promise<z.infer<typeof Build>> {
     if (!supported()) return unsupported();
     const timer = AbortSignal.timeout(snapshotTimeout);
@@ -290,21 +306,12 @@ export function codeGraphHandlers() {
     },
     codeGraphQuery: async (input: CodeGraphMachineQuery, context: Host): Promise<z.infer<typeof codeGraphContract.codeGraphQuery.output>> => {
       if (!supported()) return unsupported();
-      const timer = AbortSignal.timeout(14_000);
+      const timer = AbortSignal.timeout("repository" in input ? 25_000 : 14_000);
       const signal = AbortSignal.any([timer, context.signal]);
       try {
         const root = await rootOf(context);
         if (await verifiedTool(root, releases[input.builder]) === undefined) return notInstalled();
-        if ("cardPath" in input) {
-          const scratch = await graphScratch(root, "card");
-          try {
-            const tree = await directory(join(scratch, "tree"));
-            await copyCard(input.cardPath, tree, signal);
-            const output = await launch(root, "ast-bro", { root: scratch, cwd: tree, args: ["graph", ".", "--json"], writable: [], record: "card" }, signal, 13_000);
-            requireSuccess(output);
-            return { ok: true, ...answerCardFiles(astOutput(output.stdout).files, input.ask) };
-          } finally { await rm(scratch, { recursive: true, force: true }); }
-        }
+        if ("cardPath" in input || "repository" in input) return await localFiles(root, input, signal);
         const project = await projectDirectory(root, input.projectId);
         if (!await readySnapshot(project)) return noSnapshot();
         return await snapshotUse(root, project, randomUUID(), async () => join(project, "tree"), signal, async tree => {

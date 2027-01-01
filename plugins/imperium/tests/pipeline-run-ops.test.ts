@@ -217,6 +217,40 @@ describe("pipeline.run: управление", () => {
     expect(w.all("SELECT state FROM campaign")).toEqual([{ state: "active" }]);
   });
 
+  it.each([
+    ["pipeline.run.resume", {}, "running"],
+    ["pipeline.run.pause", {}, "paused"],
+    ["pipeline.run.stop", {}, "stopped"],
+    ["pipeline.run.return", { stage_key: "dev-requirements", note: "Уточнить сценарии просмотра истории счёта" }, "running"],
+  ] as const)("команда %s выключает доделывание", (name, payload, state) => {
+    const w = world();
+    const id = w.made(true);
+    const scope = { campaign: id };
+    const mode = () => readRun(w.st.port, id)!.finish_started;
+    expect(w.run("pipeline.run.pause", { scope, payload: { finish_started: true }, actor: ANON }).status).toBe("ok");
+    expect(mode()).toBe(1);
+    const agent: CommandActor = { kind: "agent", id: "agent", via: "tool", assurance: "A1attested", attempt_id: "agent-attempt" };
+    expect(w.on("pipeline.run.resume", id, agent).status).toBe("rejected");
+    expect(mode()).toBe(1);
+    const expected_rev = readRun(w.st.port, id)!.rev;
+    expect(w.run(name, { scope, payload, expected_rev }).status).toBe("ok");
+    expect(readRun(w.st.port, id)).toMatchObject({ state, finish_started: 0 });
+  });
+
+  it("выключает доделывание только после отправки изменения из ожидания ответа", () => {
+    const w = world();
+    const id = w.made(true);
+    const scope = { campaign: id };
+    expect(w.run("pipeline.run.pause", { scope, payload: { finish_started: true } }).status).toBe("ok");
+    expect(w.run("change.create", { scope, payload: { text: " " } }).error?.code).toBe("invalid_payload");
+    expect(readRun(w.st.port, id)?.finish_started).toBe(1);
+    w.st.port.run("UPDATE pipeline_run SET state='waiting_owner',wait_reason='cards_waiting',wait_params_json='{}',wait_since=1 WHERE campaign_id=?", [id]);
+    const edit = w.run("change.create", { scope, payload: { text: "Показывать операторам только подтверждённые версии счетов" } });
+    expect(edit.status).toBe("ok");
+    expect(readRun(w.st.port, id)).toMatchObject({ state: "running", finish_started: 0, wait_reason: null });
+    expect(w.all("SELECT COUNT(*) AS n FROM change_request")).toEqual([{ n: 1 }]);
+  });
+
   it.each(["pipeline.run.pause", "pipeline.run.resume"])("из бэклога %s нельзя", (name) => {
     const w = world();
     const id = w.made(false);

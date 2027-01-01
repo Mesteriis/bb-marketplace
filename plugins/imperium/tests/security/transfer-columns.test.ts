@@ -13,8 +13,12 @@ it("добавление колонки требует решения о пер�
       name, storage.port.all<{ name: string }>("SELECT name FROM pragma_table_info(?) ORDER BY name", [name]).map((column) => column.name).join(" "),
     ]));
     // По умолчанию колонка исключена. Разрешённые поля имеют вид в проекции export-read и transfer-fields.
-    const reviewed: unknown = JSON.parse(readFileSync(new URL("./fixtures/transfer-table-columns.json", import.meta.url), "utf8"));
+    const { $transfer, ...reviewed } = JSON.parse(readFileSync(new URL("./fixtures/transfer-table-columns.json", import.meta.url), "utf8"));
     expect(actual).toEqual(reviewed);
+    expect($transfer).toEqual({
+      "pipeline_card.continues_started": "omit",
+      "pipeline_run.finish_started": { field: "run.finishStarted", whenEnabled: true, whenDisabled: "omit" },
+    });
   } finally {
     storage.close();
   }

@@ -7,6 +7,8 @@ import { isClosedId } from "./closed-id.ts";
 /** `{id}` — идентификатор, `{ids}` — идентификаторы через запятую, `{n}` — число. */
 const PHRASES: readonly string[] = [
   "orchestration.reconcile_stuck",
+  "orchestration.spawn_uncertain",
+  "orchestration.late_thread_ownership",
   "orchestration.thread_gone.{id}",
   "Найдено несколько тредов одного запуска, порядок создания не определить. Выберите тред вручную.",
   "Найдено несколько тредов одного запуска: оставлен ранний, остальные остановлены и архивируются. Проверьте результат.",
@@ -31,6 +33,7 @@ const PATTERNS = PHRASES.map(pattern);
 const id = z.string().regex(new RegExp(`^${ID}$`));
 const questionDetail = z.strictObject({
   attemptId: id, dispatchId: id, outboxId: id, threadId: id, recordedHostId: id.nullable(), code: id, reason: id, sideEffecting: z.boolean(),
+  newAttempt: z.boolean(),
   threadIds: z.array(id), threads: z.array(id), thread: z.strictObject({ nodeId: id, threadId: id }),
 }).partial();
 
