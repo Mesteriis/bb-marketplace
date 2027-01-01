@@ -40,18 +40,6 @@
       "source": "./plugins/dictation-shortcuts"
     },
     {
-      "name": "docker",
-      "source": "./plugins/docker"
-    },
-    {
-      "name": "dockside",
-      "source": "./plugins/dockside"
-    },
-    {
-      "name": "goal",
-      "source": "./plugins/goal"
-    },
-    {
       "name": "image-preview",
       "source": "./plugins/image-preview"
     },
@@ -144,14 +132,6 @@
       "source": "./plugins/tokenomics"
     },
     {
-      "name": "unified-inbox",
-      "source": "./plugins/unified-inbox"
-    },
-    {
-      "name": "wikilinks",
-      "source": "./plugins/wikilinks"
-    },
-    {
       "name": "meetings",
       "source": "./plugins/meetings"
     },
@@ -162,10 +142,6 @@
     {
       "name": "credential-vault",
       "source": "./plugins/credential-vault"
-    },
-    {
-      "name": "chertog",
-      "source": "./plugins/chertog"
     },
     {
       "name": "treadchat",

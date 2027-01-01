@@ -38,14 +38,14 @@ git diff HEAD..."$split"
 
 Check an existing `upstream` with `git remote get-url upstream` before adding it. Merge the reviewed split history into the maintained branch through a topic branch. For a single-package upstream, compare its branch directly. Preserve local changes, author credits and licenses. Run package checks and the build before publishing.
 
-In the marketplace, fetch the maintained branch and compare trees before integration. For example, to review Makosh Unified Inbox from the root of the marketplace, run the following commands.
+In the marketplace, fetch the maintained branch and compare trees before integration. For example, to review Makosh Meetings from the root of the marketplace, run the following commands.
 
 ```sh
-git fetch --no-tags plugin-unified-inbox marketplace/unified-inbox
-git diff --stat HEAD:plugins/unified-inbox FETCH_HEAD
+git fetch --no-tags plugin-meetings marketplace/meetings
+git diff --stat HEAD:plugins/meetings FETCH_HEAD
 ```
 
-For a subtree with a matching import history, `git subtree pull --prefix=plugins/unified-inbox plugin-unified-inbox marketplace/unified-inbox --squash` integrates the reviewed branch. If history differs, reconcile the package changes on the topic branch and review the result. For a marketplace-only package, compare its prefix against the fetched upstream tree and apply the relevant changes there. Never import an entire upstream collection into a plugin directory.
+For a subtree with a matching import history, `git subtree pull --prefix=plugins/meetings plugin-meetings marketplace/meetings --squash` integrates the reviewed branch. If history differs, reconcile the package changes on the topic branch and review the result. For a marketplace-only package, compare its prefix against the fetched upstream tree and apply the relevant changes there. Never import an entire upstream collection into a plugin directory.
 
 ## Before publishing
 
@@ -64,7 +64,7 @@ Inspect `git diff --cached` and scan for secrets. Exclude runtime data, dependen
 
 `CI` validates all collection manifests and subtree provenance on each PR and push. It runs repository test scripts, then checks only plugin directories changed by that event. Changes to catalog metadata or CI alone do not fan out into a dependency installation for every plugin. The stable `CI result` job fails when an applicable check fails; skipped package jobs are allowed only when catalog validation succeeded.
 
-Package jobs require their own npm lockfile, run the package's `check` script (or its available typecheck/test scripts), and use its own build recipe with pinned BB 0.52.1. Builds therefore retain plugin-specific preparation such as Unified Inbox's Baileys patch. Jobs have time limits and concurrency is capped at four. All workflows use read-only repository access except the tag release job. They never run privileged `pull_request_target` code.
+Package jobs require their own npm lockfile, run the package's `check` script (or its available typecheck/test scripts), and use its own build recipe with pinned BB 0.52.1. Jobs have time limits and concurrency is capped at four. All workflows use read-only repository access except the tag release job. They never run privileged `pull_request_target` code.
 
 For an explicit full compatibility audit, dispatch `CI` with `full_audit=true`. This includes imported packages with unresolved upstream/platform requirements and can fail; those failures must be fixed in the appropriate maintained source, not suppressed. Packages without tests do not gain test coverage merely by passing a build. Dependabot continues to propose Mail runtime/tooling updates and Actions updates, with a three-PR limit for Mail and no automatic TypeScript major proposals. Dependency PRs are reviewed and are not automatically merged.
 

@@ -1,13 +1,6 @@
 {
  "plugins": [
   {
-   "id": "chertog",
-   "name": "Chertog [Experimental]",
-   "description": "Thread tiles, subthread blocks, embedded views, previews, layouts, handoff, chertog.open.v1; switches for workspace, navigation, thread list",
-   "author": "Mesteriis",
-   "own": true
-  },
-  {
    "id": "makosh-credential-vault",
    "name": "Credential Vault",
    "description": "Encrypted password storage on macOS for BB plugins, with imports from Keychain and 1Password.",
@@ -39,13 +32,6 @@
    "id": "bb-git-dashboard",
    "name": "Makosh Git",
    "description": "Git workspace for worktrees, line review, CI/CD, issues, variables and pull requests, with forge and account taken from each copy's remote.",
-   "author": "Mesteriis",
-   "own": true
-  },
-  {
-   "id": "makosh-goal",
-   "name": "Makosh Goal",
-   "description": "Versioned goal briefs, plan review, parallel Git stages with paired workers and reviewers, and final acceptance in the main thread.",
    "author": "Mesteriis",
    "own": true
   },
@@ -204,20 +190,6 @@
    "own": false
   },
   {
-   "id": "docker",
-   "name": "Makosh Docker",
-   "description": "Manage containers, images, volumes, and networks from the bb sidebar.",
-   "author": "grikomsn",
-   "own": false
-  },
-  {
-   "id": "dockside",
-   "name": "Makosh Dockside",
-   "description": "Project-first threads, inline agents, and mobile active-thread navigation.",
-   "author": "MateoCerquetella",
-   "own": false
-  },
-  {
    "id": "image-preview",
    "name": "Makosh Image Preview",
    "description": "Turn chat images into compact previews with an accessible click-to-expand lightbox.",
@@ -236,13 +208,6 @@
    "name": "Makosh Notifications Pro",
    "description": "Desktop OS notifications, Dock badge, and an in-app notification center for thread attention, assigned tasks and records from other plugins.",
    "author": "kr3t3n",
-   "own": false
-  },
-  {
-   "id": "wikilinks",
-   "name": "Makosh Obsidian at Home",
-   "description": "Edit Markdown notes in BB with wikilinks, recursive previews, contextual backlinks, and queryable thinking trails.",
-   "author": "classicrob",
    "own": false
   },
   {
@@ -327,13 +292,6 @@
    "name": "Makosh TreadChat",
    "description": "Agents answer with UI inline in chat and ask you in one place above the composer.",
    "author": "smsunarto",
-   "own": false
-  },
-  {
-   "id": "unified-inbox",
-   "name": "Makosh Unified Inbox",
-   "description": "One inbox for Gmail, WhatsApp, Messages, and LinkedIn on this machine.",
-   "author": "robertsinke",
    "own": false
   },
   {

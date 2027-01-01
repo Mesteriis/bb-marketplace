@@ -36,17 +36,15 @@ node scripts/configure-subtree-remotes.mjs
 
 По названию открывается README с инструкцией по настройке и системными требованиями. BB устанавливает версию из этого магазина. У доработанных плагинов есть ссылки на рабочую ветку и оригинал автора.
 
-### Собственные разработки (22)
+### Собственные разработки (20)
 
 | Плагин | ID | Назначение |
 | --- | --- | --- |
-| [Chertog \[Experimental\]](plugins/chertog/README.md) | `chertog` | Раскладки тредов, встроенных панелей и предпросмотра |
 | [Credential Vault](plugins/credential-vault/README.md) | `makosh-credential-vault` | Хранение паролей на macOS, импорт из Keychain и 1Password |
 | [Makosh AI \[Experimental\]](plugins/makosh-ai/README.md) | `makosh-ai` | Потоковые ответы ИИ для других плагинов BB |
 | [Makosh Commander \[Experimental\]](plugins/commander/README.md) | `makosh-commander` | Двухпанельный файловый менеджер, сравнение и перенос файлов |
 | [Makosh Composer](plugins/composer/README.md) | `makosh-composer` | Оформление поля ввода и меню действий |
 | [Makosh Git](plugins/bb-git-dashboard/README.md) | `bb-git-dashboard` | Рабочие деревья, ревью, задачи, пул-реквесты и CI |
-| [Makosh Goal](plugins/goal/README.md) | `makosh-goal` | Версии брифов, ревью плана и работа по этапам |
 | [Makosh Mail \[Experimental\]](plugins/mail/README.md) | `makosh-mail` | Почта iCloud, Gmail и IMAP, поиск и проверка черновиков |
 | [Makosh Navigation](plugins/navigation/README.md) | `makosh-navigation` | Настройка навигации, групп и значков BB |
 | [Makosh Pepel](plugins/pepel/README.md) | `makosh-pepel` | Нагрузка на Mac и ограничение параллельных субтредов |
@@ -63,14 +61,12 @@ node scripts/configure-subtree-remotes.mjs
 | [Макош Расчёты](plugins/ledger/README.md) | `makosh-ledger` | Бюджет, счета, движение денег и налоги |
 | [Охрана секретов \[Experimental\]](plugins/secrets-guard/README.md) | `makosh-secrets-guard` | Временный доступ к защищённым файлам в Claude Code |
 
-### Плагины из сторонних сборников с отдельными репозиториями (13)
+### Плагины из сторонних сборников с отдельными репозиториями (11)
 
 | Плагин | ID | Назначение | Рабочая ветка | Оригинал |
 | --- | --- | --- | --- | --- |
 | [Makosh Agent Instructions](plugins/agent-instructions/README.md) | `agent-instructions` | Инструкции, навыки и подсказки плагинов для агентов | [makosh-agent-instructions](https://github.com/avm-bb/makosh-agent-instructions/tree/main) | [smsunarto](https://github.com/smsunarto/bb-plugins/tree/main/plugins/agent-instructions) |
 | [Makosh Agent Plugins](plugins/agent-plugins/README.md) | `agent-plugins` | Общие навыки и инструменты MCP для провайдеров BB | [makosh-agent-plugins](https://github.com/avm-bb/makosh-agent-plugins/tree/main) | [patleeman](https://github.com/patleeman/bb-plugins/tree/main/packages/bb-plugin-agent-plugins) |
-| [Makosh Docker](plugins/docker/README.md) | `docker` | Управление контейнерами, образами, томами и сетями | [makosh-docker](https://github.com/avm-bb/makosh-docker/tree/main) | [grikomsn](https://github.com/grikomsn/bb-plugins/tree/main/packages/bb-plugin-docker) |
-| [Makosh Dockside](plugins/dockside/README.md) | `dockside` | Группировка тредов и агентов по проектам | [makosh-dockside](https://github.com/avm-bb/makosh-dockside/tree/main) | [MateoCerquetella](https://github.com/MateoCerquetella/bb-plugins/tree/main/plugins/dockside) |
 | [Makosh Open in Window](plugins/open-in-window/README.md) | `open-in-window` | Открытие треда в отдельном окне браузера | [makosh-open-in-window](https://github.com/avm-bb/makosh-open-in-window/tree/main) | [csells](https://github.com/csells/bb-plugins/tree/main/plugins/open-in-window) |
 | [Makosh Plannotator](plugins/plannotator/README.md) | `plannotator` | Ревью планов с возвратом решения в тред | [makosh-plannotator](https://github.com/avm-bb/makosh-plannotator/tree/main) | [patleeman](https://github.com/patleeman/bb-plugins/tree/main/packages/bb-plugin-plannotator) |
 | [Makosh Read Aloud](plugins/read-aloud-local/README.md) | `read-aloud-local` | Озвучивание сообщений чата с управлением воспроизведением | [makosh-read-aloud-local](https://github.com/avm-bb/makosh-read-aloud-local/tree/main) | [csells](https://github.com/csells/bb-plugins/tree/main/plugins/read-aloud) |
@@ -81,15 +77,13 @@ node scripts/configure-subtree-remotes.mjs
 | [Makosh TreadChat](plugins/treadchat/README.md) | `makosh-treadchat` | Интерактивные ответы и вопросы над полем ввода | [makosh-treadchat](https://github.com/avm-bb/makosh-treadchat/tree/main) | [smsunarto](https://github.com/smsunarto/bb-plugins/tree/main/plugins/genui) |
 | [Makosh Русский язык](plugins/ru/README.md) | `ru` | Перевод навигации, меню и настроек на русский | [makosh-ru](https://github.com/avm-bb/makosh-ru/tree/main) | [nick8cyber](https://github.com/nick8cyber/bb-addons/tree/main/plugins/bb-plugin-ru) |
 
-### Доработанные форки (5)
+### Доработанные форки (3)
 
 | Плагин | ID | Назначение | Рабочая ветка | Оригинал |
 | --- | --- | --- | --- | --- |
 | [Makosh Dictation Shortcuts](plugins/dictation-shortcuts/README.md) | `dictation-shortcuts` | Горячие клавиши для голосового ввода BB | [makosh-dictation-shortcuts](https://github.com/avm-bb/makosh-dictation-shortcuts/tree/marketplace/dictation-shortcuts) | [architawr](https://github.com/architawr/bb-plugin-dictation-shortcuts) |
 | [Makosh Meetings](plugins/meetings/README.md) | `meetings` | Запись и расшифровка онлайн-встреч | [makosh-meetings](https://github.com/avm-bb/makosh-meetings/tree/marketplace/meetings) | [AiXenix](https://github.com/AiXenix/bb-plugin-meetings) |
-| [Makosh Obsidian at Home](plugins/wikilinks/README.md) | `wikilinks` | Markdown-редактор со ссылками между заметками | [makosh-wikilinks](https://github.com/avm-bb/makosh-wikilinks/tree/marketplace/wikilinks) | [classicrob](https://github.com/classicrob/obsidian-at-home) |
 | [Makosh Russian](plugins/russian/README.md) | `russian` | Перевод описаний и подсказок на русский | [makosh-russian](https://github.com/avm-bb/makosh-russian/tree/marketplace/russian) | [g94590](https://github.com/g94590/bb-plugin-russian) |
-| [Makosh Unified Inbox](plugins/unified-inbox/README.md) | `unified-inbox` | Единый список переписок Gmail, WhatsApp, Messages и LinkedIn | [makosh-unified-inbox](https://github.com/avm-bb/makosh-unified-inbox/tree/marketplace/unified-inbox) | [robertsinke](https://github.com/robertsinke/bb-plugin-unified-inbox) |
 
 ### Доработки только в магазине (9)
 

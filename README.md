@@ -36,17 +36,15 @@ A normal clone contains all plugin sources under `plugins/`. The optional last c
 
 Each name opens the plugin’s README, including setup and platform requirements. BB installs the version in this repository. For adaptations, the links also identify the working branch and original source.
 
-### Projects maintained in this repository (22)
+### Projects maintained in this repository (20)
 
 | Plugin | ID | Purpose |
 | --- | --- | --- |
-| [Chertog \[Experimental\]](plugins/chertog/README.md) | `chertog` | Arrange threads, embedded views and previews in tiles |
 | [Credential Vault](plugins/credential-vault/README.md) | `makosh-credential-vault` | Store credentials on macOS and import from Keychain and 1Password |
 | [Makosh AI \[Experimental\]](plugins/makosh-ai/README.md) | `makosh-ai` | Stream responses from AI providers for BB plugins |
 | [Makosh Commander \[Experimental\]](plugins/commander/README.md) | `makosh-commander` | Browse, compare and transfer files between connected systems |
 | [Makosh Composer](plugins/composer/README.md) | `makosh-composer` | Style the input area and its action menus |
 | [Makosh Git](plugins/bb-git-dashboard/README.md) | `bb-git-dashboard` | Review changes, worktrees, issues, pull requests and CI |
-| [Makosh Goal](plugins/goal/README.md) | `makosh-goal` | Version task briefs and run linked stages of work |
 | [Makosh Mail \[Experimental\]](plugins/mail/README.md) | `makosh-mail` | Read and search iCloud, Gmail and IMAP mail, and review drafts |
 | [Makosh Navigation](plugins/navigation/README.md) | `makosh-navigation` | Customize BB navigation, groups and icons |
 | [Makosh Pepel](plugins/pepel/README.md) | `makosh-pepel` | Inspect Mac resource use and manage concurrent subthreads |
@@ -63,14 +61,12 @@ Each name opens the plugin’s README, including setup and platform requirements
 | [Макош Расчёты](plugins/ledger/README.md) | `makosh-ledger` | Plan budgets and track cash flow, accounts and taxes |
 | [Охрана секретов \[Experimental\]](plugins/secrets-guard/README.md) | `makosh-secrets-guard` | Temporarily allow access to protected files in Claude Code |
 
-### Plugins extracted from upstream collections (13)
+### Plugins extracted from upstream collections (11)
 
 | Plugin | ID | Purpose | Working branch | Upstream |
 | --- | --- | --- | --- | --- |
 | [Makosh Agent Instructions](plugins/agent-instructions/README.md) | `agent-instructions` | Edit global and project instructions, skills and plugin prompts | [makosh-agent-instructions](https://github.com/avm-bb/makosh-agent-instructions/tree/main) | [smsunarto](https://github.com/smsunarto/bb-plugins/tree/main/plugins/agent-instructions) |
 | [Makosh Agent Plugins](plugins/agent-plugins/README.md) | `agent-plugins` | Share installed skills and MCP tools across BB providers | [makosh-agent-plugins](https://github.com/avm-bb/makosh-agent-plugins/tree/main) | [patleeman](https://github.com/patleeman/bb-plugins/tree/main/packages/bb-plugin-agent-plugins) |
-| [Makosh Docker](plugins/docker/README.md) | `docker` | Manage containers, images, volumes and networks | [makosh-docker](https://github.com/avm-bb/makosh-docker/tree/main) | [grikomsn](https://github.com/grikomsn/bb-plugins/tree/main/packages/bb-plugin-docker) |
-| [Makosh Dockside](plugins/dockside/README.md) | `dockside` | Organize threads and agents by project | [makosh-dockside](https://github.com/avm-bb/makosh-dockside/tree/main) | [MateoCerquetella](https://github.com/MateoCerquetella/bb-plugins/tree/main/plugins/dockside) |
 | [Makosh Open in Window](plugins/open-in-window/README.md) | `open-in-window` | Open a thread in its own browser window | [makosh-open-in-window](https://github.com/avm-bb/makosh-open-in-window/tree/main) | [csells](https://github.com/csells/bb-plugins/tree/main/plugins/open-in-window) |
 | [Makosh Plannotator](plugins/plannotator/README.md) | `plannotator` | Review plans and return decisions to a thread | [makosh-plannotator](https://github.com/avm-bb/makosh-plannotator/tree/main) | [patleeman](https://github.com/patleeman/bb-plugins/tree/main/packages/bb-plugin-plannotator) |
 | [Makosh Read Aloud](plugins/read-aloud-local/README.md) | `read-aloud-local` | Read chat messages aloud with playback controls | [makosh-read-aloud-local](https://github.com/avm-bb/makosh-read-aloud-local/tree/main) | [csells](https://github.com/csells/bb-plugins/tree/main/plugins/read-aloud) |
@@ -81,15 +77,13 @@ Each name opens the plugin’s README, including setup and platform requirements
 | [Makosh TreadChat](plugins/treadchat/README.md) | `makosh-treadchat` | Show interactive replies and collect decisions in chat | [makosh-treadchat](https://github.com/avm-bb/makosh-treadchat/tree/main) | [smsunarto](https://github.com/smsunarto/bb-plugins/tree/main/plugins/genui) |
 | [Makosh Русский язык](plugins/ru/README.md) | `ru` | Russian navigation, menus and settings | [makosh-ru](https://github.com/avm-bb/makosh-ru/tree/main) | [nick8cyber](https://github.com/nick8cyber/bb-addons/tree/main/plugins/bb-plugin-ru) |
 
-### Maintained forks (5)
+### Maintained forks (3)
 
 | Plugin | ID | Purpose | Working branch | Upstream |
 | --- | --- | --- | --- | --- |
 | [Makosh Dictation Shortcuts](plugins/dictation-shortcuts/README.md) | `dictation-shortcuts` | Dictate with the keyboard and BB voice input | [makosh-dictation-shortcuts](https://github.com/avm-bb/makosh-dictation-shortcuts/tree/marketplace/dictation-shortcuts) | [architawr](https://github.com/architawr/bb-plugin-dictation-shortcuts) |
 | [Makosh Meetings](plugins/meetings/README.md) | `meetings` | Record and transcribe online meetings | [makosh-meetings](https://github.com/avm-bb/makosh-meetings/tree/marketplace/meetings) | [AiXenix](https://github.com/AiXenix/bb-plugin-meetings) |
-| [Makosh Obsidian at Home](plugins/wikilinks/README.md) | `wikilinks` | Edit Markdown with linked notes and backlinks | [makosh-wikilinks](https://github.com/avm-bb/makosh-wikilinks/tree/marketplace/wikilinks) | [classicrob](https://github.com/classicrob/obsidian-at-home) |
 | [Makosh Russian](plugins/russian/README.md) | `russian` | Translate descriptions and hints into Russian | [makosh-russian](https://github.com/avm-bb/makosh-russian/tree/marketplace/russian) | [g94590](https://github.com/g94590/bb-plugin-russian) |
-| [Makosh Unified Inbox](plugins/unified-inbox/README.md) | `unified-inbox` | Read conversations from Gmail, WhatsApp, Messages and LinkedIn | [makosh-unified-inbox](https://github.com/avm-bb/makosh-unified-inbox/tree/marketplace/unified-inbox) | [robertsinke](https://github.com/robertsinke/bb-plugin-unified-inbox) |
 
 ### Adaptations maintained only in the marketplace (9)
 

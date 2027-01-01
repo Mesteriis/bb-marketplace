@@ -120,26 +120,6 @@
       }
     },
     {
-      "id": "dockside",
-      "displayName": "Makosh Dockside",
-      "description": "Project-first threads, inline agents, and mobile active-thread navigation.",
-      "icon": {
-        "url": "./plugins/dockside/assets/icon.svg"
-      },
-      "author": {
-        "name": "MateoCerquetella",
-        "github": "MateoCerquetella",
-        "url": "https://github.com/MateoCerquetella"
-      },
-      "source": {
-        "git": {
-          "url": "https://github.com/avm-bb/bb-marketplace.git",
-          "subdir": "plugins/dockside",
-          "ref": "main"
-        }
-      }
-    },
-    {
       "id": "makosh-commander",
       "displayName": "Makosh Commander [Experimental]",
       "description": "Two-pane file manager for BB hosts, SFTP, SMB, FTP/FTPS, S3 and WebDAV. Sync, search, archives, CLI, agents and trusted extensions.",
@@ -200,24 +180,6 @@
       }
     },
     {
-      "id": "docker",
-      "displayName": "Makosh Docker",
-      "description": "Manage containers, images, volumes, and networks from the bb sidebar.",
-      "icon": "Container",
-      "author": {
-        "name": "grikomsn",
-        "github": "grikomsn",
-        "url": "https://github.com/grikomsn"
-      },
-      "source": {
-        "git": {
-          "url": "https://github.com/avm-bb/bb-marketplace.git",
-          "subdir": "plugins/docker",
-          "ref": "main"
-        }
-      }
-    },
-    {
       "id": "image-preview",
       "displayName": "Makosh Image Preview",
       "description": "Turn chat images into compact previews with an accessible click-to-expand lightbox.",
@@ -252,22 +214,6 @@
           "url": "https://github.com/avm-bb/bb-marketplace.git",
           "subdir": "plugins/imperium",
           "ref": "main"
-        }
-      }
-    },
-    {
-      "id": "makosh-goal",
-      "displayName": "Makosh Goal",
-      "description": "Versioned goal briefs, plan review, parallel Git stages with paired workers and reviewers, and final acceptance in the main thread.",
-      "icon": "Target",
-      "author": {
-        "name": "Mesteriis"
-      },
-      "source": {
-        "git": {
-          "url": "https://github.com/avm-bb/bb-marketplace.git",
-          "ref": "main",
-          "subdir": "plugins/goal"
         }
       }
     },
@@ -676,46 +622,6 @@
       }
     },
     {
-      "id": "unified-inbox",
-      "displayName": "Makosh Unified Inbox",
-      "description": "One inbox for Gmail, WhatsApp, Messages, and LinkedIn on this machine.",
-      "icon": {
-        "url": "./plugins/unified-inbox/assets/inbox.svg"
-      },
-      "author": {
-        "name": "robertsinke",
-        "github": "robertsinke",
-        "url": "https://github.com/robertsinke"
-      },
-      "source": {
-        "git": {
-          "url": "https://github.com/avm-bb/bb-marketplace.git",
-          "subdir": "plugins/unified-inbox",
-          "ref": "main"
-        }
-      }
-    },
-    {
-      "id": "wikilinks",
-      "displayName": "Makosh Obsidian at Home",
-      "description": "Edit Markdown notes in BB with wikilinks, recursive previews, contextual backlinks, and queryable thinking trails.",
-      "icon": {
-        "url": "./plugins/wikilinks/assets/icon.svg"
-      },
-      "author": {
-        "name": "classicrob",
-        "github": "classicrob",
-        "url": "https://github.com/classicrob"
-      },
-      "source": {
-        "git": {
-          "url": "https://github.com/avm-bb/bb-marketplace.git",
-          "subdir": "plugins/wikilinks",
-          "ref": "main"
-        }
-      }
-    },
-    {
       "id": "meetings",
       "displayName": "Makosh Meetings",
       "description": "Record Zoom, Google Meet, Telemost and Jitsi (bot on Linux, or local recording on macOS Apple silicon) with local transcription, summary templates, action items and MCP.",
@@ -782,26 +688,6 @@
         "git": {
           "url": "https://github.com/avm-bb/bb-marketplace.git",
           "subdir": "plugins/credential-vault",
-          "ref": "main"
-        }
-      }
-    },
-    {
-      "id": "chertog",
-      "displayName": "Chertog [Experimental]",
-      "description": "Thread tiles, subthread blocks, embedded views, previews, layouts, handoff, chertog.open.v1; switches for workspace, navigation, thread list",
-      "icon": {
-        "url": "./plugins/chertog/assets/icon.svg"
-      },
-      "author": {
-        "name": "Mesteriis",
-        "github": "Mesteriis",
-        "url": "https://github.com/Mesteriis"
-      },
-      "source": {
-        "git": {
-          "url": "https://github.com/avm-bb/bb-marketplace.git",
-          "subdir": "plugins/chertog",
           "ref": "main"
         }
       }

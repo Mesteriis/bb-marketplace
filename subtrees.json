@@ -81,32 +81,6 @@
       "maintenance": "fork"
     },
     {
-      "id": "docker",
-      "prefix": "plugins/docker",
-      "upstream": "https://github.com/grikomsn/bb-plugins.git",
-      "upstreamSubdir": "packages/bb-plugin-docker",
-      "upstreamRevision": "32562d76ef59e06e866bf9b71145d5fb94d48506",
-      "fork": "https://github.com/avm-bb/makosh-docker.git",
-      "branch": "main",
-      "commit": "6beb5e94cc03b5ad8047756bddb3235df6003ebd",
-      "remote": "plugin-docker",
-      "upstreamRemote": "upstream-docker",
-      "maintenance": "standalone"
-    },
-    {
-      "id": "dockside",
-      "prefix": "plugins/dockside",
-      "upstream": "https://github.com/MateoCerquetella/bb-plugins.git",
-      "upstreamSubdir": "plugins/dockside",
-      "upstreamRevision": "e8736f3858d0a544b70573ddbc92db0291faed53",
-      "fork": "https://github.com/avm-bb/makosh-dockside.git",
-      "branch": "main",
-      "commit": "bb56bc61e2df7202af5e5d0c2637aaf289b06d4a",
-      "remote": "plugin-dockside",
-      "upstreamRemote": "upstream-dockside",
-      "maintenance": "standalone"
-    },
-    {
       "id": "treadchat",
       "prefix": "plugins/treadchat",
       "upstream": "https://github.com/smsunarto/bb-plugins.git",
@@ -285,32 +259,6 @@
       "remote": "plugin-tokenomics",
       "upstreamRemote": "upstream-tokenomics",
       "maintenance": "standalone"
-    },
-    {
-      "id": "unified-inbox",
-      "prefix": "plugins/unified-inbox",
-      "upstream": "https://github.com/robertsinke/bb-plugin-unified-inbox.git",
-      "upstreamSubdir": ".",
-      "upstreamRevision": "0a27dc09c5addc6b2c0d25d0ec25a071a237e246",
-      "fork": "https://github.com/avm-bb/makosh-unified-inbox.git",
-      "branch": "marketplace/unified-inbox",
-      "commit": "b87adf68efc5c3cc403501478c4cc5350c3af0dc",
-      "remote": "plugin-unified-inbox",
-      "upstreamRemote": "upstream-unified-inbox",
-      "maintenance": "fork"
-    },
-    {
-      "id": "wikilinks",
-      "prefix": "plugins/wikilinks",
-      "upstream": "https://github.com/classicrob/obsidian-at-home.git",
-      "upstreamSubdir": ".",
-      "upstreamRevision": "76cc237e6186ee24b2cf32a03a3157941455d9b0",
-      "fork": "https://github.com/avm-bb/makosh-wikilinks.git",
-      "branch": "marketplace/wikilinks",
-      "commit": "2e9231341e0fdfad1ddba022f2d3ce1ccf3a3fca",
-      "remote": "plugin-wikilinks",
-      "upstreamRemote": "upstream-wikilinks",
-      "maintenance": "fork"
     },
     {
       "id": "open-in-window",

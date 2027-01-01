@@ -20,8 +20,6 @@ Name the source, the revision, the license, and the paths it landed in.
 - Also `plugins/commander/components/ui/`, `plugins/commander/lib/`, and
   `plugins/commander/hooks/` copied from the Mail paths above in revision
   `c1fee6f8e8b6f2a5c54aa0b843fc3fe8fa232c2f` (main; identical to the revision copied).
-- Makosh Goal vendors BB UI components and helpers from the plugin registry and
-  shared UI at tag `desktop-v0.51.0` under `plugins/goal/components/`, `lib/` and `hooks/`.
 - License: MIT, Copyright (c) 2026 Michael Yong.
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
@@ -407,10 +405,6 @@ Adapted from Mateo Cerquetella Taskboard, MIT, revision `0ae0d539b3a46c1ffb158e1
 ## Independent BB plugin imports
 
 See [the import inventory](subtrees.json) for per-package upstream sources and migration scope. Makosh editions keep upstream authorship and license terms. The display name identifies the maintained edition in BB.
-
-## Unified Inbox
-
-`plugins/unified-inbox` is imported from https://github.com/robertsinke/bb-plugin-unified-inbox. Makosh Unified Inbox retains the original license and third-party notices. See its `LOCAL_FORK.md` for the source revision.
 
 ## Independent plugins imported with git subtree
 
@@ -833,10 +827,6 @@ Copyright remains with the respective crate authors; each license text is availa
 - Path: `plugins/commander/src/adapters/bb/archive-helper-integrity.ts` and its
   test, ported from `plugins/remote-hub/src/adapters/bb/helper-integrity.ts`
   in this repository (same owner, same license) with the helper name changed.
-
-## Dockside
-
-Imported from https://github.com/MateoCerquetella/bb-plugins.git at `e8736f3858d0a544b70573ddbc92db0291faed53` into `plugins/dockside` under its MIT license.
 
 ## Fast Split
 
