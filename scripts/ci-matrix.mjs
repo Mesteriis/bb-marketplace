@@ -2,8 +2,11 @@ import {readFileSync, appendFileSync} from 'node:fs';
 import {execFileSync} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
 import {resolve} from 'node:path';
+// Source Control builds its stylesheet during tests. Exercise that setup on CI edits.
+const TEST_WITH_BB=new Set(['plugins/source-control']);
 export function selectPlugins(directories, paths, full=false) {
- return directories.filter(dir=>full || paths.some(path=>path.startsWith(dir+'/')));
+ const workflowChanged=paths.includes('.github/workflows/ci.yml');
+ return directories.filter(dir=>full || (workflowChanged && TEST_WITH_BB.has(dir)) || paths.some(path=>path.startsWith(dir+'/')));
 }
 // The runner has Node only; a package whose scripts call bun (or bunx) gets Bun installed as well.
 export function usesBun(scripts) {
@@ -16,6 +19,7 @@ const SHARDS={imperium:5};
 export function jobsFor(directory, scripts) {
  const name=directory.split('/')[1];
  const job={directory,runner:MAC.has(name)?'macos-latest':'ubuntu-latest',bun:usesBun(scripts),rust:RUST.has(name)};
+ if(TEST_WITH_BB.has(directory)) job.testWithBb=true;
  const count=SHARDS[name] ?? 1;
  return Array.from({length:count},(_,i)=>({...job,shard:count===1?'':`${i+1}/${count}`}));
 }

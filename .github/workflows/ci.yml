@@ -98,12 +98,18 @@ jobs:
       - name: Run package checks
         if: matrix.shard == ''
         shell: bash
+        env:
+          TEST_WITH_BB: ${{ matrix.testWithBb || false }}
         run: |
           if node -e 'process.exit(require("./package.json").scripts?.check ? 0 : 1)'; then
             npm run check
           else
             npm run typecheck --if-present
-            npm run test --if-present
+            if [[ "$TEST_WITH_BB" == true ]]; then
+              npm exec --yes --package "bb-app@${BB_APP_VERSION}" --call 'npm run test'
+            else
+              npm run test --if-present
+            fi
           fi
       - name: Build using the package recipe
         run: npm exec --yes --package "bb-app@${BB_APP_VERSION}" --call 'npm run build --if-present'

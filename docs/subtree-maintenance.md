@@ -64,7 +64,7 @@ Inspect `git diff --cached` and scan for secrets. Exclude runtime data, dependen
 
 ## GitHub Actions
 
-`CI` validates all collection manifests and subtree provenance on each PR and push. It runs repository test scripts, then checks only plugin directories changed by that event. Changes to catalog metadata or CI alone do not fan out into a dependency installation for every plugin. The stable `CI result` job fails when an applicable check fails; skipped package jobs are allowed only when catalog validation succeeded.
+`CI` validates all collection manifests and subtree provenance on each PR and push. It runs repository tests and checks the plugin directories changed by that event. Changes to `.github/workflows/ci.yml` also run Source Control to verify that its CSS tests can build the plugin with the pinned BB CLI. Catalog metadata alone triggers only the repository checks. The stable `CI result` job fails when an applicable check fails. Package jobs may be skipped only when catalog validation succeeded.
 
 Package jobs require their own npm lockfile, run the package's `check` script (or its available typecheck/test scripts), and use its own build recipe with pinned BB 0.52.1. Jobs have time limits and concurrency is capped at four. All workflows use read-only repository access except the tag release job. They never run privileged `pull_request_target` code.
 
