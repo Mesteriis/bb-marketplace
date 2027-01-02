@@ -20,7 +20,16 @@ it("владелец получает один проверяемый файл �
   db.run(`INSERT INTO campaign (id, project_id, title, goal, state, created_at, updated_at, created_by) VALUES
     ('c1', 'p', 'Заявка №1', 'Собрать отчёт из /Users/example/private/report.md; контрольный-секрет-экспорта', 'completed', 1, 1, 'seed'),
     ('c2', 'p', 'Чужая заявка', NULL, 'draft', 2, 2, 'seed')`);
+  db.run("INSERT INTO pipeline_run (campaign_id,pipeline_id,branch,state,created_at,updated_at,created_by) VALUES ('c1','p0','fixture','stopped',1,1,'seed')");
+  db.run(`INSERT INTO project_scheme (project_id,scheme_json,updated_at)
+    VALUES ('p','{"blocks":[{"key":"a","title":"Принятая схема проекта","purpose":"Разделяет код","parts":[]}],"rules":[]}',1)`);
+  db.run(`INSERT INTO project_scheme_proposal (campaign_id,project_id,base_json,scheme_json,updated_at)
+    VALUES ('c1','p','{}','{"blocks":[{"key":"b","title":"Проект схемы заявки","purpose":"Меняет разделение","parts":[]}],"rules":[]}',1)`);
   db.run("INSERT INTO task (id, campaign_id, project_id, title, phase, availability, created_at, updated_at, created_by) VALUES ('t1', 'c1', 'p', 'Карточка', 'accepted', 'runnable', 1, 1, 'seed')");
+  db.run(`INSERT INTO pipeline_card(task_id,campaign_id,stage_key,kind,round,created_at,updated_at,created_by)
+    VALUES ('t1','c1','build','work',1,1,1,'seed')`);
+  db.run(`INSERT INTO review_finding(task_id,no,round,step,place,problem,need,state,note)
+    VALUES ('t1',1,1,0,'main.ts:4','Нет проверки','Добавить проверку','fixed','Проверка добавлена')`);
   db.run("INSERT INTO requirement (id, campaign_id, code, text, status, created_at, updated_at, created_by) VALUES ('r1', 'c1', 'R1', 'Проверить итог', 'active', 1, 1, 'seed')");
   db.run("INSERT INTO artifact (id, project_id, task_id, owner_node_id, kind, sha256, size, created_at, updated_at, created_by) VALUES ('a1', 'p', 't1', 'borrowed-node', 'result', ?, 3, 1, 1, 'seed')",
     ["ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"]);
@@ -39,6 +48,8 @@ it("владелец получает один проверяемый файл �
   expect(document).toMatchObject({ format: "imperium-export-v1", requests: [{
     request: { id: "c1", title: "Заявка №1" },
     cards: [{ id: "t1", title: "Карточка" }],
+    reviewFindings: [{ taskId: "t1", no: 1, round: 1, step: 0, place: "main.ts:4", problem: "Нет проверки",
+      need: "Добавить проверку", state: "fixed", note: "Проверка добавлена" }],
     requirements: [{ id: "r1", code: "R1", text: "Проверить итог" }],
     artifacts: [{ id: "a1", sha256: "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad" }],
     journal: [{ id: "e1", action: "task.accept", actor: "unknown" }],
@@ -46,8 +57,12 @@ it("владелец получает один проверяемый файл �
   for (const excluded of ["Чужая заявка", "/Users/example", "контрольный-секрет-экспорта", "переписка", "подпись", "borrowed-node"]) {
     expect(content).not.toContain(excluded);
   }
-  expect((JSON.parse((await h.callRpc("export.make", { scope: "project", id: "p" })).value.content).requests as { request: { id: string } }[])
-    .map(({ request }) => request.id)).toEqual(["c1", "c2"]);
+  const projectContent = (await h.callRpc("export.make", { scope: "project", id: "p" })).value.content as string;
+  expect((JSON.parse(projectContent).requests as { request: { id: string } }[]).map(({ request }) => request.id)).toEqual(["c1", "c2"]);
+  for (const exported of [content, projectContent]) {
+    expect(exported).not.toContain("Принятая схема проекта");
+    expect(exported).not.toContain("Проект схемы заявки");
+  }
   await expect(h.callRpc("export.make", { scope: "project", id: "p" }, { kind: "plugin" })).rejects.toThrow("transport_not_allowed");
 });
 
@@ -269,4 +284,45 @@ it("экспорт проекта несёт карту один раз, экс�
   expect(fallback.requests.map((row: { request: { id: string } }) => row.request.id)).toEqual(["intro", "next"]);
   const request = await h.callRpc("export.make", { scope: "request", id: "intro" });
   expect(JSON.parse(request.value.content).requests[0].project).not.toHaveProperty("map");
+});
+
+
+it("файл заявки сохраняет только включённый режим доделывания и опускает локальный признак карточки", async () => {
+  const h = host();
+  await start(h, { presence });
+  const db = sql(h);
+  db.run("INSERT INTO campaign (id,title,state,created_at,updated_at,created_by) VALUES ('invoices','История счетов','active',1,1,'seed')");
+  db.run(`INSERT INTO pipeline_run (campaign_id,pipeline_id,version,branch,state,wait_reason,wait_params_json,wait_since,created_at,updated_at,created_by)
+    VALUES ('invoices','fixture',1,'imperium/invoices','paused','finish_started_done','{}',1,1,1,'seed')`);
+  const exported = await h.callRpc("export.make", { scope: "request", id: "invoices" });
+  expect(exported).toMatchObject({ ok: true });
+  const doc = JSON.parse(exported.value.content);
+  expect(doc.format).toBe("imperium-export-v1");
+  expect(doc.requests[0].run).toEqual({ state: "paused", stage: null, branch: "imperium/invoices", head: null,
+    result: null, startedAt: null, endedAt: null });
+
+  db.run(`INSERT INTO task (id,campaign_id,project_id,title,phase,availability,created_at,updated_at,created_by)
+    VALUES ('invoice-history','invoices','billing','Сохранить версии счетов','review','runnable',1,1,'seed'),
+           ('invoice-api','invoices','billing','Отдать версии счетов через API','ready','runnable',1,1,'seed')`);
+  db.run(`INSERT INTO pipeline_card(task_id,campaign_id,stage_key,kind,round,plan_key,commands_json,continues_started,created_at,updated_at,created_by)
+    VALUES ('invoice-history','invoices','build','work',2,'history','["go test ./internal/invoice/..."]',0,1,1,'seed'),
+           ('invoice-api','invoices','build','work',1,'api','["go test ./internal/http/..."]',0,1,1,'seed')`);
+  db.run(`INSERT INTO task_dependency(task_id,depends_on_task_id,kind,created_at,updated_at,created_by)
+    VALUES ('invoice-api','invoice-history','blocks',1,1,'seed')`);
+  db.run("UPDATE pipeline_run SET state='running', finish_started=1, rev=rev+1 WHERE campaign_id='invoices'");
+  const active = await h.callRpc("export.make", { scope: "request", id: "invoices" });
+  expect(active).toMatchObject({ ok: true });
+  const snapshot = JSON.parse(active.value.content).requests[0];
+  expect(snapshot.run).toEqual({ state: "running", stage: null, branch: "imperium/invoices", head: null,
+    result: null, startedAt: null, endedAt: null, finishStarted: true });
+  expect(snapshot.cards).toMatchObject([
+    { id: "invoice-api", stage: "build", phase: "ready", round: 1 },
+    { id: "invoice-history", stage: "build", phase: "review", round: 2 },
+  ]);
+
+  db.run("UPDATE pipeline_card SET continues_started=1, rev=rev+1 WHERE task_id='invoice-history'");
+  const continued = await h.callRpc("export.make", { scope: "request", id: "invoices" });
+  expect(continued).toMatchObject({ ok: true });
+  expect(JSON.parse(continued.value.content).requests[0]).toEqual(snapshot);
+  expect(continued.value.content).not.toMatch(/continues_started|continuesStarted/);
 });

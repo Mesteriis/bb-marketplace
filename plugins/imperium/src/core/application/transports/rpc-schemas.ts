@@ -17,7 +17,7 @@ import type { CommandScope } from "../envelope.ts";
 import { CAMPAIGN_CREATE_PAYLOAD } from "../ops/campaign.ts";
 import { RUN_REPEAT_PAYLOAD, RUN_RETURN_PAYLOAD } from "../ops/pipeline-control.ts";
 import { REVIEW_IDEAS_DELETE_PAYLOAD, RUN_DELETE_PAYLOAD, RUN_UPDATE_PAYLOAD } from "../ops/pipeline-idea.ts";
-import { RUN_ACCEPT_PAYLOAD, RUN_CREATE_PAYLOAD, RUN_RESUME_PAYLOAD, RUN_START_PAYLOAD } from "../ops/pipeline-run.ts";
+import { RUN_ACCEPT_PAYLOAD, RUN_CREATE_PAYLOAD, RUN_PAUSE_PAYLOAD, RUN_RESUME_PAYLOAD, RUN_START_PAYLOAD } from "../ops/pipeline-run.ts";
 import { DEPARTMENTS } from "../permissions/templates.ts";
 import { operationError } from "../errors.ts";
 import type { ResultError } from "../result.ts";
@@ -68,6 +68,7 @@ export const PAYLOAD_SCHEMAS: Readonly<Record<CatalogOperation, z.ZodType>> = {
     project_id: identifier.optional(), new_project_name: z.string().optional(), node_id: identifier, bb_project_id: identifier,
   }),
   "project.introduce": PROJECT_INTRODUCE_PAYLOAD,
+  "project.scheme.compose": nothing,
   "project.unbind": z.strictObject({ binding_id: identifier }),
   "campaign.create": CAMPAIGN_CREATE_PAYLOAD,
   "question.answer": REQUIREMENT_CHOICE_ANSWER,
@@ -136,7 +137,7 @@ export const PAYLOAD_SCHEMAS: Readonly<Record<CatalogOperation, z.ZodType>> = {
   "pipeline.run.create": RUN_CREATE_PAYLOAD,
   "pipeline.run.accept": RUN_ACCEPT_PAYLOAD,
   "pipeline.run.choose": RUN_CHOICE_PAYLOAD,
-  "pipeline.run.start": RUN_START_PAYLOAD, "pipeline.run.pause": nothing, "pipeline.run.resume": RUN_RESUME_PAYLOAD, "pipeline.run.stop": nothing,
+  "pipeline.run.start": RUN_START_PAYLOAD, "pipeline.run.pause": RUN_PAUSE_PAYLOAD, "pipeline.run.resume": RUN_RESUME_PAYLOAD, "pipeline.run.stop": nothing,
   "pipeline.run.return": RUN_RETURN_PAYLOAD, "pipeline.run.repeat": RUN_REPEAT_PAYLOAD,
   "pipeline.run.update": RUN_UPDATE_PAYLOAD, "pipeline.run.delete": RUN_DELETE_PAYLOAD, "pipeline.run.delete.selected": REVIEW_IDEAS_DELETE_PAYLOAD,
 };

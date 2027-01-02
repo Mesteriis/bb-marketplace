@@ -1,6 +1,11 @@
+import { readRuleSnapshot } from "../../storage/project-rules.ts";
+import { liveForTransfer, requestTextBytes } from "../../storage/export/live.ts";
+import { readPassport } from "../../storage/project-passport.ts";
+import { wholeCheckOf, type ProjectCommandEvidence, type RuleCheckEvidence } from "../../storage/pipeline-whole-check.ts";
+import { commandCheckReport, parseCheckDigest } from "../../domain/check-digest.ts";
 import { introductionBindingId } from "../../storage/pipeline-introduction.ts";
 import { size } from "../../context/sanitizer.ts";
-import { resultPath } from "./result-file.ts";
+import { projectCheckLine, resultPath } from "./result-file.ts";
 import { readStageNote } from "../../storage/pipeline-stage-note.ts";
 import { readRun, readVersion } from "./store.ts";
 import { inRun } from "../../ports/stage-brief.ts";
@@ -21,6 +26,7 @@ const EXPORT_HEAD = `SELECT c.id,c.project_id AS projectId,c.title,c.goal,c.stat
     c.created_at AS createdAt,c.updated_at AS updatedAt,c.rev,
     COALESCE((SELECT seq FROM event ORDER BY seq DESC LIMIT 1),0) AS high,
     (SELECT rev FROM pipeline_run WHERE campaign_id=c.id) AS runRev,
+    (SELECT attempt_id FROM live_run WHERE campaign_id=c.id AND report_json IS NOT NULL ORDER BY rowid DESC LIMIT 1) AS liveAttempt,
     (SELECT json_group_array(json_array(id,rev,cardRev)) FROM (
       SELECT t.id,t.rev,pc.rev AS cardRev FROM task t LEFT JOIN pipeline_card pc ON pc.task_id=t.id
       WHERE t.campaign_id=c.id ORDER BY t.id)) AS cardRevs
@@ -39,7 +45,7 @@ const PRIVATE_DOCS = `WITH wanted(id) AS (VALUES (?)) SELECT key,value AS bodyJs
   ORDER BY key`;
 
 const OWNER_TEXT = new Set(["title", "goal", "criterionText", "purpose", "basis", "branch"]);
-const AGENT_TEXT = new Set(["cardTitle", "description", "verdictText", "text", "recommendation", "reason"]);
+const AGENT_TEXT = new Set(["cardTitle", "description", "verdictText", "text", "recommendation", "reason", "place", "problem", "need", "note"]);
 const DOCUMENT_ROOT = { scopeJson: ["scope"], exclusionsJson: ["exclusions"], acceptanceJson: ["acceptance"], affectedJson: ["affected"] } as const;
 
 function identifiers(stored: Row[string]): string[] {
@@ -54,7 +60,7 @@ const CLOSED_FIELDS = new Set(["state", "phase", "kind", "stage", "verdict", "st
   "code", "source", "model", "provider", "reasoning", "wait"]);
 const MODEL_FIELDS = new Set(["model", "provider", "reasoning"]);
 const NUMBER_FIELDS = new Set(["createdAt", "updatedAt", "number", "round", "revision", "at", "run", "complete", "simulated",
-  "size", "step", "startedAt", "endedAt", "version", "returns"]);
+  "size", "step", "startedAt", "endedAt", "version", "returns", "no"]);
 
 function projectValue(key: string, value: Row[string]): unknown {
   if (key === "requirementIdsJson" || key === "blockTaskIdsJson") return identifiers(value);
@@ -72,7 +78,14 @@ function projectValue(key: string, value: Row[string]): unknown {
 }
 
 function projectRow(row: Row): object {
-  return Object.fromEntries(Object.entries(row).map(([key, value]) => [({ cardTitle: "title", criterionText: "text" } as Record<string, string>)[key] ?? key.replace(/Json$/, ""), projectValue(key, value)]));
+  const { digestJson, baselineJson, ...fields } = row;
+  const digest = typeof digestJson === "string" ? parseCheckDigest(digestJson) : undefined;
+  const data = Object.fromEntries(Object.entries(fields).map(([key, value]) =>
+    [({ cardTitle: "title", criterionText: "text" } as Record<string, string>)[key] ?? key.replace(/Json$/, ""), projectValue(key, value)]));
+  const earlier = commandCheckReport(typeof baselineJson === "string" ? baselineJson : null);
+  return { ...data, ...(digest === undefined ? {} : { digest }), ...(earlier === undefined ? {} : {
+    baseline: { ...earlier, previousFailures: earlier.previousFailures.map(item => ({ ...item, criterionId: portableIdentifier(item.criterionId) })) },
+  }) };
 }
 
 export function exportChoices(uow: UnitOfWork, access: ExportAccess): ExportChoices | undefined {
@@ -95,7 +108,9 @@ function projectOf(rd: SqlReader, id: string | null, campaign: string) {
   const binding = pinned === null ? undefined : rd.get<Row>(`SELECT git_transport AS source,base_commit AS base,repo_identity_hash AS fingerprint
     FROM project_binding WHERE project_id = ? AND (? IS NULL OR id=?) ORDER BY (state='active') DESC,id LIMIT 1`,
   [id, pinned ?? null, pinned ?? null]);
-  return { id, title: project.title, repository: binding === undefined ? null : projectRow(binding) };
+  const passport = readPassport(rd, id);
+  return { id, title: project.title, repository: binding === undefined ? null : projectRow(binding),
+    ...(passport.check || passport.run || passport.checkOff ? { passport } : {}) };
 }
 
 function planning(rows: Select) {
@@ -124,13 +139,14 @@ function quality(rows: Select) {
   return {
     checks: rows(`SELECT run_id AS id,task_id AS taskId,run_no AS run,candidate,complete,simulated FROM check_run
       WHERE task_id IN (${TASKS}) ORDER BY task_id,run_no`),
-    checkResults: rows(`SELECT run_id AS runId,criterion_id AS criterionId,evidence_id AS evidenceId,criterion_version AS revision,criterion_text AS criterionText,result,reason,
-      size_bytes AS size,sha256 FROM check_result WHERE run_id IN (SELECT run_id FROM check_run WHERE task_id IN (${TASKS}))
-      ORDER BY run_id,criterion_id`),
+    checkResults: rows(`SELECT r.run_id AS runId,r.criterion_id AS criterionId,r.evidence_id AS evidenceId,r.criterion_version AS revision,
+      r.criterion_text AS criterionText,r.result,r.reason,r.size_bytes AS size,r.sha256,o.digest_json AS digestJson FROM check_result r
+      LEFT JOIN check_command_output o ON o.run_id=r.run_id AND o.criterion_id=r.criterion_id
+      WHERE r.run_id IN (SELECT run_id FROM check_run WHERE task_id IN (${TASKS})) ORDER BY r.run_id,r.criterion_id`),
     acceptance: rows(`SELECT id,task_id AS taskId,result,created_at AS at FROM acceptance
       WHERE task_id IN (${TASKS}) ORDER BY id`),
-    stageChecks: rows(`SELECT task_id AS taskId,step,round,commit_sha AS "commit",outcome FROM pipeline_check
-      WHERE task_id IN (${TASKS}) ORDER BY task_id,step,round`),
+    stageChecks: rows(`SELECT task_id AS taskId,step,round,commit_sha AS "commit",outcome,report_json AS baselineJson FROM pipeline_check
+      WHERE task_id IN (${TASKS}) ORDER BY task_id,round,started_at,step`),
     evidence: rows(`SELECT id,task_id AS taskId,level,result,source_commit AS "commit",requirement_ids_json AS requirementIdsJson,
       artifact_hash AS hash FROM evidence WHERE task_id IN (${TASKS}) ORDER BY id`),
     artifacts: rows(`SELECT id,task_id AS taskId,kind,revision,sha256,size FROM artifact
@@ -146,13 +162,31 @@ function stageFiles(version: NonNullable<ReturnType<typeof readVersion>>, id: st
   });
 }
 
+function archivedMeasurement({ head, exitCode, summary, command, changedPaths, unavailable }: ProjectCommandEvidence) {
+  return { head, exitCode, summary, command, changedPaths: changedPaths?.slice(), unavailable };
+}
+
+function ruleHistory(rd: SqlReader, runId: string, checks: readonly RuleCheckEvidence[] | undefined): Pick<RequestSnapshot, "rules" | "ruleChecks"> {
+  const rules = readRuleSnapshot(rd, runId).map(({ id, text, command }) => ({ id: portableIdentifier(id), text, command }));
+  const ruleChecks = checks?.map(({ ids, command, outcome, reason, candidate, baseline, sourceRefs }) => ({
+    ids: ids.map(portableIdentifier), command, outcome, reason, candidate: archivedMeasurement(candidate),
+    baseline: baseline && archivedMeasurement(baseline), sourceRefs: sourceRefs?.map(({ taskId, round, commandNo }) =>
+      ({ taskId: portableIdentifier(taskId), round, commandNo })),
+  }));
+  return { ...(rules.length ? { rules } : {}), ...(ruleChecks?.length ? { ruleChecks } : {}) };
+}
+
 function runOf(rd: SqlReader, clean: Cleaner, id: string, cards: RequestSnapshot["cards"]) {
   const run = readRun(rd, id);
   const version = run?.version == null ? undefined : readVersion(rd, run.pipeline_id, run.version);
-  const view = run === undefined ? null : projectRow({
-    state: run.state, stage: run.stage_key, branch: run.branch, head: run.result_head,
-    result: run.result, startedAt: run.started_at, endedAt: run.ended_at,
-  });
+  const report = run && wholeCheckOf(rd, id);
+  const check = report?.projectCheck;
+  const view = run === undefined ? null : {
+    ...projectRow({ state: run.state, stage: run.stage_key, branch: run.branch, head: run.result_head,
+      result: run.result, startedAt: run.started_at, endedAt: run.ended_at }),
+    ...(run.finish_started ? { finishStarted: true } : {}),
+    ...(check ? { projectCheck: portableText(clean, `Команда проекта: ${projectCheckLine(check)}`) } : {}),
+  };
   const resultHash = run?.wait_params?.resultFileHash;
   const files: RequestSnapshot["files"] = version ? stageFiles(version, id, cards) : [];
   if (version && run?.result_head) files.push({
@@ -165,7 +199,7 @@ function runOf(rd: SqlReader, clean: Cleaner, id: string, cards: RequestSnapshot
     return note === null ? [] : [{ stage: key, text: note }];
   }) ?? [];
   return {
-    ownerNotes, run: view, files: [...distinct.values()].map(({ path, ...file }) => ({ ...file, path: portableText(clean, path) })),
+    ...ruleHistory(rd, id, report?.ruleChecks), ownerNotes, run: view, files: [...distinct.values()].map(({ path, ...file }) => ({ ...file, path: portableText(clean, path) })),
     pipelines: version ? [{ id: version.pipeline_id, version: version.version, body: portableDocument(canonicalJson(version)) }] : [],
   };
 }
@@ -192,18 +226,20 @@ function versions(rd: SqlReader, rows: Select) {
 export function requestSnapshotAt(rd: SqlReader, clean: Cleaner, { projectId, ...request }: Request) {
   const rows: Select = (sql) => rd.all<Row>(sql, [request.id]).map((row) => projectRow(row));
   const plan = planning(rows);
+  const reviewFindings = rows(`SELECT task_id AS taskId,no,round,step,place,problem,need,state,note FROM review_finding
+    WHERE task_id IN (${TASKS}) ORDER BY task_id,no`);
   const cards = requestSnapshot.shape.cards.parse(plan.cards);
   const specialists = rd.all<{ taskId: string; value: string }>(`SELECT t.id AS taskId,m.value FROM task t
     JOIN meta m ON m.key='specialist:' || t.id WHERE t.campaign_id=? ORDER BY t.id`, [request.id]);
   return requestSnapshot.parse({
     request: projectRow(request), project: projectOf(rd, projectId, request.id),
-    ...plan, ...quality(rows), ...runOf(rd, clean, request.id, cards), ...versions(rd, rows),
+    ...plan, ...(reviewFindings.length ? { reviewFindings } : {}), ...quality(rows), ...runOf(rd, clean, request.id, cards), ...versions(rd, rows),
     specialists: specialists.map(({ taskId, value }) => ({ taskId, body: portableDocument(value) })),
-    journal: [], missing: [],
+    ...liveForTransfer(rd, request.id), journal: [], missing: [],
   });
 }
 
-type HeadRow = Request & { rev: number; high: number; runRev: number | null; cardRevs: string };
+type HeadRow = Request & { rev: number; high: number; runRev: number | null; cardRevs: string; liveAttempt: string | null };
 
 function selectHead(rd: SqlReader, target: ExportTarget, access: ExportAccess): HeadRow[] {
   if (target.scope === "project") return access(rd, target.id)
@@ -215,16 +251,16 @@ function exportHead(uow: UnitOfWork, target: ExportTarget, access: ExportAccess)
   return uow.read((rd) => {
     const rows = selectHead(rd, target, access);
     const high = rows[0]?.high ?? 0;
-    const revisions = rows.map(({ id, rev, runRev, cardRevs }) => [id, rev, runRev, cardRevs]);
+    const revisions = rows.map(({ id, rev, runRev, cardRevs, liveAttempt }) => [id, rev, runRev, cardRevs, liveAttempt]);
     const map = target.scope === "project" && rows.length > 0
       ? rd.get<{ bytes: number; stamp: string }>(`SELECT length(CAST(map_json AS BLOB)) AS bytes,
           json_array(source_run_id,commit_sha,created_at,stale_json,incomplete) AS stamp
          FROM project_map WHERE project_id=?`, [target.id]) ?? null : null;
     const attachment = map === null ? {} : readMapAttachment(rd, target.id, map.bytes);
     return {
-      high, stamp: canonicalJson([high, revisions, map, attachment]),
+      high, stamp: canonicalJson([high, revisions, map, attachment, rows[0]?.projectId ? readPassport(rd, rows[0].projectId) : null]),
       attachment,
-      requests: rows.map(({ rev: _rev, high: _high, runRev: _run, cardRevs: _cards, ...request }) => request),
+      requests: rows.map(({ rev: _rev, high: _high, runRev: _run, cardRevs: _cards, liveAttempt: _live, ...request }) => request),
     };
   });
 }
@@ -287,7 +323,7 @@ function readRequest(uow: UnitOfWork, request: Request, clean: Cleaner) {
   try {
     const snapshot = uow.read((rd) => requestSnapshotAt(rd, clean, request));
     const bytes = size(canonicalJson(snapshot));
-    if (bytes <= MAX_REQUEST_BYTES) return { ok: true as const, snapshot, bytes };
+    if ((snapshot.liveShots === undefined ? bytes : requestTextBytes(snapshot)) <= MAX_REQUEST_BYTES) return { ok: true as const, snapshot, bytes };
     return { ok: false as const, skip: { id: portableIdentifier(request.id), title: portableText(clean, request.title), reason: "Размер заявки превышает 8 МиБ." } };
   } catch {
     let title: string;

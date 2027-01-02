@@ -2,6 +2,8 @@ import { queueChangeReanalysis } from "../../storage/pipeline-change-analysis.ts
 import { z } from "zod";
 import { CHANGE_REANALYSIS_EXHAUSTED, MAX_CHANGE_TEXT } from "../../domain/pipeline-change.ts";
 import { changeRunOpen, insertPipelineChange, readPipelineChange } from "../../storage/pipeline-changes.ts";
+import type { PipelineRunsPort } from "../../ports/pipeline-runs.ts";
+import type { Tx } from "../../storage/unit-of-work.ts";
 import { touchRun } from "../../storage/pipeline-seq.ts";
 import { OperationError, operationError } from "../errors.ts";
 import { reject } from "./codes.ts";
@@ -16,6 +18,7 @@ export const CHANGE_CREATE_PAYLOAD = z.strictObject({
 
 export function changeCreateOperation(
   authorize: NonNullable<TaskOperationDeps["authorize"]>,
+  runs: Pick<PipelineRunsPort<Tx>, "run" | "editWhileFinishing">,
 ): OperationDef {
   return {
     name: "change.create",
@@ -27,6 +30,9 @@ export function changeCreateOperation(
       }, { kind: "campaign" });
       const { text } = parsePayload(CHANGE_CREATE_PAYLOAD, ctx);
       if (!changeRunOpen(ctx.tx, runId)) reject("run_state_conflict");
+      if (runs.run(ctx.tx, runId)?.finish_started) {
+        runs.editWhileFinishing(ctx.tx, runId, { actor: ctx.actor.id, now: ctx.now });
+      }
       const change = insertPipelineChange(ctx.tx, {
         runId, commandId: ctx.envelope.command_id, text, source: { kind: "panel", actorId: ctx.actor.id },
         sourceTs: ctx.now, actor: ctx.actor.id, now: ctx.now,

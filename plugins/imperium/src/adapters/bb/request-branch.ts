@@ -1,5 +1,6 @@
 // К3 (T1575): клиент ветки заявки на сервере. git идёт на машине репозитория (host-вход), где лежит рабочая копия треда,
 // говорит BB. Ничего не повторяет: после неизвестного исхода решает ядро — host отвечает на повтор спокойно.
+import type { CommandResult } from "../../core/storage/pipeline-whole-check.ts";
 import type { BbPluginApi } from "@get-bb/plugin-sdk";
 import { z } from "zod";
 import { adapterError, type AdapterResult, type CallOptions } from "../../core/ports/errors.ts";
@@ -7,6 +8,7 @@ import type { BranchError, BranchResult, RequestBranchPort, RequestBranchTarget 
 import { createHostReader } from "./host-read.ts";
 import { requestBranchContract } from "./request-branch-host.ts";
 import { MERGE_CALL_MS } from "./result-merge-window.ts";
+import { PROJECT_CHECK_MS } from "./request-result-check-host.ts";
 import { CHECK_COMMAND_MS } from "./check-commands-host.ts";
 import type { WholeCheckPort } from "../../core/orchestration/pipeline/whole-check.ts";
 
@@ -20,7 +22,7 @@ const Thread = z.object({ environmentId: z.string().min(1).nullable() });
 const Environment = z.object({ hostId: z.string().min(1), path: z.string().min(1).nullable(), branchName: z.string().nullable() });
 
 type Method = keyof typeof requestBranchContract;
-const CANCELLABLE_METHODS: readonly Method[] = ["readCopyChangedPaths", "inspectCardCopy", "tidyRequestRef", "tidyAttemptHead", "reserveRequestMerge", "mergeRequestResult"];
+const CANCELLABLE_METHODS: readonly Method[] = ["readCopyChangedPaths", "schemeGraphBasis", "inspectCardCopy", "tidyRequestRef", "tidyAttemptHead", "reserveRequestMerge", "mergeRequestResult"];
 type EnvironmentOf = (threadId: string, options: CallOptions | undefined) => Promise<AdapterResult<z.infer<typeof Environment> & { readonly environmentId: string }>>;
 type Host = <M extends Method>(method: M, target: RequestBranchTarget, extra: object, mutating: boolean, options: CallOptions | undefined) => Promise<BranchResult<Accepted<M>>>;
 type Input<M extends Method> = z.input<(typeof requestBranchContract)[M]["input"]>;
@@ -61,29 +63,43 @@ function toWorkspace(found: Awaited<ReturnType<EnvironmentOf>>): Awaited<ReturnT
 
 function resultCommands(host: Host): WholeCheckPort["run"] {
   const cancelled = () => fail(adapterError("AdapterUnavailable", "result check stopped"));
-  async function run(target: RequestBranchTarget, copy: string, head: string, commands: readonly string[], stopped: () => boolean) {
-    const checks: { exitCode: number | null; timedOut: boolean }[] = [];
+  async function run(target: RequestBranchTarget, copy: string, head: string, commands: readonly string[], stopped: () => boolean,
+    options: Parameters<WholeCheckPort["run"]>[4]) {
+    const checks: CommandResult[] = [];
+    const commandTails: string[] = [];
     let first: string | undefined;
+    let projectTail: string | undefined;
+    const projectTails: { command: string; tail: string }[] = [];
+    const standalone = options !== undefined && options.projectCommand === undefined && options.projectCommands === undefined;
     for (const command of commands) {
       if (stopped()) return cancelled();
-      const done = await host("checkRequestResult", target, { phase: "run", copy, head, command }, false, { timeoutMs: CHECK_COMMAND_MS + READ_MS * 3 });
+      const shared = options?.projectCommands?.includes(command);
+      const project = standalone || command === options?.projectCommand || shared;
+      const timeout = project ? PROJECT_CHECK_MS + 120_000 : CHECK_COMMAND_MS + READ_MS * 3;
+      const done = await host("checkRequestResult", target, { phase: "run", copy, head, command, ...(project ? { projectCheck: true } : {}) }, false, { timeoutMs: timeout });
       if (!done.ok) return done;
       if (done.value.phase !== "run") return unexpected(false);
-      const { exitCode, timedOut, tail } = done.value;
-      if (exitCode === null && !timedOut) return fail(adapterError("AdapterUnavailable", "command did not run"));
-      if (exitCode !== 0 || timedOut) first ??= tail;
-      checks.push({ exitCode, timedOut });
+      const { exitCode, timedOut, tail, digest, durationMs } = done.value;
+      if (!standalone && exitCode === null && !timedOut) return fail(adapterError("AdapterUnavailable", "command did not run"));
+      const failed = exitCode !== 0 || timedOut;
+      commandTails.push(failed ? tail : "");
+      if (standalone || failed) first ??= tail;
+      if (command === options?.projectCommand) projectTail = tail;
+      if (shared) projectTails.push({ command, tail });
+      checks.push({ exitCode, timedOut, ...(digest === undefined ? {} : { digest, durationMs }),
+        ...(project ? { missing: done.value.missing, ...(done.value.changedPaths ? { changedPaths: done.value.changedPaths } : {}) } : {}) });
     }
-    return stopped() ? cancelled() : { ok: true as const, value: { checks, tail: first ?? "" } };
+    return stopped() ? cancelled() : { ok: true as const, value: { checks, tail: first ?? "", ...(commandTails.some(Boolean) ? { commandTails } : {}), ...(projectTail === undefined ? {} : { projectTail }),
+      ...(projectTails.length ? { projectTails } : {}) } };
   }
-  return async (target, head, commands, stopped = () => false) => {
+  return async (target, head, commands, stopped = () => false, project) => {
     if (stopped()) return cancelled();
-    const prepared = await host("checkRequestResult", target, { phase: "prepare", head }, false, { timeoutMs: 2 * HOST_CALL_MS });
+    const prepared = await host("checkRequestResult", target, { phase: "prepare", head, ...(project?.baselineOf ? { baselineOf: project.baselineOf } : {}) }, false, { timeoutMs: 2 * HOST_CALL_MS });
     if (!prepared.ok) return prepared;
     if (prepared.value.phase !== "prepare") return unexpected(false);
     const { copy } = prepared.value;
     try {
-      return await run(target, copy, head, commands, stopped);
+      return await run(target, copy, head, commands, stopped, project);
     } finally {
       await host("checkRequestResult", target, { phase: "discard", copy }, false, undefined);
     }
@@ -93,6 +109,8 @@ function resultCommands(host: Host): WholeCheckPort["run"] {
 export function createRequestBranch(bb: RequestBranchBb, remembered: (threadId: string) => string | undefined = () => undefined): RequestBranchPort & {
   workspaceAt(environmentId: string, options?: CallOptions): ReturnType<RequestBranchPort["workspaceOf"]>;
   readCopyChangedPaths(target: RequestBranchTarget, path: string, since: string, options?: CallOptions): Promise<BranchResult<readonly string[]>>;
+  schemeGraphBasis(target: RequestBranchTarget, input: { path: string; head?: string } | { base: string; head: string }, options?: CallOptions):
+    Promise<BranchResult<{ readonly base: string; readonly paths: readonly string[]; readonly added: readonly string[]; readonly inherited?: string }>>;
   inspectCardCopy(target: RequestBranchTarget, path: string, options?: CallOptions, proof?: CopyProof): Promise<AdapterResult<{ files: number; unmerged: boolean }>>;
   tidyRequestRef(target: RequestBranchTarget, input: TidyInput, options: CallOptions): Promise<BranchResult<Accepted<"tidyRequestRef">["outcome"]>>;
   tidyAttemptHead(target: RequestBranchTarget, branch: string, options: CallOptions): Promise<BranchResult<string | null>>;
@@ -204,6 +222,9 @@ export function createRequestBranch(bb: RequestBranchBb, remembered: (threadId: 
     },
     async readCopyChangedPaths(target, path, since, options) {
       return picked(await host("readCopyChangedPaths", target, { path, since }, false, options), value => value.paths);
+    },
+    async schemeGraphBasis(target, input, options) {
+      return picked(await host("schemeGraphBasis", target, input, false, options), ({ base, paths, added, inherited }) => ({ base, paths, added, ...(inherited && { inherited }) }));
     },
     async specialistEvidence(target, path, head) {
       return picked(await host("specialistEvidence", target, { path, head }, false, undefined), ({ runHead, base, diff }) => ({ runHead, base, diff }));

@@ -38,6 +38,7 @@ export interface StageView {
   readonly title: string;
   readonly kind: string;
   readonly decision?: "new-project" | "existing-project";
+  readonly live?: SeatView & { readonly returns: number; readonly cardMinutes: number };
   readonly source?: string;
   readonly roles: readonly SeatView[];
   readonly permissionMode: string;
@@ -63,7 +64,8 @@ interface StoredSeat {
   readonly role: string;
   readonly model: { readonly provider_id: string; readonly model_id: string };
 }
-type StoredStage = Partial<Omit<StageView, "roles" | "verify">> & Pick<StageView, "key" | "title" | "kind"> & {
+type StoredStage = Partial<Omit<StageView, "roles" | "verify" | "live">> & Pick<StageView, "key" | "title" | "kind"> & {
+  readonly live?: StoredSeat & { readonly returns: number; readonly cardMinutes: number };
   readonly roles?: readonly StoredSeat[];
   readonly verify?: readonly ({ readonly kind: "commands" } | ({ readonly kind: "agent" } & StoredSeat) | QualityStep)[];
 };
@@ -96,10 +98,11 @@ function stageView(stage: StoredStage, titles: ReadonlyMap<string, string>, cata
     roleId: role, roleTitle: titles.get(role) ?? role, model: { providerId, modelId },
     needsModel: catalog !== null && !catalog.unreadable.includes(providerId) && !catalog.models.some((one) => providerId === one.providerId && modelId === one.modelId),
   });
-  const { roles = [], verify = [], produces, changeBudget, ...rest } = stage;
+  const { roles = [], verify = [], produces, changeBudget, live, ...rest } = stage;
   return {
     ...EMPTY, ...rest, ...(changeBudget ? { changeBudget: withCurrentDefaultProtection(changeBudget) } : {}), produces: produces ?? null, roles: roles.map(seat),
     verify: verify.map((step) => step.kind === "agent" ? { kind: "agent" as const, ...seat(step) } : step),
+    ...(live ? { live: { ...seat(live), returns: live.returns, cardMinutes: live.cardMinutes } } : {}),
   };
 }
 

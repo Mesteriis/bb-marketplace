@@ -43,7 +43,7 @@ export interface StepFact {
   readonly prestartReason: "unknown" | "bb_queue" | "seat_queue" | null;
   readonly calendarMs: number | null;
   readonly measuredMs: number | null;
-  readonly outcome: "pass" | "fail" | null;
+  readonly outcome: "pass" | "fail" | "preexisting" | null;
 }
 
 type StepBounds = Pick<StepFact, "kind" | "taskId" | "attemptId" | "step" | "round" | "role" | "createdAt" | "startedAt" | "endedAt" | "outcome">;
@@ -164,7 +164,7 @@ function commandSteps(card: CardRecord, stage: StageBody | undefined, facts: Car
     const endedAt = notAfter(check.finished_at, asOf);
     return stepOf({ kind: stage?.verify?.[check.step]?.kind === "quality" ? "quality" : "commands", taskId: card.task_id, attemptId: null,
       role: null, step: check.step, round: check.round, createdAt: check.started_at, startedAt: check.started_at, endedAt,
-      outcome: endedAt === null ? null : check.outcome }, endedAt === null ? waits : [], asOf);
+      outcome: endedAt === null ? null : check.command_previous === 1 ? "preexisting" : check.outcome }, endedAt === null ? waits : [], asOf);
   });
 }
 

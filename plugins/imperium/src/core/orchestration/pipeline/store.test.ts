@@ -112,7 +112,7 @@ describe("заявка", () => {
     create();
     expect(run()).toEqual({
       campaign_id: "k1", pipeline_id: "p1", version: null, branch: "imperium/k1", state: "backlog", stage_key: null, limits: null, author: null, started_at: null,
-      deadline_at: null, ...FRESH, rev: 1, seq: run().seq,
+      deadline_at: null, finish_started: 0, ...FRESH, rev: 1, seq: run().seq,
     });
     save(EDITED);
     expect(start("k1", 20)).toBe(true);

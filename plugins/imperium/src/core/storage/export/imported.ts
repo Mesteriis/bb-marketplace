@@ -1,4 +1,5 @@
 import { canonicalJson } from "../hash-chain.ts";
+import { readJson } from "../json-read.ts";
 import { withoutProjectMap } from "./validate.ts";
 import { requestSnapshot, transferFail, transferOk, type ExportChoice, type ImportRow, type ImportStatus } from "../../domain/request-transfer.ts";
 import type { SqlReader } from "../sql-port.ts";
@@ -105,7 +106,17 @@ export function listImports(rd: SqlReader, access: ImportAccess, after?: string)
 
 export function readImport(rd: SqlReader, id: string) {
   const row = archived(rd, id);
-  return row ? transferOk(requestSnapshot.parse(JSON.parse(row.value))) : missingImport();
+  if (!row) return missingImport();
+  const { liveShots: _shots, ...snapshot } = requestSnapshot.parse(JSON.parse(row.value));
+  return transferOk(snapshot);
+}
+
+export function readImportedLiveShot(rd: SqlReader, id: string, shotId: string) {
+  const row = archived(rd, id);
+  if (!row) return undefined;
+  const report = requestSnapshot.safeParse(readJson(row.value)).data;
+  if (!report?.liveReport?.rows.some(one => one.shot === shotId)) return undefined;
+  return report.liveShots?.find(shot => shot.id === shotId);
 }
 
 export function deleteImport(tx: Tx, id: string) {

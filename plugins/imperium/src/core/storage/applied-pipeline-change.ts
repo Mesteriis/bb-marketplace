@@ -1,3 +1,4 @@
+import { evidenceLevel } from "../domain/live.ts";
 import { readAppliedChangeRecords } from "./applied-change-record.ts";
 import { z } from "zod";
 import { TERMINAL_ATTEMPT_STATES } from "../domain/attempt-machine.ts";
@@ -10,7 +11,7 @@ import { readJson } from "./json-read.ts";
 import type { SqlReader } from "./sql-port.ts";
 
 const Entry = z.object({ id: z.string(), title: z.string(), check: z.string().nullable(), expected: z.string().nullable(),
-  notes: z.array(z.string()).default([]), missing: z.array(z.enum(["check", "expected"])).default([]) });
+  level: evidenceLevel.optional(), notes: z.array(z.string()).default([]), missing: z.array(z.enum(["check", "expected"])).default([]) });
 const Position = z.object({
   checks: z.array(z.string()).optional(), key: PLAN_CARD.shape.key, nextKey: PLAN_CARD.shape.key.optional(), reason: z.string(),
   effect: z.enum(["keep", "retest", "replace", "correct", "add", "remove", "compensate"]),
@@ -19,7 +20,9 @@ const Position = z.object({
 });
 const Card = PLAN_CARD.extend({
   role: z.string().nullable(), label: z.string().nullable(), commands: z.array(z.string()), covers: z.array(z.string()).optional(),
-}).transform(({ estimate, ...card }) => ({ ...card, ...normalizePlanEstimate(estimate) }));
+  // Карточка уже прошла разбор плана: её пробелы оценки считает чтение, а не строгая форма техлида.
+  estimateGaps: z.array(z.string()).optional(),
+}).transform(({ estimate, estimateGaps: _gaps, ...card }) => ({ ...card, ...(estimate === null ? {} : normalizePlanEstimate(estimate)) }));
 const RequirementRef = z.object({ id: z.string() });
 const RequirementEdit = z.object({ before: RequirementRef.nullable(), after: RequirementRef.nullable() });
 const fields = {
@@ -92,18 +95,19 @@ type Hold = { readonly taskId?: string; readonly filePending: boolean };
 
 function applyPositions(positions: PlanChange["positions"], state: {
   readonly retired: Set<string>; readonly holds: Map<string, Hold[]>; readonly retests: Map<string, string[]>;
-  readonly introductions: Map<string, PlanChange["positions"][number]>;
+  readonly introductions: Map<string, PlanChange["positions"][number][]>;
 }, filePending: boolean) {
   for (const row of positions) {
     if (["replace", "correct", "remove", "compensate"].includes(row.effect)) state.retired.add(row.key);
     if (row.effect === "retest") state.retests.set(row.key, [...new Set([...(state.retests.get(row.key) ?? []), ...row.checks ?? []])]);
     const next = row.nextKey ?? (row.effect === "add" ? row.key : undefined);
     if (!next) continue;
-    state.introductions.set(next, row);
+    // Объединённые карточки ведут в одну новую: предшественники, остановки и проверки складываются.
+    state.introductions.set(next, [...(state.introductions.get(next) ?? []), ...(next === row.key ? [] : state.introductions.get(row.key) ?? []), row]);
     const previousChecks = state.retests.get(row.key);
-    if (previousChecks && next !== row.key) state.retests.set(next, previousChecks);
+    if (previousChecks && next !== row.key) state.retests.set(next, [...new Set([...(state.retests.get(next) ?? []), ...previousChecks])]);
     const inherited = state.holds.get(row.key) ?? [];
-    state.holds.set(next, [...inherited, { ...(row.fact ? { taskId: row.fact.taskId } : {}), filePending }]);
+    state.holds.set(next, [...(next === row.key ? [] : state.holds.get(next) ?? []), ...inherited, { ...(row.fact ? { taskId: row.fact.taskId } : {}), filePending }]);
   }
 }
 
@@ -115,7 +119,7 @@ function sameOrigin(a: PlanSource | null | undefined, b: { taskId: string; round
 export function appliedChanges(reader: SqlReader, runId: string, asOfMs: number | null = null) {
   const { revisions, damaged } = appliedRevisions(reader, runId, asOfMs);
   const state = { retired: new Set<string>(), holds: new Map<string, Hold[]>(),
-    introductions: new Map<string, PlanChange["positions"][number]>(),
+    introductions: new Map<string, PlanChange["positions"][number][]>(),
     retests: new Map<string, string[]>(), preparations: new Map<string, Hold[]>(),
     changedAt: new Map<string, number>(), requirementIds: new Set<string>(), planKeys: new Set<string>() };
   for (const { preview, file, at } of revisions) {

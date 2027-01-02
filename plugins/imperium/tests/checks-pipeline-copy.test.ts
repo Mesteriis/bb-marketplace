@@ -1,7 +1,8 @@
+import { vitestFailures } from "./support/check-digest.ts";
 // К4 (T1575): у карточки заявки две рабочие копии — автора и его проверяющей работы. `check.run` берёт ту, чей HEAD равен
 // вершине карточки и где отслеживаемое не тронуто; иначе итог неизвестен. git, host-вход и операция настоящие.
 import { experimental_createHostEntryHarness } from "@get-bb/plugin-sdk/testing/host";
-import { existsSync, mkdirSync, statSync, truncateSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, statSync, truncateSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import entry from "../host.ts";
@@ -21,11 +22,17 @@ let author: string;
 let tester: string;
 let authorHead: string;
 let testerHead: string;
+let unreadAfterCommand = false;
 let harness: ReturnType<typeof experimental_createHostEntryHarness>;
 
 const hosts = {
   experimental_client: () => ({
     call: (method: string, input: { cwd: string }) => {
+      if (method === "workspaceState" && unreadAfterCommand && asked.some(call => call.method === "runCheckCommand")) {
+        unreadAfterCommand = false;
+        asked.push({ method, cwd: input.cwd });
+        return Promise.resolve({ state: null });
+      }
       asked.push({ method, cwd: input.cwd });
       return harness.experimental_call(method as never, input as never);
     },
@@ -52,6 +59,7 @@ beforeEach(async () => {
   mkdirSync(data);
   harness = experimental_createHostEntryHarness(entry, { experimental_paths: { dataDir: data, tempDir: sandbox.path() } });
   asked = [];
+  unreadAfterCommand = false;
   w = checkWorld({ hosts });
   w.host.copies = { th1: author, thv: tester };
 });
@@ -66,6 +74,16 @@ const criterion = (command: string) =>
 const INSERT = "INSERT INTO pipeline_card (task_id, campaign_id, stage_key, kind, subject_task_id, step, round, head_commit, created_at, updated_at, created_by) " +
   "VALUES (?, 'c1', 'build', ?, ?, ?, 1, ?, 1, 1, 'seed')";
 const cardOfT1 = (head: string | null) => w.run(INSERT, ["t1", "work", null, null, head]);
+
+function qualityStage() {
+  w.run("INSERT INTO pipeline (id,name,state,head_version,created_at,updated_at,created_by) VALUES ('development','Разработка','active',1,1,1,'seed')");
+  w.run("INSERT INTO pipeline_version (pipeline_id,version,body_json,created_at,updated_at,created_by) VALUES ('development',1,?,1,1,'seed')", [JSON.stringify({
+    stages: [{ key: "build", kind: "fanout", verify: [{ kind: "commands" }, {
+      kind: "quality", mode: "no-regression", limits: { complexity: 10, functionLines: 80, fileLines: 600 }, byLanguage: {},
+    }] }],
+  })]);
+  w.run("INSERT INTO pipeline_run (campaign_id,pipeline_id,version,branch,state,created_at,updated_at,created_by) VALUES ('c1','development',1,'imperium/c1','running',1,1,'seed')");
+}
 
 /** Карточка `t1` с вершиной `head` и её проверяющая работа `tv` со своим тредом `thv`. */
 function card(head: string | null): void {
@@ -86,6 +104,98 @@ const commitOf = () => {
 };
 
 describe("check.run карточки заявки выбирает рабочую копию по вершине", () => {
+  it("повторившееся падение берёт базу первой попытки с копией и запоминает результат", async () => {
+    const repo = await sandbox.repo("api");
+    sandbox.write(join(repo, "api.check"), vitestFailures("loads the API client"));
+    const base = await sandbox.commit(repo, "Клиент API и проверка");
+    author = await copy(repo, "api-author", "api-client", base, "retry.txt");
+    authorHead = await sandbox.commit(author, "Повтор запросов");
+    w.host.copies = { th1: author };
+    criterion("sh -c 'cat api.check; exit 1'");
+    w.submit();
+    cardOfT1(authorHead);
+    qualityStage();
+    w.run("UPDATE execution_attempt SET attempt_no = 2 WHERE task_id = 't1'");
+    w.run(`INSERT INTO execution_attempt (id,task_id,assignment_id,attempt_no,node_id,host_id,fence_epoch,fence_attempt,execution_state,created_at,updated_at,created_by)
+      SELECT 'lost-author',task_id,assignment_id,1,node_id,host_id,fence_epoch,fence_attempt,'failed_infra',1,1,'seed'
+      FROM execution_attempt WHERE task_id = 't1'`);
+
+    expect(await w.verify()).toMatchObject({ status: "ok" });
+    expect(await w.verify()).toMatchObject({ status: "ok" });
+    const runs = w.k.rows("SELECT run_id FROM check_run ORDER BY run_no") as { run_id: string }[];
+    expect(results()).toEqual([{ result: "fail", reason: "command_failed" }, { result: "fail", reason: "command_failed" }]);
+    expect(w.k.uow.read(reader => readResult(reader, runs[1]!.run_id))).toEqual({
+      kind: "done", outcome: "fail", commit: authorHead,
+      previousFailures: [{ criterionId: expect.any(String), command: "sh -c 'cat api.check; exit 1'", base, tool: "vitest", confirmed: true, old: ["api.test.ts > loads the API client"], fresh: [] }],
+      preexisting: true,
+    });
+    expect(commandCopies()).toEqual([author, author, author, author]);
+    expect(asked.filter(({ method }) => method === "runBaselineCommand")).toEqual([{ method: "runBaselineCommand", cwd: author }, { method: "runBaselineCommand", cwd: author }]);
+    expect(readdirSync(sandbox.path()).filter(name => name.startsWith("imperium-retry-"))).toEqual([]);
+    expect(await sandbox.git(author, "status", "--porcelain")).toBe("");
+  });
+
+  it.each([
+    ["оба запуска дают разные тесты", "unavailable on this commit", ["loads the API client"], []],
+    ["на исходном коммите только ошибка запуска", null, ["loads the API client"], []],
+    ["есть и прежний, и новый тест", "loads the API client", ["loads the API client", "retries after 503"], ["retries after 503"]],
+  ] as const)("%s", async (_case, before, current, fresh) => {
+    const repo = await sandbox.repo("client");
+    sandbox.write(join(repo, "README"), "Клиент API");
+    if (before) sandbox.write(join(repo, "api.check"), vitestFailures(before));
+    const base = await sandbox.commit(repo, "Исходная версия");
+    const path = await copy(repo, "client-author", "client-tests", base, "retry.txt");
+    sandbox.write(join(path, "api.check"), vitestFailures(...current));
+    const head = await sandbox.commit(path, "Повтор запросов");
+    w.host.copies = { th1: path };
+    criterion("sh -c 'cat api.check; exit 1'");
+    w.submit();
+    cardOfT1(head);
+    qualityStage();
+
+    await w.verify();
+    const [saved] = w.k.rows("SELECT run_id FROM check_run") as { run_id: string }[];
+    const report = w.k.uow.read(reader => readResult(reader, saved!.run_id));
+    if (fresh.length) expect(report).toMatchObject({
+      kind: "done", outcome: "fail", preexisting: false,
+      previousFailures: [{ old: ["api.test.ts > loads the API client"], fresh: ["api.test.ts > retries after 503"] }],
+    });
+    else expect(report).toEqual({ kind: "done", outcome: "fail", commit: head });
+    const launches = asked.filter(({ method }) => method === "runBaselineCommand");
+    if (before) expect(launches).toEqual([{ method: "runBaselineCommand", cwd: path }, { method: "runBaselineCommand", cwd: path }]);
+    else expect(launches).toEqual([{ method: "runBaselineCommand", cwd: path }]);
+    expect(readdirSync(sandbox.path()).filter(name => name.startsWith("imperium-retry-"))).toEqual([]);
+  });
+
+  it("потерянный ответ о состоянии копии требует повтора без возврата автору", async () => {
+    criterion("true");
+    w.submit();
+    card(authorHead);
+    qualityStage();
+    unreadAfterCommand = true;
+    expect(await w.verify()).toMatchObject({ status: "rejected", error: { code: "check_not_prepared", retryable: true } });
+    expect(results()).toEqual([]);
+  });
+
+  it("изменение отслеживаемого файла командой не засчитывается после замера качества даже после восстановления", async () => {
+    criterion("sh -c 'echo generated >> code.txt'");
+    w.submit();
+    card(authorHead);
+    qualityStage();
+    expect(await w.verify()).toMatchObject({ status: "ok" });
+    expect(results()).toEqual([{ result: "inconclusive", reason: "copy_changed" }]);
+    expect(sandbox.read(join(author, "code.txt"))).toBe("code.txt\n");
+  });
+
+  it("после перезапуска повтор не скрывает изменение копии первым запуском команды", async () => {
+    const result = await harness.experimental_call("retryCheckCommands", {
+      cwd: author, head: authorHead, commands: ["sh -c 'if test -f flag; then rm flag; else touch flag; exit 1; fi'"],
+      timeoutMs: 2000, guard: true,
+    });
+    expect(result).toEqual({ runs: null });
+    expect(await sandbox.git(author, "status", "--porcelain")).toBe("");
+  });
+
   it("вершина в копии тестировщика — команды идут там; коммит в ответе и записи; новые файлы копии не мешают", async () => {
     criterion("test -f tester.test");
     w.submit();

@@ -1,0 +1,8 @@
+=== RUN   TestGood
+--- PASS: TestGood (0.00s)
+PASS
+ok  	example.test/digest/one	0.090s
+=== RUN   TestOther
+--- PASS: TestOther (0.00s)
+PASS
+ok  	example.test/digest/two	0.087s

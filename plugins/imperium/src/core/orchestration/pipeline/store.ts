@@ -1,3 +1,4 @@
+import { FINISH_STARTED_BLOCKED, FINISH_STARTED_DONE } from "../../domain/pipeline-launch.ts";
 import { INTRODUCTION_BINDING_LOST, INTRODUCTION_PIPELINE, isIntroduction } from "../../domain/introduction.ts";
 import { readIntroductionOptions } from "../../storage/pipeline-introduction.ts";
 // К1 (T1575): версии конвейера, заявка, карточки и запуски команд. Права и события — дело операций, которые это зовут;
@@ -10,8 +11,11 @@ import { NEXT_SEQ, touchRun } from "../../storage/pipeline-seq.ts";
 import { deadlineAfterWait, noteOutsideSeatWait, pipelineWaitHeld } from "../../storage/pipeline-wait-clock.ts";
 import { recordQualityReturn } from "../../storage/pipeline-quality.ts";
 import { markRequirementsRun } from "../../storage/pipeline-requirements.ts";
+import { pinRuleRefs } from "../../storage/project-rule-findings.ts";
+import { snapshotRules } from "../../storage/project-rules.ts";
 import { clearMergeDeadline } from "../../storage/pipeline-merge.ts";
 import { requirementsRoute } from "./requirements.ts";
+import { usesProjectCheck } from "./project-check-settings.ts";
 import type { SqlReader, SqlValue } from "../../storage/sql-port.ts";
 import type { Tx } from "../../storage/unit-of-work.ts";
 import { cardMark, closeWaits, noteCardWait, noteRunWait, runMark } from "./wait-events.ts";
@@ -151,8 +155,9 @@ export function startRun(tx: Tx, campaignId: string, by: Stamp, author: Author |
   // Автор уходит в git буквально: с секретом отклоняется, а не переписывается.
   cleanerOf(tx)?.guard(author);
   tx.run(
-    `UPDATE pipeline_run SET version = ?, state = 'running', stage_key = ?, limits_json = ?, author_json = ?, started_at = ?, deadline_at = ?, seq = ${NEXT_SEQ}, rev = rev + 1, updated_at = ? WHERE campaign_id = ?`,
-    [found.head_version, stages[0]!.key, JSON.stringify(limits), json(author), by.now, by.now + limits.runHours * HOUR_MS, by.now, campaignId],
+    `UPDATE pipeline_run SET version = ?, state = 'running', stage_key = ?, limits_json = ?, author_json = ?, started_at = ?, deadline_at = ?, seq = ${NEXT_SEQ}, rev = rev + 1, updated_at = ?, rules_json = ? WHERE campaign_id = ?`,
+    [found.head_version, stages[0]!.key, JSON.stringify(limits), json(author), by.now, by.now + limits.runHours * HOUR_MS, by.now,
+      usesProjectCheck(version) ? snapshotRules(tx, campaignId) : null, campaignId],
   );
   if (PIN_REQUIREMENTS_ON_START && requirementsRoute(version)) markRequirementsRun(tx, campaignId, by);
   return true;
@@ -199,13 +204,25 @@ export function closeRun(tx: Tx, campaignId: string, by: Stamp): void {
   writeState(tx, run, "done", by);
 }
 
-function writeState(tx: Tx, run: PipelineRun, state: RunState, by: Stamp): void {
+export function pauseAfterFinishing(tx: Tx, run: PipelineRun, blockedBy: string | undefined, by: Stamp): void {
+  if (run.wait_reason === INTRODUCTION_BINDING_LOST) return;
+  const before = runMark(tx, run.campaign_id);
+  writeState(tx, run, "paused", by, {
+    wait_reason: blockedBy === undefined ? FINISH_STARTED_DONE : FINISH_STARTED_BLOCKED,
+    wait_params: cleanedWait(cleanerOf(tx), blockedBy === undefined ? {} : { blockers: blockedBy }),
+    wait_since: by.now,
+  });
+  noteRunWait(tx, run.campaign_id, before, by.now);
+}
+
+function writeState(tx: Tx, run: PipelineRun, state: RunState, by: Stamp, wait?: Pick<PipelineRun, "wait_reason" | "wait_params" | "wait_since">): void {
   if (state === "paused" || state === "stopped") cancelCheckStarts(tx, by.now, run.campaign_id);
   if (run.state === "running" && state !== "running") pauseWorkTime(tx, run.campaign_id, by.now);
   const clock = clockAfter(run, state, by.now, state === "running" && pipelineWaitHeld(tx, run.campaign_id));
+  const extra = assignments(wait ?? {}, ["wait_reason", "wait_params", "wait_since"], ["wait_params"]);
   tx.run(
-    `UPDATE pipeline_run SET state = ?, deadline_at = ?, paused_at = ?, ended_at = ?, seq = ${NEXT_SEQ}, rev = rev + 1, updated_at = ? WHERE campaign_id = ?`,
-    [state, clock.deadline_at, clock.paused_at, clock.ended_at, by.now, run.campaign_id],
+    `UPDATE pipeline_run SET ${extra.sql}state = ?, deadline_at = ?, paused_at = ?, ended_at = ?, finish_started = ?, seq = ${NEXT_SEQ}, rev = rev + 1, updated_at = ? WHERE campaign_id = ?`,
+    [...extra.values, state, clock.deadline_at, clock.paused_at, clock.ended_at, state === "running" || state === "waiting_owner" ? run.finish_started : 0, by.now, run.campaign_id],
   );
   if (state === "stopped" || state === "done") closeWaits(tx, run.campaign_id, by.now);
 }
@@ -244,7 +261,7 @@ function cleanedWait(clean: Cleaner | undefined, params: NonNullable<PipelineRun
   return cleaned;
 }
 
-const RUN_FIELDS = ["stage_key", "limits", "deadline_at", "confirmed_stage_key", "result", "result_head", "prompt", "wait_reason", "wait_params", "wait_since"] as const;
+const RUN_FIELDS = ["finish_started", "stage_key", "limits", "deadline_at", "confirmed_stage_key", "result", "result_head", "prompt", "wait_reason", "wait_params", "wait_since"] as const;
 export type RunPatch = Partial<Pick<PipelineRun, (typeof RUN_FIELDS)[number]>>;
 
 /** Поля заявки, которые ведёт шаг и команды; состояние — только `setRunState`. `false` — заявки нет. */
@@ -286,7 +303,7 @@ export function setRunStage(tx: Tx, campaignId: string, stageKey: string, by: St
   patchRun(tx, campaignId, { stage_key: stageKey }, by);
 }
 
-const RUN = "SELECT campaign_id, pipeline_id, version, branch, state, stage_key, limits_json, author_json, started_at, seq, ended_at, result, deadline_at, paused_at, confirmed_stage_key, wait_reason, wait_params_json, wait_since, rev, result_head, merging_head, main_thread, prompt FROM pipeline_run";
+const RUN = "SELECT campaign_id, pipeline_id, version, branch, state, stage_key, limits_json, author_json, started_at, seq, ended_at, result, deadline_at, paused_at, confirmed_stage_key, wait_reason, wait_params_json, wait_since, rev, result_head, merging_head, main_thread, prompt, finish_started FROM pipeline_run";
 const runOf = (row: object): PipelineRun => parsed<PipelineRun>(row, "limits", "author", "wait_params");
 
 export function readRun(reader: SqlReader, campaignId: string): PipelineRun | undefined {
@@ -321,9 +338,9 @@ export function addCard(tx: Tx, card: NewCard, by: Stamp): number | null {
   const shown = (value: string | null) => (value === null ? null : (clean?.text(value) ?? value));
   const no = nextNo(tx, card);
   tx.run(
-    "INSERT INTO pipeline_card (task_id, campaign_id, stage_key, kind, plan_key, role, label, what, commands_json, subject_task_id, step, round, no, created_at, updated_at, created_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+    "INSERT INTO pipeline_card (task_id, campaign_id, stage_key, kind, plan_key, role, label, what, commands_json, subject_task_id, step, round, no, created_at, updated_at, created_by, rule_refs) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
     [card.task_id, card.campaign_id, card.stage_key, card.kind, card.plan_key, card.role, shown(card.label), shown(card.what), json(card.commands),
-      card.subject_task_id, card.step, card.round, no, by.now, by.now, by.actor],
+      card.subject_task_id, card.step, card.round, no, by.now, by.now, by.actor, pinRuleRefs(tx, card)],
   );
   touchRun(tx, card.campaign_id);
   return no;
@@ -450,12 +467,12 @@ export function rerunCheck(tx: Tx, check: CheckKey & Pick<PipelineCheck, "commit
 }
 
 /** `false` — запуск не начат либо уже кончен. `run_id` и `commit_sha` — запись `check.run` и то, на чём команды шли на деле. */
-export function finishCheck(tx: Tx, check: CheckKey & { readonly outcome: "pass" | "fail"; readonly run_id?: string; readonly commit_sha?: string }, by: Stamp): boolean {
+export function finishCheck(tx: Tx, check: CheckKey & { readonly outcome: "pass" | "fail"; readonly run_id?: string; readonly commit_sha?: string; readonly report_json?: string }, by: Stamp): boolean {
   if (check.commit_sha !== undefined) cleanerOf(tx)?.literal(check.commit_sha);
   const done = tx.run(
-    "UPDATE pipeline_check SET outcome = ?, run_id = coalesce(?, run_id), commit_sha = coalesce(?, commit_sha), finished_at = ?, rev = rev + 1, updated_at = ? "
+    "UPDATE pipeline_check SET outcome = ?, run_id = coalesce(?, run_id), commit_sha = coalesce(?, commit_sha), report_json = coalesce(?, report_json), finished_at = ?, rev = rev + 1, updated_at = ? "
       + "WHERE task_id = ? AND step = ? AND round = ? AND outcome IS NULL",
-    [check.outcome, check.run_id ?? null, check.commit_sha ?? null, by.now, by.now, check.task_id, check.step, check.round],
+    [check.outcome, check.run_id ?? null, check.commit_sha ?? null, check.report_json ?? null, by.now, by.now, check.task_id, check.step, check.round],
   ).changes === 1;
   if (done) touchCard(tx, check.task_id);
   return done;

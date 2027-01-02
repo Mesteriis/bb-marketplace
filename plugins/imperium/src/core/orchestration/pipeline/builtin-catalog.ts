@@ -2,9 +2,9 @@
 import type { ModelCatalog } from "../../ports/roster.ts";
 import { canonicalJson } from "../../storage/hash-chain.ts";
 import type { SqlReader } from "../../storage/sql-port.ts";
-import type { ModelFamily } from "./builtin-development.ts";
+import { withPinnedOwnerLive, type ModelFamily } from "./builtin-development.ts";
 import { BUILTINS, isBuiltin, newestModel } from "./seed.ts";
-import { readVersionAuthor } from "./store.ts";
+import { readPipeline, readVersion, readVersionAuthor } from "./store.ts";
 import type { ModelRef, PipelineDefinition, StageRole } from "./types.ts";
 
 const SEEDER = "imperium";
@@ -29,12 +29,15 @@ export function readBuiltin(reader: SqlReader, id: string, catalog: ModelCatalog
   const required = seededModels(BUILTINS[id].build(familyModel).definition);
   if ([...required.keys()].some(family => !models.has(family))) return undefined;
   const available = catalog?.models.filter((model) => model.providerId === CLAUDE) ?? [];
-  return BUILTINS[id].build((family) => {
+  const definition = BUILTINS[id].build((family) => {
     const saved = models.get(family)!;
     if (available.some((model) => model.modelId === saved.model_id)) return saved;
     const replacement = newestModel(available, family);
     return replacement === undefined ? saved : { ...saved, model_id: replacement };
   }).definition;
+  const head = id === "development" ? readPipeline(reader, id)?.head_version : undefined;
+  const current = head === undefined ? undefined : readVersion(reader, id, head);
+  return current ? withPinnedOwnerLive(definition, current) : definition;
 }
 
 function seededModels({ stages }: PipelineDefinition): ReadonlyMap<ModelFamily, ModelRef> {
@@ -55,9 +58,15 @@ function signature({ stages, limits }: PipelineDefinition): string {
     return family === undefined ? entry : { ...entry, model: familyModel(family) };
   };
   return canonicalJson({
-    stages: stages.map((stage) => stage.kind === "owner" ? stage : {
+    stages: stages.map((stage) => {
+      if (stage.kind === "owner") {
+        const { live: _, ...rest } = stage;
+        return rest;
+      }
+      return {
       ...stage, roles: stage.roles.map(seat),
       verify: stage.verify.map((step) => step.kind === "agent" ? seat(step) : step),
+      };
     }),
     limits,
   });

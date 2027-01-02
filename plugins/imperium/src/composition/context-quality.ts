@@ -14,7 +14,7 @@ export const acceptanceDeps = (observation: () => CheckObservation | undefined) 
     taskId: task.id, observation: preparedObservation(ctx.tx, checkStore, observation(), ctx.envelope.command_id, task.id),
     byOwner: ctx.actor.kind === "user", byPipeline: isPipeline(ctx.actor),
   }),
-  recordAcceptance: (ctx, task) => recordAcceptance(ctx.tx, { id: ctx.newId(), taskId: task.id, now: ctx.now, by: ctx.actor.id }),
+  recordAcceptance: (ctx, task) => recordAcceptance(ctx.tx, { id: ctx.newId(), taskId: task.id, now: ctx.now, by: ctx.actor.id, byPipeline: isPipeline(ctx.actor) }),
   recordReview: (ctx, task) => recordReview(ctx.tx, { commandId: ctx.envelope.command_id, taskId: task.id, now: ctx.now, by: ctx.actor.id }),
   specialistProfile: (ctx, task, round, intent, kind) => preparedSpecialistProfile(ctx.tx, task.id, round, intent, ctx.now, kind),
   recordCardReturn: (ctx, task, returned) => recordCardReturn(ctx.tx, task.id, returned, { actor: ctx.actor.id, now: ctx.now }),

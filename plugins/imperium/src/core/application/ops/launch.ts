@@ -4,6 +4,7 @@
 import { z } from "zod";
 import type { EventActor } from "../../storage/journal.ts";
 import { readMeta } from "../../storage/meta.ts";
+import { bindLiveLaunch } from "../../storage/live-plan.ts";
 import type { Tx } from "../../storage/unit-of-work.ts";
 import type { ErrorParams } from "../result.ts";
 import type { OperationContext, OperationHandler } from "../registry.ts";
@@ -67,6 +68,7 @@ export function attemptStart({ launch }: LaunchOpsDeps): OperationHandler {
       return launched.temporary ? rejectTemporary(code, launched.params) : reject(code, launched.params);
     }
     const { attemptId, attemptNo, dispatchId, assignmentId, taskRev } = launched;
+    if (!bindLiveLaunch(ctx.tx, task.id, attemptId)) return rejectTemporary("launch_not_prepared", {});
     return {
       entityRefs: [
         { type: "task", id: task.id, rev: taskRev }, { type: "assignment", id: assignmentId, rev: 0 },

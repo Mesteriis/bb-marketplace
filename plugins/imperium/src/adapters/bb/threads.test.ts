@@ -9,9 +9,10 @@ import {
   type ThreadsPort,
 } from "../../core/ports/index.ts";
 import { createFakeBb, FakeBbHttpError, type FakeBb } from "../../../tests/support/fake-bb.ts";
-import { MIN_MUTATING_REMAINING_MS, createThreadsAdapter, type ThreadsSdk } from "./threads.ts";
+import { MIN_MUTATING_REMAINING_MS, createThreadsAdapter, listProjectCandidates, reconciliationSdk, type ThreadsSdk } from "./threads.ts";
 import { FULL, createHarness } from "../../../tests/support/dispatch-harness.ts";
 import { runSpawn } from "../../core/orchestration/dispatch/spawn-flow.ts";
+import { projectReading } from "./reconcile-reads.ts";
 
 const METADATA = { clusterId: "c1", dispatchId: "d1", assignmentId: "a1", attemptId: "t1", epoch: 3, fence: 1, payloadHash: "h1" };
 
@@ -1196,4 +1197,204 @@ describe("spawnThread: главный тред заявки", () => {
     value(await port.spawnThread(afterTwoFailures));
     expect(lastSpawn(fake)).toMatchObject({ parentThreadId: parent, parentNotifications: "off" });
   });
+});
+
+it("пуск подставляет подготовленную копию и сохраняет метку запуска", async () => {
+  const fake = createFakeBb();
+  const prepare = vi.fn(async () => ({ type: "reuse" as const, environmentId: "copy-ready" }));
+  const port = createThreadsAdapter(fake.sdk, undefined, "imperium", undefined, prepare);
+  value(await port.spawnThread(REQUEST));
+  expect(prepare).toHaveBeenCalledOnce();
+  expect(spawnCalls(fake).map(c => c.args)).toEqual([
+    {
+      projectId: "p1", prompt: "do it", providerId: "claude-code", model: "claude-sonnet-5-5",
+      environment: { type: "reuse", environmentId: "copy-ready" }, title: "🦅 task",
+      pluginMetadata: { imperium: { clusterId: "c1", dispatchId: "d1", assignmentId: "a1", attemptId: "t1", epoch: 3, fence: 1, payloadHash: "h1" } },
+    },
+  ]);
+});
+
+it("если подготовленная копия уже занята, сверка ищет тред и нового пуска нет", async () => {
+  const fake = createFakeBb();
+  const port = createThreadsAdapter(fake.sdk, undefined, "imperium", undefined, async () => "occupied");
+  expect(await port.spawnThread(REQUEST)).toEqual({
+    ok: false, error: { code: "AdapterUnknownOutcome", message: "prepared environment already has a thread" },
+  });
+  expect(spawnCalls(fake)).toEqual([]);
+});
+
+it("занятая до пуска подготовка возвращает определённый отказ до создания", async () => {
+  const fake = createFakeBb();
+  const port = createThreadsAdapter(fake.sdk, undefined, "imperium", undefined, async () => "busy");
+  expect(await port.spawnThread(REQUEST)).toEqual({
+    ok: false, error: { code: "AdapterUnavailable", message: "toolset_busy", beforeCreation: true },
+  });
+  expect(spawnCalls(fake)).toEqual([]);
+});
+
+it("перед SDK тред повторно проверяется после чтения очереди остановки", async () => {
+  const fake = createFakeBb();
+  const thread = fake.controls.seedForeignThread({ projectId: "p1", originPluginId: "imperium" });
+  let ownedElsewhere = false;
+  const port = createThreadsAdapter({ threads: {
+    ...fake.sdk.threads, queue: { list: async () => {
+      ownedElsewhere = true;
+      return [];
+    } },
+  } }, undefined, "imperium");
+  const check = vi.fn(() => ownedElsewhere);
+  expect(await port.stopThread({ threadId: thread }, { refuseBeforeStop: check })).toEqual({ ok: true, value: { status: "unknown" } });
+  expect(check).toHaveBeenCalledTimes(2);
+  expect(fake.calls.filter(call => call.method === "threads.stop")).toEqual([]);
+});
+
+describe("полная сверка проекта", () => {
+  it.each([[1, 1], [10, 4], [100, 4]] as const)(
+    "один список из 50 тредов для %i неизвестных, не более четырёх чтений",
+    async (attempts, peak) => {
+      const fake = createFakeBb();
+      const known = Array.from({ length: 46 }, () => fake.controls.seedForeignThread({ projectId: "p1", originPluginId: "imperium" }));
+      const count = peak;
+      for (let i = 0; i < count; i++) fake.controls.seedForeignThread({ projectId: "p1", originPluginId: "imperium" });
+      for (let i = count; i < 4; i++) fake.controls.seedForeignThread({ projectId: "p1", originPluginId: null });
+      let active = 0;
+      let maximum = 0;
+      const original = fake.sdk.threads.getPluginMetadata;
+      const metadata = vi.fn(async (args: Parameters<typeof original>[0]) => {
+        maximum = Math.max(maximum, ++active);
+        await new Promise(resolve => setImmediate(resolve));
+        try { return await original(args); }
+        finally { active--; }
+      });
+      const sdk = reconciliationSdk({ threads: { ...fake.sdk.threads, getPluginMetadata: metadata,
+        experimental_listPluginMetadata: async ({ threadIds }) => ({
+          threads: threadIds.filter(id => known.includes(id)).map(threadId => ({ threadId, metadata: {} })),
+        }),
+      } });
+      const batch = projectReading(sdk, { threads: createThreadsAdapter({ threads: sdk }), pluginId: "imperium" }, "p1",
+        new Set(known), new Set(known), new AbortController().signal);
+      const results = await Promise.all(Array.from({ length: attempts }, () => batch.threads.listThreads({ projectId: "p1", originPluginId: "imperium" })));
+      expect(results).toHaveLength(attempts);
+      for (const result of results) expect(result).toMatchObject({ ok: true });
+      expect(await batch.projectAbsence?.()).toEqual({ ok: true, value: { canRetry: true } });
+      expect(fake.calls.filter(call => call.method === "threads.list").map(call => (call.args as { offset: number }).offset)).toEqual([0, 49]);
+      expect(metadata).toHaveBeenCalledTimes(peak);
+      expect(maximum).toBe(peak);
+    },
+  );
+
+  it("обрезанная страница с пропавшим контрольным тредом не подтверждает отсутствие", async () => {
+    const fake = createFakeBb();
+    const control = fake.controls.seedForeignThread({ projectId: "p1", originPluginId: "imperium" });
+    const sdk = reconciliationSdk({ threads: { ...fake.sdk.threads, list: async () => [], count: async () => ({ total: 51 }) } });
+    expect(await listProjectCandidates({ threads: sdk }, "imperium", "p1", new Set([control]), new Set(), new AbortController().signal))
+      .toMatchObject({ ok: true, value: { canRetry: false, incomplete: true } });
+  });
+
+  it("обрезанная вторая страница не подтверждает отсутствие даже при видимом контрольном треде", async () => {
+    const fake = createFakeBb();
+    const ids = Array.from({ length: 51 }, () => fake.controls.seedForeignThread({ projectId: "p1", originPluginId: "imperium" }));
+    const sdk = reconciliationSdk({ threads: { ...fake.sdk.threads, list: args => (args?.offset ?? 0) >= 49 ? Promise.resolve([]) : fake.sdk.threads.list(args),
+      count: async () => ({ total: 51 }) } });
+    const reading = projectReading(sdk, { threads: createThreadsAdapter({ threads: sdk }), pluginId: "imperium" }, "p1",
+      new Set([ids[0]!]), new Set(ids), new AbortController().signal);
+    expect(await reading.projectAbsence?.()).toEqual({ ok: false, error: { code: "host_read_failed", reason: "project_list_incomplete" } });
+  });
+
+  it("сдвиг на стыке страниц при том же count требует перечитать список", async () => {
+    const fake = createFakeBb();
+    const ids = Array.from({ length: 52 }, () => fake.controls.seedForeignThread({ projectId: "p1", originPluginId: "imperium" }));
+    const control = ids[20]!;
+    const known = new Set(ids);
+    const rows = [...await fake.sdk.threads.list({ projectId: "p1", limit: 50, offset: 0 }),
+      ...await fake.sdk.threads.list({ projectId: "p1", limit: 50, offset: 50 })];
+    const shifted = rows.slice(1);
+    let starts = 0;
+    let found: string[] = [];
+    const sdk = { ...fake.sdk.threads,
+      list: async (args: Parameters<typeof fake.sdk.threads.list>[0]) => {
+        const offset = args?.offset ?? 0;
+        if (offset === 0) starts++;
+        const source = starts === 1 && offset === 0 ? rows.slice(0, 51) : shifted;
+        return source.slice(offset, offset + (args?.limit ?? 50));
+      },
+      count: async () => ({ total: 51 }),
+      experimental_listPluginMetadata: async ({ threadIds }: { threadIds: string[] }) => {
+        found = threadIds;
+        return { threads: [] };
+      },
+    };
+    // Переносится именно строка за стыком, которую при сдвиге пропустило бы чтение с offset=50.
+    const behind = rows[50]!.id;
+    known.delete(behind);
+    const reading = await listProjectCandidates({ threads: sdk }, "imperium", "p1", new Set([control]), known, new AbortController().signal);
+    expect(reading).toMatchObject({ ok: true, value: { incomplete: false } });
+    expect(starts).toBe(2);
+    expect(found).toHaveLength(51);
+    expect(found).toContain(behind);
+  });
+
+  it("удалённый контроль пропускается, затем без контролей остаётся сверка по двум спискам", async () => {
+    const fake = createFakeBb();
+    const removed = fake.controls.seedForeignThread({ projectId: "p1", originPluginId: "imperium" });
+    const live = fake.controls.seedForeignThread({ projectId: "p1", originPluginId: "imperium" });
+    fake.controls.deleteThread(removed);
+    const read = (controls: string[]) => listProjectCandidates({ threads: fake.sdk.threads }, "imperium", "p1",
+      new Set(controls), new Set(controls), new AbortController().signal);
+    expect(await read([removed, live])).toMatchObject({ ok: true, value: { canRetry: true, incomplete: false } });
+    expect(fake.calls.filter(call => call.method === "threads.get").map(call => call.args)).toMatchObject([{ threadId: live }]);
+    fake.controls.deleteThread(live);
+    expect(await read([removed, live])).toMatchObject({ ok: true, value: { canRetry: false, incomplete: false, fingerprint: expect.any(String) } });
+  });
+});
+
+it("привязка главного треда не скрывает метаданные чужого для него пуска", async () => {
+  const fake = createFakeBb();
+  const main = fake.controls.seedForeignThread({ projectId: "p1", originPluginId: "imperium" });
+  fake.controls.setPluginMetadata(main, { imperium: METADATA });
+  const result = await listProjectCandidates(fake.sdk, "imperium", "p1", new Set([main]), new Set([main]), new AbortController().signal);
+  expect(result).toMatchObject({ ok: true, value: { threads: [{ id: main, imperium: { state: "dispatch", value: { dispatchId: "d1" } } }] } });
+});
+
+it.each([[190, false], [375, true]] as const)("полная сверка 2000 тредов при %i мс на запрос", async (delay, hasControl) => {
+  vi.useFakeTimers();
+  try {
+    const fake = createFakeBb();
+    const ids = Array.from({ length: 2000 }, () => fake.controls.seedForeignThread({ projectId: "p1", originPluginId: "imperium" }));
+    const wait = () => new Promise(resolve => setTimeout(resolve, delay));
+    const list = vi.fn(async (args: Parameters<typeof fake.sdk.threads.list>[0]) => { await wait(); return fake.sdk.threads.list({ ...args, limit: 20 }); });
+    const sdk = { ...fake.sdk.threads, list, experimental_listPluginMetadata: async ({ threadIds }: { threadIds: string[] }) => {
+      await wait(); return { threads: threadIds.map(threadId => ({ threadId, metadata: {} })) };
+    } };
+    const controls = new Set(hasControl ? [ids[0]!] : []);
+    const read = () => listProjectCandidates({ threads: sdk, defaultTimeoutMs: 20_000 }, "imperium", "p1", controls, new Set(), new AbortController().signal);
+    const checked = (async () => {
+      const first = await read();
+      if (!first.ok || first.value.canRetry) return first;
+      const second = await read();
+      expect(second.ok && second.value.fingerprint).toBe(first.value.fingerprint);
+      return second;
+    })();
+    await vi.advanceTimersByTimeAsync(180_000);
+    expect(await checked).toMatchObject({ ok: true, value: { canRetry: hasControl, incomplete: false } });
+    expect(list.mock.calls.filter(([args]) => args?.offset === 0)).toHaveLength(hasControl ? 1 : 2);
+  } finally { vi.useRealTimers(); }
+});
+
+it("общий срок прохода в 180 секунд прерывает дальнейшие страницы", async () => {
+  vi.useFakeTimers();
+  try {
+    const fake = createFakeBb();
+    for (let i = 0; i < 2000; i++) fake.controls.seedForeignThread({ projectId: "p1", originPluginId: "imperium" });
+    const list = vi.fn(async (args: Parameters<typeof fake.sdk.threads.list>[0]) => {
+      await new Promise(resolve => setTimeout(resolve, 10_000));
+      return fake.sdk.threads.list(args);
+    });
+    const reading = listProjectCandidates({ threads: { ...fake.sdk.threads, list } }, "imperium", "p1", new Set(), new Set(), new AbortController().signal);
+    await vi.advanceTimersByTimeAsync(180_000);
+    expect(await reading).toMatchObject({ ok: false, error: { code: "AdapterTimeout" } });
+    expect(list).toHaveBeenCalledTimes(18);
+    await vi.advanceTimersByTimeAsync(45_000);
+    expect(list).toHaveBeenCalledTimes(18);
+  } finally { vi.useRealTimers(); }
 });

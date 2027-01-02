@@ -289,3 +289,23 @@ describe("переход в «Настройки» на узкой панели 
     expect(document.activeElement).toBe(tab("Настройки"));
   });
 });
+
+it("в настройках есть отдельный граф кода, проект можно выбрать на месте", async () => {
+  const { api } = await open();
+  api.reads["projects.list"] = () => [{ id: "p1", name: "Сайт", rev: 1, bindings: [] }];
+  api.reads["projects.code_graph"] = () => ({ editable: true, builders: [] });
+  await click(tab("Настройки"));
+  const summary = Array.from(document.querySelectorAll('[data-part="settings"] > details > summary'))
+    .find(node => node.textContent === "Граф кода") as HTMLElement | undefined;
+  expect(summary).toBeDefined();
+  await click(summary);
+  const section = summary!.parentElement!;
+  await until(() => expect(section.querySelector(':scope > [data-part="graph-project"] select option[value=p1]')?.textContent).toBe("Сайт"));
+  expect(api.count("projects.code_graph")).toBe(0);
+  await act(async () => {
+    const select = section.querySelector("select")!;
+    select.value = "p1";
+    select.dispatchEvent(new Event("change", { bubbles: true }));
+  });
+  await until(() => expect(api.log).toContainEqual(["projects.code_graph", { projectId: "p1" }]));
+});

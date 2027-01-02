@@ -34,7 +34,7 @@ export type SymbolHit = { readonly symbol: string; readonly file: string; readon
 type MachineAsk = { kind: "files"; changedPaths?: readonly string[] } | { kind: "callers" | "calls"; symbol: string }
   | { kind: "affected"; symbol: string; depth: Depth } | { kind: "path"; from: string; to: string };
 export type CodeGraphQuery = { readonly builder: string; readonly ask: MachineAsk }
-  & ({ readonly projectId: string } | { readonly cardPath: string });
+  & ({ readonly projectId: string } | { readonly cardPath: string } | { readonly repository: string; readonly commit: string });
 export type CodeGraphAnswer = { ok: false; code: string }
   | { ok: true; files: readonly FileEdge[]; hidden?: number; commit?: string }
   | { ok: true; symbols: readonly SymbolHit[]; hidden: number; commit?: string };
@@ -47,6 +47,8 @@ export interface CodeGraphToolPorts {
   readonly source: (projectId: string, signal: AbortSignal) => Promise<Location | undefined>;
   readonly workspace: (threadId: string, environmentId: string, signal: AbortSignal) => Promise<Workspace | undefined>;
   readonly changed: (scope: GraphScope, source: Location, copy: Location, commit: string, signal: AbortSignal) => Promise<readonly string[] | undefined>;
+  readonly schemeBasis?: (scope: GraphScope, source: Location, copy: Location, signal: AbortSignal) =>
+    Promise<{ readonly base: string; readonly paths: readonly string[]; readonly added: readonly string[]; readonly inherited?: string } | undefined>;
 }
 
 const REASONS: Readonly<Record<string, string>> = {
@@ -226,7 +228,8 @@ async function copyEdges(ctx: CopyContext, builder: SavedFiles) {
   if (!reply.ok) return reply;
   if (!("files" in reply) || reply.hidden) return { ok: false, code: "bad_output" } as const;
   const files = mergeCopyEdges(projection.base, reply.files, projection.changed);
-  return { ok: true, files, ...notes(differentSnapshot("Граф файлов", builder.commit, reply.commit), projection.note) } as const;
+  return { ok: true, files, complete: projection.changed !== undefined,
+    ...notes(differentSnapshot("Граф файлов", builder.commit, reply.commit), projection.note) } as const;
 }
 
 async function edgesOf(ctx: QuestionContext) {
@@ -321,8 +324,8 @@ export async function answerGraph(ctx: QuestionContext, input: Input): Promise<R
   return result;
 }
 
-export function limited({ results, hidden, ...header }: Answer): string {
-  const visible: Item[] = [];
+export function limited<T extends { readonly results: readonly unknown[]; readonly hidden: number }>({ results, hidden, ...header }: T): string {
+  const visible: unknown[] = [];
   const encode = new TextEncoder();
   const base = encode.encode(JSON.stringify({ ...header, results: [], hidden: hidden + results.length })).length;
   let bytes = base;
@@ -333,3 +336,5 @@ export function limited({ results, hidden, ...header }: Answer): string {
   }
   return JSON.stringify({ ...header, results: visible, hidden: hidden + results.length - visible.length });
 }
+
+export { edgesOf as projectedFileEdges };

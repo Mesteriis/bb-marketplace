@@ -141,9 +141,14 @@ function prepareSpecialists(ctx: OperationContext, deps: RosterDeps, models: rea
   }));
 }
 
-export function publishProfilesForRun(ctx: OperationContext, deps: RosterDeps, required: readonly RolePair[], specialists: readonly RolePair["model"][]): RolePair | null {
+export function publishProfilesForRun(ctx: OperationContext, deps: RosterDeps, required: readonly RolePair[], specialists: readonly RolePair["model"][], live?: RolePair): RolePair | null {
   const missing = publishMissingProfiles(ctx, deps, required);
-  if (missing === null) prepareSpecialists(ctx, deps, specialists);
+  if (missing === null) {
+    prepareSpecialists(ctx, deps, specialists);
+    if (live && ctx.actor.kind === "user") tryOptionalWrite(ctx.tx, () => {
+      if (publishMissingProfiles(ctx, deps, [live]) !== null) throw new Error("Профиль приёмщика не подготовлен");
+    });
+  }
   return missing;
 }
 

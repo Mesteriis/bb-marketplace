@@ -97,7 +97,7 @@ const verdict = (step: number, value: "pass" | "fail" | null, over: Partial<Card
   card(`v${step}`, { kind: "verify", plan_key: null, subject_task_id: "model", step, verdict: value, phase: "work", attempt: "running", dispatched: true, assigned: true, ...over });
 
 const input = (cards: CardFacts[], over: Partial<StepInput> = {}, plan: PlanParse = { ok: true, cards: [planned("model")] }): StepInput => ({
-  run: { campaign_id: "run-1", pipeline_id: "dev", version: 1, branch: "imperium/run-1", state: "running", stage_key: null, limits: version.limits, started_at: 0, ended_at: null, result: null, result_head: null, main_thread: null, prompt: null, merging_head: null, deadline_at: 1_000, paused_at: null, confirmed_stage_key: null, seq: 0, rev: 1, author: null,
+  run: { campaign_id: "run-1", pipeline_id: "dev", version: 1, branch: "imperium/run-1", state: "running", finish_started: 0, stage_key: null, limits: version.limits, started_at: 0, ended_at: null, result: null, result_head: null, main_thread: null, prompt: null, merging_head: null, deadline_at: 1_000, paused_at: null, confirmed_stage_key: null, seq: 0, rev: 1, author: null,
     wait_reason: null, wait_params: null, wait_since: null },
   version, cards, plans: { plan }, caps: { authors: 5, reviewers: 5 }, now: 1, ...over,
 });
@@ -107,6 +107,16 @@ const running = (cards: CardFacts[], run: Partial<StepInput["run"]>, over: Parti
 };
 const state = (value: StepInput["run"]["state"], cards: CardFacts[]) => running(cards, { state: value });
 const kinds = (actions: readonly StepAction[]) => actions.map((action) => action.kind);
+
+it("сверяет сданный код после команд и до занятия места ревьюера", () => {
+  const steps = (runs: CardFacts["runs"], schemeChecked?: true) => advance(input([...done,
+    submitted("model", { runs, schemeChecked }),
+  ], { checkArchitecture: true }));
+  expect(steps({})).toEqual([{ kind: "run_commands", task_id: "model", step: 0, round: 1 }]);
+  expect(steps({ 0: "pass" })).toEqual([{ kind: "check_scheme", task_id: "model", round: 1 }]);
+  expect(steps({ 0: "pass" }, true)).toEqual([{ kind: "verify", subject_task_id: "model", stage_key: "build",
+    step: 1, role: { role: "reviewer", model: { provider_id: "claude-code", model_id: "opus" } }, round: 1 }]);
+});
 
 it("три исследования идут сразу, разведчик после местного, сводка после четырёх", () => {
   const definition = newProjectPipeline(() => sonnet).definition;
@@ -207,6 +217,7 @@ function simulate(plan: PlanParse, failing: ReadonlySet<string> = new Set()) {
     // `attempt.start`: задача в работе, попытка отправляется; `running` она станет по первой команде исполнителя.
     launch: (action) => change(action.task_id, () => ({ attempt: "dispatching", dispatched: true, phase: "work", turnActive: true })),
     run_commands: (action) => change(action.task_id, (one) => ({ runs: { ...one.runs, [action.step]: "running" } })),
+    check_scheme: (action) => change(action.task_id, () => ({ schemeChecked: true })),
     run_quality: (action) => change(action.task_id, (one) => ({ runs: { ...one.runs, [action.step]: "running" } })),
     merge: (action) => change(action.task_id, () => ({ merge: { round: action.round, outcome: "merged", files: [] } })),
     // `acceptance.record` закрывает попытку (`attempt-progress.ts`).
@@ -219,6 +230,7 @@ function simulate(plan: PlanParse, failing: ReadonlySet<string> = new Set()) {
       const wait = action.reason === "summary" ? {} : { wait_reason: "returns_exceeded" as const, wait_params: {}, wait_since: 1 };
       change(action.task_id, (one) => ({ asked_round: one.round, ...wait }));
     },
+    finish_started: () => { state = "paused"; },
     finish: () => { finished = true; },
     record_introduction: () => { throw new Error("Стадия знакомства в обычном конвейере"); },
     withdraw: (action) => action.works.forEach((id) => change(id, () => ({ phase: "cancelled" }))),
@@ -746,11 +758,21 @@ describe("исполнитель сам говорит, что работа не
   });
 });
 
-// T1575, ворота качества: шаг проверки между командами и ревью.
+// Номера шагов закреплены в плане и в уже записанных запусках.
 describe("шаг «качество кода»", () => {
   const quality: VerifyStep = { kind: "quality", mode: "no-regression", limits: { complexity: 10, functionLines: 80, fileLines: 600 }, byLanguage: { go: { complexity: 15 } } };
   const gated: PipelineVersion = { ...version, stages: version.stages.map((one) => (one.key === "build" ? { ...one, verify: [commands, quality, review, test, commands] } : one)) };
   const at = (runs: CardFacts["runs"], over: Partial<CardFacts> = {}) => advance({ ...input([...done, submitted("model", { runs, ...over })]), version: gated });
+
+  it("в старой схеме сначала измеряет качество, сохраняя номера команд и ревью", () => {
+    expect(at({})).toEqual([{ kind: "run_quality", task_id: "model", step: 1, round: 1 }]);
+    expect(at({ 1: "fail" })).toEqual([{ kind: "return", task_id: "model", reason: "quality", step: 1 }]);
+    expect(at({ 1: "pass" })).toEqual([{ kind: "run_commands", task_id: "model", step: 0, round: 1 }]);
+  });
+
+  it("с отметкой о неизмеренном качестве запускает команды", () => {
+    expect(at({ 1: "unmeasured" })).toEqual([{ kind: "run_commands", task_id: "model", step: 0, round: 1 }]);
+  });
 
   it("команды прошли, исхода нет — одно измерение, ревьюер не заведён", () => {
     expect(at({ 0: "pass" })).toEqual([{ kind: "run_quality", task_id: "model", step: 1, round: 1 }]);
@@ -824,7 +846,7 @@ describe("стадии знакомства", () => {
   const review = work("ex-review", ["a", "b", "c", "whole"]);
   const recheck = work("ex-recheck", ["a", "b", "c", "whole"]);
 
-  function step(cards: CardFacts[], options: { map: boolean; review: boolean }, state: StepInput["run"]["state"] = "running", reviewMergeReady = false, version = intro) {
+  function step(cards: CardFacts[], options: { map: boolean; review: boolean; scheme?: boolean }, state: StepInput["run"]["state"] = "running", reviewMergeReady = false, version = intro) {
     const request = input(cards);
     return advance({ ...request, version, run: { ...request.run, state }, plans: { "ex-split": plan },
       ...(reviewMergeReady ? { reviewMerge: "ready" as const } : {}), introduction: { ...options, commit: "1234567890123456789012345678901234567890" } });
@@ -838,6 +860,13 @@ describe("стадии знакомства", () => {
     expect(created(step([split, ...read], on))).toEqual([["ex-map", null]]);
     expect(created(step([split, ...read, ...map], on))).toEqual([["ex-review", "a"], ["ex-review", "b"], ["ex-review", "c"], ["ex-review", "whole"]]);
     expect(created(step([split, ...read, ...map, ...review], on))).toEqual([["ex-recheck", "a"], ["ex-recheck", "b"], ["ex-recheck", "c"], ["ex-recheck", "whole"]]);
+  });
+
+  it("по галочке ставит архитектора после карты и закрывает знакомство после принятой схемы", () => {
+    const on = { map: true, review: false, scheme: true };
+    expect(created(step([split, ...read], on))).toEqual([["ex-map", null]]);
+    expect(created(step([split, ...read, ...map], on))).toEqual([["ex-scheme", null]]);
+    expect(step([split, ...read, ...map, ...work("ex-scheme", [null])], on)).toEqual([{ kind: "record_introduction" }]);
   });
 
   it("галочки действуют независимо, последняя стадия не требует карточки или вопроса", () => {
@@ -884,5 +913,123 @@ describe("стадии знакомства", () => {
       expect(step(cards, on, "paused")).toEqual([]);
       expect(step(cards, on, "stopped")).toEqual([]);
     }
+  });
+});
+
+describe("доделать начатое", () => {
+  const backlog: PlanCard[] = [
+    { ...planned("model"), title: "Сохранить версии счетов", commands: ["go test ./internal/invoice/..."], estimate: { author: [30, 45, 70], verify: [[1, 2, 4], [8, 15, 25], [5, 10, 20], [1, 2, 4]], finish: [2, 5, 10] } },
+    { ...planned("api", ["model"]), title: "Отдать версии через API", commands: ["go test ./internal/http/..."], estimate: { author: [20, 30, 50], verify: [[1, 2, 4], [8, 15, 25], [5, 10, 20], [1, 2, 4]], finish: [2, 5, 10] } },
+    { ...planned("ui"), title: "Показать историю счёта", commands: ["npm test -- invoices"], estimate: { author: [15, 25, 45], verify: [[1, 2, 4], [8, 15, 25], [5, 10, 20], [1, 2, 4]], finish: [2, 5, 10] } },
+  ];
+  const pending = [card("api", { after: ["model"], assigned: true }), card("ui", { assigned: true })];
+  const drain = (cards: CardFacts[]) =>
+    advance(running([...done, ...cards, ...pending], { finish_started: 1, stage_key: "build" }, {}, { ok: true, cards: backlog }));
+
+  it("доделывает команды, ревью и тест начатой карточки, оставляя соседние карточки без пуска", () => {
+    const model = (runs: CardFacts["runs"]) => submitted("model", { started: true, runs, head_branch: "invoice-history", head_commit: "abc" });
+    expect(drain([model({})])).toEqual([{ kind: "run_commands", task_id: "model", step: 0, round: 1 }]);
+    expect(drain([model({ 0: "pass" })])).toEqual([{ kind: "verify", subject_task_id: "model", stage_key: "build",
+      step: 1, role: { role: "reviewer", model: { provider_id: "claude-code", model_id: "opus" } }, round: 1 }]);
+    expect(drain([model({ 0: "pass" }), verdict(1, null, { phase: "ready", attempt: null, assigned: true, dispatched: false })]))
+      .toEqual([{ kind: "launch", task_id: "v1" }]);
+    const reviewed = verdict(1, "pass", { phase: "accepted" });
+    expect(drain([model({ 0: "pass" }), reviewed])).toEqual([{ kind: "verify", subject_task_id: "model", stage_key: "build",
+      step: 2, role: { role: "tester", model: { provider_id: "claude-code", model_id: "opus" } }, round: 1 }]);
+    expect(drain([model({ 0: "pass", 3: "pass" }), reviewed, verdict(2, "pass", { phase: "accepted" })]))
+      .toEqual([{ kind: "merge", task_id: "model", round: 1 }]);
+  });
+
+  it("возвращает автора после попытки и не теряет уже выданный пуск", () => {
+    expect(drain([card("model", { started: true, assigned: true, round: 2 })])).toEqual([{ kind: "launch", task_id: "model" }]);
+    expect(drain([card("model", { started: true, dispatched: true, attempt: "dispatching", phase: "work" })])).toEqual([]);
+  });
+
+  it("ждёт владельца по начатой карточке, хотя в заявке есть другие готовые карточки", () => {
+    expect(drain([submitted("model", { started: true, asked_round: 1, wait_reason: "thread_failed" })]))
+      .toEqual([{ kind: "ask_owner", task_id: null, reason: "cards", cards: 1 }]);
+  });
+
+  it("доделывание не двигает карточку, пока не принята её зависимость", () => {
+    const model = card("model", { phase: "work", attempt: "running", started: true, turnActive: true });
+    const api = submitted("api", { started: true, after: ["model"], runs: { 0: "pass" } });
+    expect(advance(running([...done, model, api], { finish_started: 1 }, {}, { ok: true, cards: backlog }))).toEqual([]);
+  });
+
+  it("доделывание ставит на паузу цепочку, запертую незапущенной карточкой", () => {
+    const model = card("model", { assigned: true });
+    const api = submitted("api", { started: true, after: ["model"], runs: { 0: "pass" } });
+    const ui = submitted("ui", { started: true, after: ["api"], runs: { 0: "pass" } });
+    expect(advance(running([...done, model, api, ui], { finish_started: 1 }, {}, { ok: true, cards: backlog })))
+      .toEqual([{ kind: "finish_started", blockers: ["model"] }]);
+  });
+
+  const model = card("model", { assigned: true });
+  const blockedApi = submitted("api", { started: true, after: ["model"], runs: { 0: "pass" } });
+  const withDependency = (...cards: CardFacts[]) =>
+    advance(running([...done, model, ...cards], { finish_started: 1 }, {}, { ok: true, cards: backlog }));
+
+  it.each(["dispatching", "unknown", "queued", "awaiting_input", "stop_requested"] as const)(
+    "не ставит на паузу зависимую карточку с попыткой %s", attempt => {
+      expect(withDependency({ ...blockedApi, attempt })).toEqual([]);
+      expect(withDependency({ ...blockedApi, phase: "cancelled", attempt })).toEqual([{ kind: "finish_started" }]);
+      expect(withDependency({ ...blockedApi, phase: "accepted", attempt, turnActive: true })).toEqual([{ kind: "finish_started" }]);
+    },
+  );
+
+  it("дожидается текущего специалиста, а остановку отменённой попытки оставляет сверке", () => {
+    expect(withDependency({ ...blockedApi, phase: "work", specialist: true })).toEqual([]);
+    expect(withDependency({ ...blockedApi, phase: "cancelled", attempt: "stopped", stop: "pending" }))
+      .toEqual([{ kind: "finish_started" }]);
+  });
+
+  it("прошлый круг ревью и остановка заменённого треда не мешают паузе зависимостей", () => {
+    const api = { ...blockedApi, round: 2, stop: "pending" as const };
+    const previousReview = verdict(1, null, { subject_task_id: "api", round: 1, attempt: "unknown", turnActive: true });
+    expect(withDependency(api, previousReview)).toEqual([{ kind: "finish_started", blockers: ["model"] }]);
+  });
+
+  it.each([1, 2])("дожидается работающей проверки на шаге %i даже после закрытия предмета", step => {
+    const active = verdict(step, null, { subject_task_id: "api", turnActive: true });
+    const ended = { ...active, attempt: "finished" as const, turnActive: false, phase: "accepted" as const, verdict: "pass" as const };
+    expect(withDependency(blockedApi, active)).toEqual([]);
+    const accepted = { ...blockedApi, phase: "accepted" as const, attempt: "finished" as const };
+    expect(withDependency(accepted, active)).toEqual([]);
+    expect(withDependency(accepted, ended)).toEqual([{ kind: "finish_started" }]);
+  });
+
+  it("дожидается тестировщика карточки конфликта", () => {
+    const conflict = card("invoice-rebase", { kind: "conflict", subject_task_id: "api", phase: "review", attempt: "finished" });
+    expect(withDependency(blockedApi, conflict, verdict(2, null, { subject_task_id: "invoice-rebase", turnActive: true }))).toEqual([]);
+  });
+
+  it("показывает вопрос зависимой карточки и вопрос её проверяющей вместо автопаузы", () => {
+    const question = { asked_round: 1, wait_reason: "permission_pending", wait_since: 100 } as const;
+    expect(withDependency({ ...blockedApi, ...question })).toEqual([{ kind: "ask_owner", task_id: null, reason: "cards", cards: 1 }]);
+    expect(withDependency(blockedApi, verdict(1, null, { subject_task_id: "api", ...question })))
+      .toEqual([{ kind: "ask_owner", task_id: null, reason: "cards", cards: 1 }]);
+  });
+
+  it("дожидается команд как у зависимой, так и у закрытой карточки", () => {
+    expect(withDependency({ ...blockedApi, runs: { 0: "running" } })).toEqual([]);
+    expect(withDependency({ ...blockedApi, phase: "accepted", attempt: "finished", runs: { 0: "running" } })).toEqual([]);
+  });
+
+  it("дожидается слияния итога заявки при завершённых карточках", () => {
+    expect(advance(running([...done, model], { finish_started: 1, merging_head: "b".repeat(40) }, {}, { ok: true, cards: backlog }))).toEqual([]);
+  });
+
+  it("доделывание ждёт разрешения для уже запущенного разбора изменения", () => {
+    const analysis = card("analysis", { plan_key: "change:history", phase: "work", started: true,
+      attempt: "awaiting_input", dispatched: true, asked_round: 1, wait_reason: "permission_pending" });
+    expect(advance(running([...done, ...pending, analysis], { finish_started: 1 },
+      { analysisTaskId: "analysis" }, { ok: true, cards: backlog })))
+      .toEqual([{ kind: "ask_owner", task_id: null, reason: "cards", cards: 1 }]);
+  });
+
+  it("встаёт на паузу после приёмки, даже если зависимость уже открыла новую карточку", () => {
+    expect(drain([card("model", { started: true, phase: "accepted" })])).toEqual([{ kind: "finish_started" }]);
+    expect(advance(running([...done, card("model", { started: true, phase: "accepted" })],
+      { finish_started: 1 }, {}, { ok: true, cards: [backlog[0]!] }))).toEqual([{ kind: "finish_started" }]);
   });
 });

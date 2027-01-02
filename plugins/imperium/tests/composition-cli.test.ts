@@ -12,7 +12,7 @@ afterEach(unloadAll);
 afterAll(disposeStorageHosts);
 
 async function world(parts?: Partial<ImperiumParts>) {
-  const { h } = await owned({ loadSnapshot: loadProfileSnapshot, ...parts });
+  const { h, signed } = await owned({ loadSnapshot: loadProfileSnapshot, ...parts });
   const db = sql(h);
   expect(createUnitOfWork(db, () => null).run(tx => saveVersion(tx, {
     id: "development", name: "Разработка", base_version: 0,
@@ -32,7 +32,7 @@ async function world(parts?: Partial<ImperiumParts>) {
   const ordinary = h.fake.controls.seedForeignThread({ projectId: "bbp1", originPluginId: null });
   const executor = h.fake.controls.seedForeignThread({ projectId: "bbp1", originPluginId: "imperium" });
   h.configure(executor, "codex", { pluginId: "imperium" });
-  return { h, db, ordinary, executor };
+  return { h, db, ordinary, executor, signed };
 }
 
 describe("CLI Империума", () => {
@@ -162,6 +162,75 @@ describe("CLI Империума", () => {
     expect(await h.callCli(["pause", "c1", "--json"], { threadId: executor })).toMatchObject({ exitCode: 4 });
   });
 
+  it.each(["терминал", "обычный тред"])("доделывание и обычная пауза обходятся без системного окна (%s)", async (where) => {
+    const confirm = vi.fn(async () => "declined" as const);
+    const { h, db, ordinary } = await world({ presence: { available: async () => ({ available: true }), confirm } });
+    db.run("UPDATE pipeline_run SET state='running',wait_reason=NULL,wait_params_json=NULL,wait_since=NULL WHERE campaign_id='c1'");
+    const caller = where === "терминал" ? {} : { threadId: ordinary };
+    expect(await h.callCli(["pause", "c1", "--finish-started", "--json"], caller)).toMatchObject({ exitCode: 0 });
+    expect(db.get("SELECT state,finish_started FROM pipeline_run WHERE campaign_id='c1'")).toEqual({ state: "running", finish_started: 1 });
+    const event = db.get<{ actor_json: string }>("SELECT actor_json FROM event WHERE action='pipeline.run.pause' AND result='ok'");
+    expect(JSON.parse(event!.actor_json)).toMatchObject({ id: "cli-unverified", kind: "user", via: "cli", assurance: "A0" });
+    expect(await h.callCli(["pause", "c1", "--json"], caller)).toMatchObject({ exitCode: 0 });
+    expect(db.get("SELECT state,finish_started FROM pipeline_run WHERE campaign_id='c1'")).toEqual({ state: "paused", finish_started: 0 });
+    expect(confirm).not.toHaveBeenCalled();
+  });
+
+  it.each(["paused", "stopped"])("доделывание из CLI отклоняется в состоянии %s", async state => {
+    const confirm = vi.fn(async () => "declined" as const);
+    const { h, db } = await world({ presence: { available: async () => ({ available: true }), confirm } });
+    db.run("UPDATE pipeline_run SET state=?,rev=7,wait_reason=NULL,wait_params_json=NULL,wait_since=NULL WHERE campaign_id='c1'", [state]);
+    expect(await h.callCli(["pause", "c1", "--finish-started", "--json"])).toMatchObject({
+      exitCode: 4, stderr: "Доделать начатое можно только у идущей заявки.",
+    });
+    expect(db.get("SELECT state,finish_started,rev FROM pipeline_run WHERE campaign_id='c1'")).toEqual({ state, finish_started: 0, rev: 7 });
+    expect(confirm).not.toHaveBeenCalled();
+  });
+
+  it("тред исполнителя не включает и не снимает режим через CLI", async () => {
+    const { h, db, executor } = await world();
+    db.run("UPDATE pipeline_run SET state='running',wait_reason=NULL,wait_params_json=NULL,wait_since=NULL WHERE campaign_id='c1'");
+    const caller = { threadId: executor };
+    const flag = ["pause", "c1", "--finish-started", "--json"];
+    expect(await h.callCli(flag, caller)).toMatchObject({ exitCode: 3 });
+    expect(db.get("SELECT state,finish_started FROM pipeline_run WHERE campaign_id='c1'")).toEqual({ state: "running", finish_started: 0 });
+    expect(await h.callCli(flag)).toMatchObject({ exitCode: 0 });
+    expect(await h.callCli(["pause", "c1", "--json"], caller)).toMatchObject({ exitCode: 3 });
+    expect(await h.callCli(["resume", "c1", "--json"], caller)).toMatchObject({ exitCode: 3 });
+    expect(db.get("SELECT state,finish_started FROM pipeline_run WHERE campaign_id='c1'")).toEqual({ state: "running", finish_started: 1 });
+  });
+
+  it("тред действующей попытки не меняет режим даже при обычном происхождении треда", async () => {
+    const { h, db, ordinary } = await world();
+    const nodeId = meta(h, "node_id");
+    db.run("UPDATE pipeline_run SET state='running',wait_reason=NULL,wait_params_json=NULL,wait_since=NULL WHERE campaign_id='c1'");
+    db.run(`INSERT INTO task (id,campaign_id,project_id,title,phase,availability,current_assignment_id,current_attempt_id,created_at,updated_at,created_by)
+      VALUES ('history-api','c1','p1','Отдать историю через API','work','runnable','as1','a1',1,1,'seed')`);
+    db.run(`INSERT INTO pipeline_card (task_id,campaign_id,stage_key,kind,round,created_at,updated_at,created_by)
+      VALUES ('history-api','c1','work','work',1,1,1,'seed')`);
+    db.run(`INSERT INTO assignment (id,task_id,profile_revision_id,assignee_node_id,authority_json,state,created_at,updated_at,created_by)
+      VALUES ('as1','history-api','rev-1',?,'{}','active',1,1,'seed')`, [nodeId]);
+    db.run(`INSERT INTO execution_attempt (id,task_id,assignment_id,attempt_no,node_id,fence_epoch,fence_attempt,execution_state,thread_node_id,thread_id,created_at,updated_at,created_by)
+      VALUES ('a1','history-api','as1',1,?,1,1,'running',?,?,1,1,'seed')`, [nodeId, nodeId, ordinary]);
+    const caller = { threadId: ordinary };
+    const flag = ["pause", "c1", "--finish-started", "--json"];
+    expect(await h.callCli(flag, caller)).toMatchObject({ exitCode: 3, stdout: expect.stringContaining("owner_required") });
+    expect(await h.callCli(flag)).toMatchObject({ exitCode: 0 });
+    expect(await h.callCli(["pause", "c1", "--json"], caller)).toMatchObject({ exitCode: 3 });
+    expect(db.get("SELECT state,finish_started FROM pipeline_run WHERE campaign_id='c1'")).toEqual({ state: "running", finish_started: 1 });
+  });
+
+  it("действие в окне не запрашивает отпечаток даже при включённом подтверждении приёмки", async () => {
+    const confirm = vi.fn(async () => "declined" as const);
+    const { db, signed } = await world({ presence: { available: async () => ({ available: true }), confirm } });
+    db.run("UPDATE pipeline_run SET state='running',rev=7,wait_reason=NULL,wait_params_json=NULL,wait_since=NULL WHERE campaign_id='c1'");
+    db.run("INSERT INTO meta(key,value,created_at,updated_at,created_by) VALUES ('owner.confirm_mode','touchid',1,1,'seed')");
+    expect(await signed("pipeline.run.pause", { scope: { campaign: "c1" }, payload: { finish_started: true }, expected_rev: 7 }))
+      .toMatchObject({ status: "ok" });
+    expect(db.get("SELECT state,finish_started FROM pipeline_run WHERE campaign_id='c1'")).toEqual({ state: "running", finish_started: 1 });
+    expect(confirm).not.toHaveBeenCalled();
+  });
+
   it("без прав ядра чтение, пауза и запись идеи недоступны даже в своём проекте", async () => {
     const { h, ordinary, db } = await world({ loadSnapshot: request => {
       const current = openLayers(request);
@@ -172,6 +241,7 @@ describe("CLI Империума", () => {
     } });
     expect(await h.callCli(["runs", "--json"], { threadId: ordinary })).toMatchObject({ exitCode: 0, stdout: '{"ok":true,"value":{"runs":[]}}' });
     const pause = await h.callCli(["pause", "c1", "--json"], { threadId: ordinary });
+    expect(await h.callCli(["pause", "c1", "--finish-started", "--json"], { threadId: ordinary })).toEqual(pause);
     expect(pause).toEqual({ exitCode: 3, stdout: '{"ok":false,"code":"not_found"}', stderr: "Объект не найден или недоступен." });
     expect(await h.callCli(["pause", "absent", "--json"], { threadId: ordinary })).toEqual(pause);
     const idea = await h.callCli(["idea", "Идея", "Описание", "--json"], { threadId: ordinary });

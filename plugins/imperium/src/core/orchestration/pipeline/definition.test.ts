@@ -41,6 +41,18 @@ describe("версия конвейера", () => {
     expect(checkDefinition(value)).toEqual({ ok: true, definition: value });
   });
 
+  it("приёмка сохраняет роль и пределы живой проверки и проверяет каталог", () => {
+    const live = { role: "r-live", model: opus, returns: 2, cardMinutes: 30 };
+    const value = definition([work, { ...owner, live }]);
+    expect(checkDefinition(value)).toMatchObject({ ok: true, definition: { stages: [work, {
+      key: "s-end", live: { role: "r-live", model: { provider_id: "claude-code", model_id: "claude-opus-5-6" }, returns: 2, cardMinutes: 30 },
+    }] } });
+    expect(issues(value, { roles: ["r-author", "r-check"], models: [sonnet, opus] })).toEqual([["s-end", "live.role_id", "role_unknown"]]);
+    expect(issues(definition([work, { ...owner, live: { ...live, returns: 11, cardMinutes: 0 } }]))).toEqual([
+      ["s-end", "live.returns", "returns_range"], ["s-end", "live.card_minutes", "minutes_range"],
+    ]);
+  });
+
   it("проверяющий на модели автора — отказ; модель другого поставщика с тем же именем — не та же", () => {
     expect(issues(single({ verify: [{ kind: "agent", role: "r-check", model: sonnet }] }))).toEqual([["s-work", "verify.0.model", "verifier_same_model"]]);
     expect(issues(single({ verify: [{ kind: "agent", role: "r-check", model: { ...sonnet, provider_id: "p2" } }] }))).toEqual([]);

@@ -6,12 +6,13 @@ import { markRunDeletion } from "./pipeline-seq.ts";
 import { forgetReviewIdeaPrints } from "./review-ideas.ts";
 import type { SqlReader } from "./sql-port.ts";
 import type { Tx } from "./unit-of-work.ts";
+import { CARD_ABSENCE } from "./uncertain-card-launch.ts";
 
 const KEPT = [
   "_bb_migrations", "adapter_capability", "agent_profile", "agent_profile_revision", "agent_profile_revision_source", "agent_role",
   "code_graph", "code_graph_cleanup", "code_graph_clock", "code_graph_job", "approval_lockout", "cluster", "cluster_node", "epoch_history", "event", "executor_identity", "health_check", "health_event",
   "host_environment", "knowledge_item", "knowledge_revision", "lease", "mcp_binding", "mcp_connection",
-  "node_capability_snapshot", "node_key", "owner_credential", "pipeline", "pipeline_version", "project", "project_binding", "project_map",
+  "node_capability_snapshot", "node_key", "owner_credential", "pipeline", "pipeline_version", "project", "project_binding", "project_map", "project_passport", "project_rule", "project_scheme",
   "release_candidate", "retry_policy", "skill_binding", "sqlite_sequence", "team", "team_membership", "tool_grant",
   "tool_grant_stale", "upstream_candidate", "upstream_component", "upstream_decision",
 ];
@@ -43,9 +44,17 @@ function attemptAlive(reader: SqlReader, id: string): boolean {
     AND a.execution_state NOT IN (SELECT value FROM json_each(?)) LIMIT 1`, [id, JSON.stringify(TERMINAL_ATTEMPT_STATES)]);
 }
 
+/** У закрытой карточки с подтверждённым отсутствием остался только поиск запоздалого треда. */
+const LATE_WATCH_ONLY = `d.state = 'unknown' AND d.thread_id IS NULL
+  AND EXISTS (SELECT 1 FROM pipeline_card WHERE task_id = a.task_id)
+  AND ${CARD_ABSENCE}
+  AND NOT EXISTS (SELECT 1 FROM event e JOIN json_each(e.entity_refs_json) ref
+    WHERE e.correlation_id = d.correlation_id AND e.action IN ('dispatch.thread_candidate','dispatch.metadata_anomaly','dispatch.binding_conflict')
+      AND json_extract(ref.value,'$.type') = 'remote_dispatch' AND json_extract(ref.value,'$.id') = d.dispatch_id)`;
+
 function unresolvedDispatch(reader: SqlReader, id: string): boolean {
   return !!reader.get(`SELECT 1 FROM remote_dispatch d JOIN execution_attempt a ON a.id=d.attempt_id
-    JOIN task t ON t.id=a.task_id WHERE t.campaign_id=? AND d.state IN ('spawning', 'unknown') LIMIT 1`, [id]);
+    JOIN task t ON t.id=a.task_id WHERE t.campaign_id=? AND d.state IN ('spawning', 'unknown') AND NOT (${LATE_WATCH_ONLY}) LIMIT 1`, [id]);
 }
 
 function threadsOf(reader: SqlReader, id: string): string[] {
@@ -71,13 +80,17 @@ function stopHasNoThread(reader: SqlReader, effect: string, campaign: string): b
     WHERE t.campaign_id=? AND a.assignment_id=json_extract(stop.body,'$.assignment_id')
       AND COALESCE(a.thread_id,'')='' AND a.execution_state IN (SELECT value FROM json_each(?))
       AND NOT EXISTS (SELECT 1 FROM remote_dispatch d WHERE d.attempt_id=a.id
-        AND d.state NOT IN ('rejected','duplicate_fenced','terminal'))`, [effect, campaign, JSON.stringify(TERMINAL_ATTEMPT_STATES)]) !== undefined;
+        AND d.state NOT IN ('rejected','duplicate_fenced','terminal') AND NOT (${LATE_WATCH_ONLY}))`, [effect, campaign, JSON.stringify(TERMINAL_ATTEMPT_STATES)]) !== undefined;
 }
 
 function hasUnsettledEffects(reader: SqlReader, scope: ReturnType<typeof deletionScope>): boolean {
   // Выдача треда и отправка на узел проверяются самостоятельно, даже если обязательство остановки уже пусто.
   return scope.effects.some(({ id, kind, state }) => UNSETTLED_EFFECTS.has(state)
-    && (kind !== "request_stop" || !stopHasNoThread(reader, id, scope.campaign)));
+    && (kind !== "request_stop" || !stopHasNoThread(reader, id, scope.campaign))
+    && (kind !== "thread.spawn" || state !== "unknown" || !reader.get(`
+      SELECT 1 FROM outbox o JOIN remote_dispatch d ON o.dedupe_key = 'dispatch:spawn:' || d.dispatch_id
+      JOIN execution_attempt a ON a.id = d.attempt_id JOIN task t ON t.id = a.task_id
+      WHERE o.id = ? AND t.campaign_id = ? AND ${LATE_WATCH_ONLY}`, [id, scope.campaign])));
 }
 
 function check(reader: SqlReader, id: string, selected: ReadonlySet<string>) {

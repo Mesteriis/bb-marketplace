@@ -1,5 +1,6 @@
-import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type ComponentType } from "react";
-import { ROLE_RESOURCE_LIMIT, sameServer, serverKey, type ResourceServer, type ResourceSkill, type RoleResources as Catalog, type RoleSelection, type ServerPair } from "../../core/domain/role-resources.ts";
+import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type ComponentType, type ReactNode } from "react";
+import { ROLE_SERVER_LIMIT, ROLE_SKILL_LIMIT, sameServer, serverKey, type ResourceServer, type ResourceSkill, type RoleResources as Catalog, type RoleSelection, type ServerPair } from "../../core/domain/role-resources.ts";
+import { ROLE_CODE_GRAPH } from "../../core/domain/role-toolset-defaults.ts";
 import type { ProjectsSnapshot, RoleResourcesChange, RosterPort } from "../ports.ts";
 import { useRead } from "../state/use-read.ts";
 import { Action, Check, Choice, ReadFailed, Report, TextField, type Option } from "./fields.tsx";
@@ -24,7 +25,7 @@ export function localProjects(linked?: ProjectsSnapshot): Option[] {
 }
 
 const matches = (label: string, search: string): boolean => label.toLocaleLowerCase().includes(search.trim().toLocaleLowerCase());
-export const serverName = ({ pluginId, serverId }: ServerPair): string => `${pluginId} · ${serverId}`;
+export const serverName = (server: ServerPair): string => sameServer(server, ROLE_CODE_GRAPH) ? "Граф кода Империума" : `${server.pluginId} · ${server.serverId}`;
 
 interface ResourceOption extends Option {
   readonly detail: string;
@@ -32,46 +33,63 @@ interface ResourceOption extends Option {
 }
 
 interface ListProps {
+  readonly limit: number;
+  readonly actions?: ReactNode;
   readonly label: string;
   readonly searchLabel: string;
   readonly empty: string;
   readonly choices: readonly ResourceOption[];
-  readonly chosen: readonly Option[];
+  readonly chosen: readonly (Option & { detail?: string })[];
   readonly busy: boolean;
   readonly t: RosterTranslator;
   readonly add: (value: string) => void;
   readonly remove: (value: string) => void;
+  readonly compact?: boolean;
+  readonly missing?: readonly string[];
 }
 
-function ResourceList({ label, searchLabel, empty, choices, chosen, busy, t, add, remove }: ListProps) {
+export function ResourceList({ label, searchLabel, empty, choices, chosen, busy, t, add, remove, compact = false, missing, limit, actions }: ListProps) {
   const [query, search] = useState("");
-  const found = choices.filter((item) => matches(item.label, query) && !chosen.some((selected) => selected.value === item.value));
+  const typed = query.trim() !== "";
+  const found = compact && !typed ? [] : choices.filter((item) => (matches(item.label, query) || matches(item.detail, query)) && !chosen.some((selected) => selected.value === item.value));
+  const shown = compact ? found.slice(0, 12) : found;
   return <fieldset>
-    <legend>{label} <small>{chosen.length}/{ROLE_RESOURCE_LIMIT}</small></legend>
+    <legend>{label} <small>{t("roster.resources.picked", { count: chosen.length })}</small></legend>
+    {actions}
+    {chosen.length > 0 && <ul data-part="resource-chosen">
+      {chosen.map(({ value, label, detail }) => <li key={value}>
+        <Action off={busy} onClick={() => remove(value)}>{t("roster.resources.remove", { name: label })}</Action>
+        <small>{missing?.includes(value) ? t("roster.resources.notInstalled") : choices.find((item) => item.value === value)?.detail ?? detail ?? t("roster.resources.unavailable")}</small>
+      </li>)}
+    </ul>}
     <div onKeyDown={(event) => { if (event.key === "Enter") event.preventDefault(); }}>
       <TextField label={searchLabel} value={query} onChange={search} />
     </div>
-    {chosen.length > 0 && <ul data-part="resource-chosen">
-      {chosen.map(({ value, label }) => <li key={value}>
-        <Action off={busy} onClick={() => remove(value)}>{t("roster.resources.remove", { name: label })}</Action>
-        <small>{choices.find((item) => item.value === value)?.detail ?? t("roster.resources.unavailable")}</small>
-      </li>)}
-    </ul>}
-    {found.length === 0 && (query.trim() || choices.length === 0) && <p data-part="muted">{query.trim() ? t("roster.resources.noMatches") : empty}</p>}
-    {found.length > 0 && <div data-part="resource-options">
-      {found.map((item) => <div key={item.value}>
-        <Check label={item.label} checked={false} disabled={busy || item.disabled === true || chosen.length >= ROLE_RESOURCE_LIMIT}
+    {found.length === 0 && (typed || choices.length === 0) && <p data-part="muted">{typed ? t("roster.resources.noMatches") : empty}</p>}
+    {shown.length > 0 && <div data-part="resource-options">
+      {shown.map((item) => <div key={item.value}>
+        <Check label={item.label} checked={false} disabled={busy || item.disabled === true || chosen.length >= limit}
           onChange={() => add(item.value)} />
         <small>{item.detail}</small>
       </div>)}
     </div>}
+    {shown.length < found.length && <small role="status">{t("roster.resources.refineSearch", { count: found.length })}</small>}
   </fieldset>;
 }
 
+function skillSource({ scope, pluginId, providers }: ResourceSkill, t: RosterTranslator): string {
+  if (pluginId !== null || scope === "plugin") return t("roster.resources.sourcePlugin", { name: pluginId ?? "BB" });
+  if (scope.startsWith("provider-")) {
+    const source = providers?.map(name => name === "claude-code" ? "Claude" : name === "codex" ? "Codex" : name).join(", ");
+    const name = source || t("roster.resources.provider");
+    return t(scope === "provider-project" ? "roster.resources.sourceProviderProject" : "roster.resources.sourceProvider", { name });
+  }
+  if (scope.endsWith("-project")) return t("roster.resources.sourceProject");
+  return t("roster.resources.sourceBb");
+}
+
 function skillOptions(skills: readonly ResourceSkill[], t: RosterTranslator): ResourceOption[] {
-  return skills.map(({ name, scope, pluginId }) => ({
-    value: name, label: name, detail: pluginId ?? t(scope.endsWith("-project") ? "roster.resources.projectSkill" : "roster.resources.sharedSkill"),
-  }));
+  return skills.map((skill) => ({ value: skill.name, label: skill.name, detail: skillSource(skill, t) }));
 }
 
 function serverOptions(servers: readonly ResourceServer[], t: RosterTranslator): ResourceOption[] {
@@ -82,9 +100,14 @@ function serverOptions(servers: readonly ResourceServer[], t: RosterTranslator):
   }));
 }
 
-export function ResourceLists({ t, catalog, selected, busy, update }: {
+export function ResourceLists({ t, catalog, selected, busy, update, compact, missing, missingServers, reload, children }: {
   readonly t: RosterTranslator; readonly catalog: Catalog; readonly selected: RoleSelection; readonly busy: boolean;
   readonly update: (selected: RoleSelection) => void;
+  readonly compact?: boolean;
+  readonly missing?: readonly string[];
+  readonly missingServers?: readonly string[];
+  readonly reload?: () => void;
+  readonly children?: ReactNode;
 }) {
   const Open = useContext(OpenAgentPlugins);
   const addServer = (value: string) => {
@@ -92,13 +115,19 @@ export function ResourceLists({ t, catalog, selected, busy, update }: {
     if (row?.selectable) update({ ...selected, servers: [...selected.servers, { pluginId: row.pluginId, serverId: row.serverId }] });
   };
   return <div data-part="resource-lists">
-    <ResourceList t={t} busy={busy} label={t("roster.resources.skills")} searchLabel={t("roster.resources.findSkill")}
+    <ResourceList t={t} busy={busy} compact={compact} missing={missing} limit={ROLE_SKILL_LIMIT}
+      actions={reload && <div data-part="role-catalog-actions">
+        <Action off={busy} onClick={reload}>{t("roster.resources.refresh")}</Action>
+        <a data-part="role-skills-link" href="/plugins/skill-library/library">{t("roster.resources.openSkills")}</a>
+      </div>}
+      label={t("roster.resources.skills")} searchLabel={t("roster.resources.findSkill")}
       empty={t("roster.resources.noSkills")} choices={skillOptions(catalog.skills, t)}
       chosen={selected.skills.map((name) => ({ value: name, label: name }))}
       add={(name) => update({ ...selected, skills: [...selected.skills, name] })}
       remove={(name) => update({ ...selected, skills: selected.skills.filter((item) => item !== name) })} />
     <div>
-      <ResourceList t={t} busy={busy} label={t("roster.resources.servers")} searchLabel={t("roster.resources.findServer")}
+      <ResourceList t={t} busy={busy} compact={compact} missing={missingServers} limit={ROLE_SERVER_LIMIT}
+        label={t("roster.resources.servers")} searchLabel={t("roster.resources.findServer")}
         empty={t(catalog.serversAvailable ? "roster.resources.noServers" : "roster.resources.noAgentPlugins")}
         choices={serverOptions(catalog.servers, t)}
         chosen={selected.servers.map((item) => ({ value: serverKey(item), label: serverName(item) }))}
@@ -106,6 +135,7 @@ export function ResourceLists({ t, catalog, selected, busy, update }: {
       {Open && catalog.servers.some((item) => item.state === "needs-auth")
         && <Open label={t("roster.resources.openAgentPlugins")} />}
     </div>
+    {children}
   </div>;
 }
 

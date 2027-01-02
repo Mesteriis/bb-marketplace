@@ -1,3 +1,6 @@
+import type { LiveRow } from "../../domain/live.ts";
+import { recordLiveReport } from "../../storage/live-store.ts";
+import type { RecordOutside } from "../outside-review.ts";
 import { currentSpecialist } from "../../storage/pipeline-specialist.ts";
 // context.request и result.report (P3B-04). Запрос контекста — предложение без эффекта: пишет событие и не меняет задачу (A0, §5).
 // Отчёт о результате создаёт только запись `evidence` уровня `claimed` и не трогает задачу (`permissions.md` §5а); попытку засвидетельствованного исполнителя он лишь отмечает работающей (D1047):
@@ -49,6 +52,7 @@ export function contextRequest(): OperationHandler {
 }
 
 interface ReportDeps {
+  readonly recordOutside?: RecordOutside;
   readonly profileIdOf?: (ctx: OperationContext) => string | undefined;
   /** Отчёт доказывает, что попытка работает; задачу и саму запись отчёта это не меняет. */
   readonly attempts?: AttemptProgressPort<Tx>;
@@ -59,11 +63,13 @@ export function resultReport(deps: ReportDeps = {}): OperationHandler {
     const p = parsePayload(ReportPayload, ctx);
     const task = loadTask(ctx);
     ctx.checkRev(task.rev);
+    if (p.live !== undefined) return submitLive(ctx, task, p.live, deps);
     const author = authorOf(ctx, task, deps.profileIdOf?.(ctx));
     const attemptId = author.attempt_id;
     if (attemptId === undefined) return reject("attempt_mismatch", { task: task.id });
     const change = p.proposal === undefined ? undefined : recordChangeProposal(ctx, task.id, attemptId, p);
     if (change) {
+      deps.recordOutside?.(ctx, task.id, p.outside);
       deps.attempts?.executorActed(ctx.tx, attemptId, ctx.now);
       return { entityRefs: [{ type: "task", id: task.id, rev: task.rev }, { type: "change_request", id: change.id, rev: change.rev }],
         confidence: "reported",
@@ -81,6 +87,7 @@ export function resultReport(deps: ReportDeps = {}): OperationHandler {
     );
     if (witnessedAttempt(ctx) !== undefined) deps.attempts?.executorActed(ctx.tx, attemptId, ctx.now);
     recordRoleSelfReport(ctx, p.resources);
+    deps.recordOutside?.(ctx, task.id, p.outside);
     if (ctx.tx.get("SELECT 1 FROM pipeline_card WHERE task_id = ?", [task.id]) === undefined) {
       ctx.tx.run("DELETE FROM meta WHERE key = ?", [manualAttentionKey(attemptId)]);
       cancelReminders(ctx.tx, task.id, ctx.now);
@@ -88,8 +95,41 @@ export function resultReport(deps: ReportDeps = {}): OperationHandler {
     // Ссылка на задачу — чтобы отчёт находился среди событий задачи (авторы результата для приёмки); задача не меняется.
     return {
       entityRefs: [{ type: "evidence", id, rev: 1 }, { type: "task", id: task.id, rev: task.rev }], confidence: "reported",
-      payload: { task_id: task.id, attempt_id: attemptId, result: p.result, summary: (cleanerOf(ctx.tx)?.text(p.summary) ?? p.summary) ?? null, author, ...(diagnosis === undefined ? {} : { diagnosis }) },
+      payload: { task_id: task.id, attempt_id: attemptId, result: p.result, summary: (cleanerOf(ctx.tx)?.text(p.summary) ?? p.summary) ?? null, author,
+        ...(diagnosis === undefined ? {} : { diagnosis }), ...(p.architectureReason === undefined ? {} : {
+          architectureReason: cleanerOf(ctx.tx)?.text(p.architectureReason) ?? p.architectureReason,
+        }) },
     };
+  };
+}
+
+const liveResult = (rows: readonly LiveRow[]) =>
+  rows.some(({ state }) => state === "fail") ? "fail" : rows.some(({ state }) => state === "unchecked") ? "inconclusive" : "pass";
+
+const LIVE_HINT: Readonly<Record<string, string>> = {
+  not_ready: "Дождитесь ready через imperium_live start и wait либо укажите unchecked с причиной.",
+  action_required: "Выполните успешный imperium_live act после ready либо укажите unchecked с причиной.",
+  browser_action_required: "Выполните действие в браузере через imperium_live act и приложите снимок этого запуска либо укажите unchecked с причиной.",
+  shot_unavailable: "Приложите снимок из imperium_live act текущего запуска либо укажите unchecked с причиной.",
+};
+
+function submitLive(ctx: OperationContext, task: ReturnType<typeof loadTask>, rows: readonly LiveRow[], deps: ReportDeps) {
+  const { attemptId } = ctx;
+  if (ctx.actor.kind !== "agent" || attemptId === undefined || witnessedAttempt(ctx) !== attemptId || ctx.actor.thread_ref === undefined) {
+    return reject("attempt_mismatch", { task: task.id });
+  }
+  const saved = recordLiveReport(ctx.tx, task.id, attemptId, rows);
+  if (!saved.ok) {
+    if (saved.reason === "live_attempt_required") return reject("attempt_mismatch", { task: task.id });
+    const hint = LIVE_HINT[saved.reason];
+    return reject("invalid_payload", { field: "live", reason: saved.reason, ...(saved.id === undefined ? {} : { requirement: saved.id }),
+      ...(hint === undefined ? {} : { hint }) });
+  }
+  if (!saved.repeated) deps.attempts?.executorActed(ctx.tx, attemptId, ctx.now);
+  return {
+    entityRefs: [{ type: "task", id: task.id, rev: task.rev }], confidence: "reported" as const,
+    payload: { task_id: task.id, attempt_id: attemptId, result: liveResult(rows),
+      summary: null, live: true },
   };
 }
 

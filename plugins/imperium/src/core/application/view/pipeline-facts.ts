@@ -1,3 +1,5 @@
+import { AUTHOR_STARTED } from "../../storage/pipeline-started.ts";
+import { parseCheckDigest, type CheckDigest } from "../../domain/check-digest.ts";
 import { readableJournalBody, visibleJournalEvent } from "../../storage/journal-visibility.ts";
 import { wholeCheckOf, type WholeCheckReport } from "../../storage/pipeline-whole-check.ts";
 // К8 (T1575): чтение записей заявки и фактов о задачах её карточек для окна. Читает таблицы само: `application` не
@@ -49,6 +51,7 @@ export interface RunRecord {
   readonly main_thread: string | null;
   readonly prompt: string | null;
   readonly state: "backlog" | "running" | "paused" | "waiting_owner" | "stopped" | "done";
+  readonly finish_started: 0 | 1;
   readonly stage_key: string | null;
   readonly confirmed_stage_key: string | null;
   readonly limits_json: string | null;
@@ -97,6 +100,7 @@ export interface CardRecord {
   readonly thread_node_id: string | null;
   readonly thread_id: string | null;
   readonly dispatched: number;
+  readonly started?: number;
   readonly assigned_role?: string | null;
   readonly assigned_provider?: string | null;
   readonly assigned_model?: string | null;
@@ -121,6 +125,7 @@ export interface CommandOutput {
   readonly timedOut: boolean;
   readonly tail: string;
   readonly durationMs: number;
+  readonly digest?: CheckDigest;
 }
 export interface CheckRecord {
   readonly run_id: string | null;
@@ -130,6 +135,7 @@ export interface CheckRecord {
   readonly commit_sha: string;
   readonly outcome: "pass" | "fail" | null;
   readonly quality_status?: "unmeasured" | null;
+  readonly command_previous?: number | null;
   readonly started_at: number;
   readonly finished_at: number | null;
   readonly report_json: string | null;
@@ -153,12 +159,13 @@ export interface CardFactSet {
   readonly outputs: ReadonlyMap<string, readonly CommandOutput[]>;
   /** Карточки, чей тред (или тред проверяющей) ждёт места в очереди BB. */
   readonly queued: ReadonlySet<string>;
+  readonly wholeReport?: WholeCheckReport;
   readonly wholeQuality?: WholeCheckReport["quality"];
 }
 
 const RUNS = `SELECT r.campaign_id, c.project_id, pr.name AS project_name, c.title, c.goal, r.pipeline_id, p.name AS pipeline_name,
   COALESCE(r.version, p.head_version) AS version, r.branch, r.state, r.stage_key, r.confirmed_stage_key, r.limits_json, r.started_at, r.ended_at, r.paused_at, r.result,
-  r.wait_reason, r.wait_params_json, r.wait_since, r.rev, r.seq, r.result_head, r.merging_head, r.main_thread, r.prompt, r.created_at
+  r.wait_reason, r.wait_params_json, r.wait_since, r.rev, r.seq, r.result_head, r.merging_head, r.main_thread, r.prompt, r.created_at, r.finish_started
   FROM pipeline_run r JOIN campaign c ON c.id = r.campaign_id JOIN project pr ON pr.id = c.project_id JOIN pipeline p ON p.id = r.pipeline_id`;
 
 export const readRunRecords = (reader: SqlReader): RunRecord[] => reader.all<RunRecord & object>(`${RUNS} ORDER BY r.rowid`);
@@ -182,7 +189,7 @@ const CARDS = `WITH wanted(id) AS (SELECT value FROM json_each(?)), product_ques
   c.merge_json, c.head_commit, c.wait_reason, c.wait_params_json, c.wait_since, c.verdict, c.verdict_text, c.verdict_at, c.rev AS card_rev,
   src.role_id AS assigned_role, src.provider_id AS assigned_provider, src.model_id AS assigned_model, t.title, t.phase, t.rev AS task_rev, t.created_at AS task_created, t.updated_at AS task_updated, a.execution_state, a.thread_node_id, a.thread_id,
   EXISTS (SELECT 1 FROM remote_dispatch d WHERE d.attempt_id = t.current_attempt_id AND d.side = 'executor') AS dispatched,
-  q.since AS product_wait_since
+  (${AUTHOR_STARTED}) AS started, q.since AS product_wait_since
   FROM pipeline_card c JOIN task t ON t.id = c.task_id LEFT JOIN execution_attempt a ON a.id = t.current_attempt_id
   LEFT JOIN assignment s ON s.id = t.current_assignment_id LEFT JOIN agent_profile_revision_source src ON src.revision_id = s.profile_revision_id
   LEFT JOIN product_questions q ON q.taskId=c.task_id AND q.runId=c.campaign_id AND q.round=c.round AND q.head=c.head_commit AND t.phase='review'
@@ -211,13 +218,14 @@ function readAttempts(reader: SqlReader, ids: string, depth: "rows" | "full"): A
 }
 
 function readOutputs(reader: SqlReader, checks: readonly CheckRecord[]): Map<string, CommandOutput[]> {
-  const rows = reader.all<{ run_id: string; criterion_id: string; command: string; exit_code: number | null; timed_out: number; tail: string; duration_ms: number }>(
-    `SELECT run_id, criterion_id, command, exit_code, timed_out, tail, duration_ms FROM check_command_output WHERE run_id ${IN_LIST} ORDER BY run_id, rowid`,
+  const rows = reader.all<{ run_id: string; criterion_id: string; command: string; exit_code: number | null; timed_out: number; tail: string; duration_ms: number; digest_json: string | null }>(
+    `SELECT run_id, criterion_id, command, exit_code, timed_out, tail, duration_ms, digest_json FROM check_command_output WHERE run_id ${IN_LIST} ORDER BY run_id, rowid`,
     [JSON.stringify(checks.map((check) => check.run_id))],
   );
   const found = new Map<string, CommandOutput[]>();
   for (const row of rows) {
-    const output = { criterionId: row.criterion_id, command: row.command, exitCode: row.exit_code, timedOut: row.timed_out === 1, tail: row.tail, durationMs: row.duration_ms };
+    const digest = parseCheckDigest(row.digest_json);
+    const output = { criterionId: row.criterion_id, command: row.command, exitCode: row.exit_code, timedOut: row.timed_out === 1, tail: row.tail, durationMs: row.duration_ms, ...(digest === undefined ? {} : { digest }) };
     found.set(row.run_id, [...(found.get(row.run_id) ?? []), output]);
   }
   return found;
@@ -255,7 +263,10 @@ export function readFactSets(reader: SqlReader, campaignIds: readonly string[], 
   const accepted = reader.all<{ task_id: string; at: number }>(`SELECT task_id, min(created_at) AS at FROM acceptance WHERE task_id ${IN_LIST} GROUP BY task_id`, [ids]);
   const report = depth === "full" ? "report_json" : "NULL AS report_json";
   const checks = reader.all<CheckRecord & object>(`SELECT run_id, task_id, step, round, commit_sha, outcome, started_at, finished_at, ${report},
-    CASE WHEN outcome = 'fail' AND json_valid(report_json) THEN json_extract(report_json, '$.status') END AS quality_status
+    CASE WHEN outcome = 'fail' AND json_valid(report_json) THEN json_extract(report_json, '$.status') END AS quality_status,
+    CASE WHEN outcome = 'fail' AND json_valid(report_json) THEN
+      CASE WHEN json_extract(report_json, '$.comparisonVersion') = 2 THEN json_extract(report_json, '$.preexisting') END
+    END AS command_previous
     FROM pipeline_check WHERE task_id ${IN_LIST} ORDER BY round, step`, [ids]);
   // Поиск по задаче — общий на все заявки; перебираемые перечни — у каждой свои.
   const shared = {
@@ -273,9 +284,14 @@ export function readFactSets(reader: SqlReader, campaignIds: readonly string[], 
     links: grouped(reader.all<{ task_id: string; depends_on_task_id: string }>(
       `SELECT task_id, depends_on_task_id FROM task_dependency WHERE kind = 'blocks' AND task_id ${IN_LIST} ORDER BY task_id, depends_on_task_id`, [ids]), ofRun),
   };
-  return new Map(campaignIds.map((id) => [id, {
-    ...shared, ...(depth === "full" ? { wholeQuality: wholeCheckOf(reader, id)?.quality } : {}), cards: mine.cards.get(id) ?? [], attempts: mine.attempts.get(id) ?? [], checks: mine.checks.get(id) ?? [], links: mine.links.get(id) ?? [],
-  }]));
+  return new Map(campaignIds.map(id => {
+    const whole = depth === "full" ? wholeCheckOf(reader, id) : undefined;
+    return [id, { ...shared,
+      ...(whole?.quality === undefined ? {} : { wholeQuality: whole.quality }),
+      ...(whole === undefined ? {} : { wholeReport: whole }),
+      cards: mine.cards.get(id) ?? [], attempts: mine.attempts.get(id) ?? [], checks: mine.checks.get(id) ?? [], links: mine.links.get(id) ?? [],
+    }];
+  }));
 }
 
 function withProductWait(card: CardRecord, since: number | null): CardRecord {

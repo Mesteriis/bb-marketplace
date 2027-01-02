@@ -1,13 +1,13 @@
 import { DOCUMENT_FIELDS } from "./transfer-fields.ts";
 
-type StringKind = "identifier" | "enumeration" | "hash" | "code" | "text";
+type StringKind = "identifier" | "enumeration" | "hash" | "code" | "text" | "binary";
 type StringVisitor = (value: string, kind: StringKind) => string;
 
-const IDS = new Set(["id", "taskId", "parentId", "role", "contractId", "requirementId", "evidenceId",
-  "dependsOn", "criterionId", "runId", "configId", "profileId", "key", "requirementIds", "blockTaskIds", "stage"]);
+const IDS = new Set(["id", "ids", "taskId", "parentId", "role", "contractId", "requirementId", "evidenceId",
+  "dependsOn", "criterionId", "runId", "configId", "profileId", "key", "requirementIds", "blockTaskIds", "stage", "attemptId", "shot"]);
 const ENUMS = new Set(["format", "scope", "state", "phase", "kind", "status", "wait", "verdict", "result", "level",
   "outcome", "source", "action", "actor", "type"]);
-const HASHES = new Set(["base", "fingerprint", "head", "commit", "sha256", "hash", "candidate"]);
+const HASHES = new Set(["base", "fingerprint", "head", "commit", "sha256", "hash", "candidate", "basisHash"]);
 const CODES = new Set(["model", "modelId", "provider", "providerId", "reasoning"]);
 
 function kindOf(key: string): StringKind {
@@ -35,6 +35,7 @@ function visit(value: unknown, kind: StringKind, transform: StringVisitor): unkn
 }
 
 function entryKind(row: Record<string, unknown>, key: string): StringKind {
+  if (key === "png" && typeof row.sha256 === "string" && typeof row.id === "string") return "binary";
   // У полей вложенного документа вид значения задаёт его схема.
   if (!Array.isArray(row.path) || !Object.hasOwn(row, "value")) return kindOf(key);
   if (key === "path" || key === "name") return "enumeration";

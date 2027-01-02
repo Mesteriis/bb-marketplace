@@ -49,7 +49,7 @@ function liveInput(ids: readonly string[], parallel: number, authors: number): S
   const stage = { roles, permissionMode: "full", verify: [], waitOwner: false, returns: 0, cardMinutes: 1 } as const;
   return {
     run: {
-      campaign_id: "run", pipeline_id: "dev", version: 1, branch: "example/run", state: "running",
+      campaign_id: "run", pipeline_id: "dev", version: 1, branch: "example/run", state: "running", finish_started: 0,
       stage_key: null, limits, started_at: 0, ended_at: null, result: null, result_head: null, main_thread: null,
       prompt: null, merging_head: null, deadline_at: 3600000, paused_at: null, confirmed_stage_key: null,
       seq: 0, rev: 1, author: null, wait_reason: null, wait_params: null, wait_since: null,

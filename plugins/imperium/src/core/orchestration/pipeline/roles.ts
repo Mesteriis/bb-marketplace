@@ -5,9 +5,16 @@ import type { SqlReader } from "../../storage/sql-port.ts";
 import { readRun, readVersion } from "./store.ts";
 import type { PipelineVersion, StageRole } from "./types.ts";
 
-function pairsOf(version: PipelineVersion | undefined): StageRole[] {
-  return (version?.stages ?? []).flatMap((stage) => (stage.kind === "owner" ? []
-    : [...stage.roles, ...stage.verify.flatMap((step) => (step.kind === "agent" ? [step] : []))].map(({ role, model }) => ({ role, model }))));
+function pairsOf(version: PipelineVersion | undefined, includeLive = false): StageRole[] {
+  return (version?.stages ?? []).flatMap((stage) => (stage.kind === "owner" ? (includeLive && stage.live ? [stage.live] : [])
+    : [...stage.roles, ...stage.verify.filter(step => step.kind === "agent")]).map(({ role, model }) => ({ role, model })));
+}
+
+export function readLiveProfilePair(reader: SqlReader, campaignId: string): StageRole | undefined {
+  const run = readRun(reader, campaignId);
+  if (run?.version == null) return undefined;
+  const owner = readVersion(reader, run.pipeline_id, run.version)?.stages.find(stage => stage.kind === "owner");
+  return owner?.kind === "owner" ? owner.live : undefined;
 }
 
 export function readRunPairs(reader: SqlReader, campaignId: string): StageRole[] {
@@ -27,5 +34,5 @@ export function openRunUsingPair(reader: SqlReader, pair: StageRole): string | u
   );
   const matches = ({ role, model }: StageRole) => role === pair.role
     && model.provider_id === pair.model.provider_id && model.model_id === pair.model.model_id;
-  return runs.find((run) => pairsOf(readVersion(reader, run.pipeline_id, run.version)).some(matches))?.title;
+  return runs.find((run) => pairsOf(readVersion(reader, run.pipeline_id, run.version), true).some(matches))?.title;
 }

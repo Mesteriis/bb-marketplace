@@ -37,16 +37,16 @@ const ResourceSkills = z.object({ skills: z.array(z.unknown()) });
 const ResourceSkillRow = z.object({
   name: resourceName,
   scope: z.enum(["bb-builtin", "bb-project", "bb-user", "provider-project", "provider-user", "shared-project", "shared-user", "plugin"]),
-  pluginId: resourceName.nullable(),
+  pluginId: resourceName.nullable(), providers: z.array(resourceName).optional(),
 });
 
 /** Каталог предлагает одно имя. Навык из выбранного проекта имеет приоритет над общим. */
 export async function listWorkspaceSkills(
   sdk: { readonly skills: Pick<PluginBbSdk["skills"], "list"> }, read: HostRead, projectId: string, options?: CallOptions,
-): Promise<ResourceSkill[]> {
+): Promise<ResourceSkill[] | null> {
   const answer = await read(options, (signal) => sdk.skills.list({ projectId, environmentId: null, signal }));
   const parsed = ResourceSkills.safeParse(answer.ok ? answer.value : undefined);
-  if (!parsed.success) return [];
+  if (!parsed.success) return null;
   const names = new Map<string, ResourceSkill>();
   for (const raw of parsed.data.skills) {
     const item = ResourceSkillRow.safeParse(raw).data;

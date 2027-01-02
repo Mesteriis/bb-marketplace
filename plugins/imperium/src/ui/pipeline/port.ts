@@ -1,4 +1,9 @@
+import type { ReviewFinding } from "../../core/domain/review-finding.ts";
+import type { readRunView } from "../../core/application/view/pipeline-read.ts";
+import type { CheckDigest } from "../../core/domain/check-digest.ts";
 import type { QualityReport } from "../../core/domain/quality-report.ts";
+import type { SchemeDiff } from "../../core/domain/project-scheme.ts";
+import type { SchemeConflict } from "../../core/domain/scheme-proposal.ts";
 import type { ChangeBudget } from "../../core/domain/card-scope.ts";
 import type { RequirementChoice } from "../../core/domain/requirement-choice.ts";
 import type { PipelineChange } from "../../core/domain/pipeline-change.ts";
@@ -19,6 +24,7 @@ export type Stage = {
   title: string;
   kind: "agent" | "plan" | "fanout" | "owner";
   decision?: "new-project" | "existing-project";
+  live?: Role & { returns: number; cardMinutes: number };
   source?: string;
   roles: Role[];
   permissionMode: "full" | "auto" | "accept-edits";
@@ -64,6 +70,9 @@ export type RunRow = {
   state: "backlog" | "running" | "paused" | "waiting_owner" | "stopped" | "done";
   stageKey: string;
   stageTitle: string;
+  finishStarted?: true;
+  finishStartedDone?: true;
+  finishStartedBlocked?: string;
   waitingCards?: number;
   productChoice?: true;
   accepted: number;
@@ -74,6 +83,8 @@ export type Action = "choose" | "accept_merge" | "accept_keep" | "return" | "rep
 export type Waiting = {
   since: number;
   reason:
+    | "finish_started_done"
+    | "finish_started_blocked"
     | "main_thread_closed"
     | "profile_missing"
     | "stage_ready"
@@ -101,7 +112,9 @@ export type Waiting = {
   params: Record<string, string | number | string[]>;
   actions: Action[];
 };
-export type Run = RunRow & {
+type RunEvidence = Pick<NonNullable<ReturnType<typeof readRunView>>["run"], "projectCheck" | "ruleChecks" | "ruleOffers" | "outsideReview">;
+
+export type Run = RunRow & RunEvidence & {
   mainThread: { nodeId: string; threadId: string } | null;
   prompt: string | null;
   startedAt: number | null;
@@ -118,6 +131,9 @@ export type Run = RunRow & {
   result: null | "merged" | "branch_kept";
   mergeUnconfirmed?: boolean;
   mergeAfterDecision?: boolean;
+  previousCardFailures?: readonly { no: number; title: string; names: readonly string[]; reviewed: boolean }[];
+  schemeProposal?: { readonly diff: SchemeDiff; readonly ids: readonly string[]; readonly conflicts: readonly SchemeConflict[];
+    readonly reasons?: Readonly<Record<string, string>> };
   waiting: Waiting | null;
   note: string | null;
   leftovers: readonly { cardId: string; no: number; path: string; files: number }[];
@@ -130,6 +146,8 @@ export type StageMark = Pick<Stage, "key" | "title" | "kind" | "parallel"> & {
 export type UsageAttempt = AttemptView & Partial<Pick<MeasuredAttempt, "reading" | "unusual" | "comparison" | "roleTitle">>;
 export type Card = {
   scopeNotice?: string;
+  schemeNotice?: string;
+  schemeUnchecked?: string;
   attempts?: readonly UsageAttempt[];
   usage?: UsageTotals | null;
   modelOverride?: Model | null;
@@ -137,6 +155,7 @@ export type Card = {
   modelOfferRefusal?: "profile_unavailable" | "verifier_same_model";
   threadHistory?: readonly string[];
   waitingForSlot: boolean;
+  heldForFinishStarted?: true;
   waitingForMain?: true | "branch_unavailable" | "thread_list_unavailable";
   createdAt: number;
   startedAt: number | null;
@@ -168,15 +187,17 @@ export type Card = {
     threadRef?:{nodeId:string;threadId:string}|null;
     startedAt: number | null;
     endedAt: number | null;
-    kind: "author" | "commands" | "quality" | "review" | "test";
+    kind: "author" | "commands" | "quality" | "review" | "test" | "architecture";
     round: number;
     state: "queued" | "running" | "pass" | "fail" | "unmeasured";
     text: string | null;
     quality?: QualityView;
-    commands?: { criterionId?:string; command: string; exitCode: number | null; timedOut: boolean; tail: string; durationMs: number }[];
+    previousFailures?: readonly string[];
+    commands?: { criterionId?:string; command: string; exitCode: number | null; timedOut: boolean; tail: string; durationMs: number; digest?: CheckDigest }[];
   }[];
 };
 export type ProofCommit = {sha:string; parent:string|null; subject:string; files:string[]; truncated:boolean};
+export type LiveShotRead = (runId: string, shotId: string) => Promise<{ id: string; png: string; sha256: string }>;
 export type Snapshot = {
   productQuestion?: { id: string; rev: number; head: string; groups: RequirementChoice[];
     baseline?: readonly { id: string; title: string; check: string | null; expected: string | null }[];
@@ -207,6 +228,7 @@ export interface PipelinePort {
   roleAttempt?(taskId: string, attemptId: string): Promise<{ observation: AttemptRoleObservation; version: AttemptRoleVersion | undefined } | null>;
   forecasts?(runIds: string[], detailRunId?: string): Promise<PipelineForecastsView>;
   cardInteractions?(runId: string, cardId: string, checking?: string[]): Promise<CardInteraction[]>;
+  reviewFindings?(runId: string, cardId: string): Promise<readonly ReviewFinding[]>;
   answerInteraction?(answer: InteractionAnswer): Promise<InteractionAnswerResult>;
   groups?(): Promise<WorkspaceGroups>;
   cards?(projectId?: string, projectIds?: readonly string[]): Promise<ProjectView>;
@@ -214,6 +236,7 @@ export interface PipelinePort {
   changes(since: number | null): Promise<Changes>;
   runs(projectId?: string, projectIds?: readonly string[]): Promise<RunRow[]>;
   commit?(runId:string, proofKey:string):Promise<ProofCommit>;
+  liveShot?: LiveShotRead;
   run(runId: string): Promise<Snapshot>;
   pipelines(): Promise<PipelineCatalog>;
   pipeline(pipelineId: string, version?: number, builtin?: boolean): Promise<Definition>;
@@ -230,7 +253,7 @@ export type Idea = Pick<RunRow, "runId" | "projectId" | "projectName" | "title" 
 };
 export type ProjectView = {
   cards: ProjectCard[];
-  paused?: (Origin & { rev: number })[];
+  paused?: (Origin & { rev: number } & Pick<RunRow, "finishStartedDone" | "finishStartedBlocked">)[];
   doneTotal?: number;
   otherQuestions?: number;
   ideas: Idea[];

@@ -687,7 +687,7 @@ describe("участки корня (T1437: projects, environment)", () => {
       "environment.transports", "node-local.transports", "launch.transports", "checks.transports", "roster.transports", "pipeline-seed.transports", "pipeline.transports", "transports.publicTransports",
     ]);
     expect(imperium.status()).toMatchObject({
-      outcome: "ready", held: false, operations: 63, transports: { rpc: 55, cli: 1, tool: 3 },
+      outcome: "ready", held: false, operations: 64, transports: { rpc: 56, cli: 1, tool: 3 },
       substeps: ["application", "operations", "seal", "transports", "handlers"], ownerProofEnabled: true,
     });
   });

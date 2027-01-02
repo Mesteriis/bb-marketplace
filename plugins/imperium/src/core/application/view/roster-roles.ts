@@ -1,17 +1,20 @@
 // P6A-10b (13): чтения ролей и моделей для экрана «Агенты». Только чтение; проводка к каналу — P3C-06.
 import { mapResourceNames, mapServerNames } from "../../domain/role-resources.ts";
 import type { RoleDetails } from "../../domain/role-versions.ts";
+import { defaultRoleToolset } from "../../domain/role-toolset-defaults.ts";
 import { typicalRoleDuties } from "../../domain/typical-role-duties.ts";
+import { readAttemptToolsetObservation } from "../../storage/attempt-toolset.ts";
 import { readRoleVersions } from "../../storage/role-versions.ts";
 import type { ModelCatalog, ModelChoice, RoleView } from "../../ports/roster.ts";
-import { listRoles } from "../../storage/profiles.ts";
+import { isBuiltinRole, listRoles } from "../../storage/profiles.ts";
+import { latestRoleAttempt, latestRoleFallback, roleStartupTokens } from "../../storage/role-toolset-read.ts";
 import type { SqlReader } from "../../storage/sql-port.ts";
 
 /** `view.roles`: по имени, затем по идентификатору. */
 export const readRoles = (reader: SqlReader): RoleView[] =>
   listRoles(reader).map(({ id, name, department, permissions, rev }) => ({ roleId: id, name, department, permissions, rev }));
 
-export function roleDetails(reader: SqlReader, roleId: string, clean: (text: string) => string): Pick<RoleDetails, "currentVersion" | "versions" | "typicalDuties"> | undefined {
+export function roleDetails(reader: SqlReader, roleId: string, clean: (text: string) => string): Pick<RoleDetails, "currentVersion" | "versions" | "typicalDuties" | "defaultToolset" | "startupTokens" | "latestToolset" | "previousToolsetReason"> | undefined {
   const versions = readRoleVersions(reader, roleId).map((snapshot) => ({
     ...snapshot, duties: clean(snapshot.duties), instructions: clean(snapshot.instructions),
     selected: mapResourceNames(snapshot.selected, clean),
@@ -20,8 +23,19 @@ export function roleDetails(reader: SqlReader, roleId: string, clean: (text: str
     } }),
   }));
   const currentVersion = versions[0];
-  return currentVersion === undefined ? undefined : {
+  if (!currentVersion) return undefined;
+  const defaultToolset = isBuiltinRole(reader, roleId) ? defaultRoleToolset(roleId) : undefined;
+  const last = latestRoleAttempt(reader, roleId);
+  const startupTokens = last ? roleStartupTokens(reader, last) : undefined;
+  const observation = last ? readAttemptToolsetObservation(reader, last.id) : undefined;
+  const previous = observation?.reason === undefined ? latestRoleFallback(reader, roleId) : undefined;
+  const latestToolset = observation && { ...observation, missing: observation.missing.map(clean) };
+  return {
     currentVersion, versions, typicalDuties: typicalRoleDuties(currentVersion.typicalRoleId ?? roleId),
+    ...(defaultToolset === undefined ? {} : { defaultToolset }),
+    ...(startupTokens === undefined ? {} : { startupTokens }),
+    ...(latestToolset === undefined ? {} : { latestToolset }),
+    ...(previous === undefined ? {} : { previousToolsetReason: clean(previous) }),
   };
 }
 

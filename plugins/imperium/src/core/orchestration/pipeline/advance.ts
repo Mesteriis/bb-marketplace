@@ -1,34 +1,42 @@
 import { isIntroduction, type IntroductionOptions } from "../../domain/introduction.ts";
 import { introductionCards, skippedStages } from "./introduction.ts";
+import { verificationOrder } from "../../domain/pipeline-checks.ts";
 import { isChangeWork } from "../../domain/pipeline-change.ts";
 // К2 (T1575, design.md §2, §5): шаг конвейера — «прогон, версия, карточки из базы → действия». Чистая функция: того,
 // что уже есть в состоянии, она не повторяет, поэтому её можно звать после любой перезагрузки. Имён стадий в коде нет.
 import { isSuccess, type ExecutionState, type TaskPhase } from "../../domain/vocab.ts";
 import { seatOccupied, type SeatObservation } from "../../domain/attempt-seat.ts";
-import { launchAttempt, launchPhase } from "../../domain/pipeline-launch.ts";
+import { isFinishStartedPause, launchAttempt, launchPhase } from "../../domain/pipeline-launch.ts";
 import { matchesPlanOrigin, type PlanWorkOrigin } from "../../domain/pipeline-requirements.ts";
 import { allot, mayReturn, runExpired, type LaunchCaps, type Seat } from "./limits.ts";
 import type { PlanCard, PlanParse, PlanRejection } from "./plan-file.ts";
 import { closedOpinion, DISPUTE_ROUNDS, opponentStage } from "./research.ts";
+import { SCHEME_ADVICE_STEP, schemeArchitect } from "./scheme-design.ts";
 import { NOTE_KEY, type CardKind, type PipelineCard, type PipelineRun, type PipelineVersion, type Stage, type StageRole, type WorkStage } from "./types.ts";
 
 /** Карточка с тем, что о её задаче известно из базы. */
 export interface CardFacts extends PipelineCard {
+  readonly schemeChecked?: true;
   readonly replacedPreparation?: true;
+  /** Пуск, проверка или слияние, чей исход ещё неизвестен шагу. */
+  readonly finishOutcomePending?: true;
   readonly specialist?: true;
   readonly specialistUsed?: true;
   readonly phase: TaskPhase;
   readonly planOrigin?: PlanWorkOrigin | undefined;
-  /** Состояние текущей попытки; `null` — попыток не было. */
+  /** У автора уже была попытка, даже если текущая сброшена. */
+  readonly started?: boolean;
+  /** Состояние текущей попытки; `null` — текущей попытки нет. */
   readonly attempt: ExecutionState | null;
   /** Пуск текущей попытки уже отправлен. */
   readonly dispatched: boolean;
+  readonly dispatchPending?: true;
   readonly assigned: boolean;
   readonly assignedModel?: StageRole["model"];
   /** Задачи, от которых эта уже зависит. */
   readonly after: readonly string[];
   /** Запуски команд текущего круга по номеру записи `verify` (`pipeline_check`). */
-  readonly runs: Readonly<Partial<Record<number, "running" | "pass" | "fail" | "unmeasured">>>;
+  readonly runs: Readonly<Partial<Record<number, "running" | "pass" | "fail" | "unmeasured" | "preexisting">>>;
   /** Ход треда ещё идёт: рабочую копию сданной работы фиксировать рано. */
   readonly turnActive: boolean;
   /** У попытки уже есть тред, включая закончивший ход. */
@@ -45,6 +53,7 @@ export interface CardFacts extends PipelineCard {
 }
 
 export interface StepInput {
+  readonly checkArchitecture?: boolean;
   readonly run: PipelineRun;
   readonly version: PipelineVersion;
   readonly cards: readonly CardFacts[];
@@ -64,10 +73,11 @@ export interface StepInput {
   readonly analysisTaskId?: string;
   readonly introduction?: IntroductionOptions;
   readonly reviewMerge?: "ready" | "abandoned";
+  readonly finishRunWaiting?: boolean;
 }
 
 /** `commit` — фиксацию работы отклонил хост; такой возврат делает исполнитель действий, шаг его не выдаёт (стык 7). */
-export type ReturnReason = "commands" | "quality" | "verdict" | "plan" | "merge_conflict" | "commit" | "owner" | "report" | "blocked";
+export type ReturnReason = "commands" | "quality" | "scheme" | "verdict" | "plan" | "merge_conflict" | "commit" | "owner" | "report" | "blocked";
 
 /** Причина возврата карточки — она же `pipeline_card.return_cause`. */
 export interface Fault {
@@ -108,6 +118,7 @@ export type StepAction =
   /** Остановка прежнего треда задачи не прошла: поставить снова. */
   | { readonly kind: "restop"; readonly task_id: string }
   | { readonly kind: "run_commands"; readonly task_id: string; readonly step: number; readonly round: number }
+  | { readonly kind: "check_scheme"; readonly task_id: string; readonly round: number }
   | { readonly kind: "run_quality"; readonly task_id: string; readonly step: number; readonly round: number }
   | ({ readonly kind: "return"; readonly task_id: string } & Fault)
   | { readonly kind: "merge"; readonly task_id: string; readonly round: number }
@@ -115,6 +126,7 @@ export type StepAction =
   | { readonly kind: "skip_opponent"; readonly task_id: string }
   | { readonly kind: "skip_review_merge"; readonly task_id: string }
   | ({ readonly kind: "ask_owner" } & Question)
+  | { readonly kind: "finish_started"; readonly blockers?: readonly string[] }
   | { readonly kind: "finish" }
   | { readonly kind: "record_introduction" };
 
@@ -227,14 +239,34 @@ function ran(step: Step, stage: WorkStage, card: CardFacts, index: number, kind:
   const result = card.runs[index];
   if (result === undefined) step.out.push({ kind: `run_${kind}`, task_id: card.task_id, step: index, round: card.round });
   if (result === "fail") giveBack(step, stage, card, { reason: kind, step: index });
-  return result === "pass" || (kind === "quality" && result === "unmeasured");
+  return result === "pass" || (kind === "quality" ? result === "unmeasured" : result === "preexisting");
 }
 
-/** Проверки по порядку данных стадии: следующая начинается после успеха предыдущей. */
-const verified = (step: Step, stage: WorkStage, card: CardFacts): boolean =>
-  stage.verify.every((entry, index) => (entry.kind === "agent"
-    ? reviewed(step, stage, card, index, { role: entry.role, model: entry.model })
-    : ran(step, stage, card, index, entry.kind)));
+function schemeReady(step: Step, stage: WorkStage, card: CardFacts): boolean {
+  if (!step.input.checkArchitecture || stage.kind !== "fanout" || card.merge?.round === card.round) return true;
+  const advice = step.cards.find(other => other.step === SCHEME_ADVICE_STEP && other.subject_task_id === card.task_id && other.round === card.round);
+  if (advice && !isSuccess(advice.phase)) return advanceAdvice(step, advice);
+  if (card.schemeChecked) return true;
+  step.out.push({ kind: "check_scheme", task_id: card.task_id, round: card.round });
+  return false;
+}
+
+function advanceAdvice(step: Step, advice: CardFacts): false {
+  const architect = schemeArchitect(step.input.version.stages);
+  if (advice.reported && !advice.turnActive) step.out.push({ kind: "accept", task_id: advice.task_id });
+  else if (architect && !awaits(advice)) start(step, advice, architect);
+  return false;
+}
+
+/** Сверка идёт после машинных проверок автора, прежде чем назначается первый агент. */
+function verified(step: Step, stage: WorkStage, card: CardFacts): boolean {
+  return verificationOrder(stage.verify).every(index => {
+    const entry = stage.verify[index]!;
+    return entry.kind === "agent"
+      ? schemeReady(step, stage, card) && reviewed(step, stage, card, index, { role: entry.role, model: entry.model })
+      : ran(step, stage, card, index, entry.kind);
+  }) && schemeReady(step, stage, card);
+}
 
 /** Всё проверено: влить ветку, затем принять. Принимается только влитое. */
 function settle(step: Step, card: CardFacts): void {
@@ -246,7 +278,8 @@ function settle(step: Step, card: CardFacts): void {
 
 /** Карточка «Конфликт слияния» тоже видима: сверх предела карточек заявки она не заводится. */
 function openConflict(step: Step, stage: WorkStage, origin: CardFacts): void {
-  const visible = step.cards.filter((card) => card.kind !== "verify").length;
+  const visible = step.input.cards.filter((card) => card.kind !== "verify" && card.phase !== "archived" && card.phase !== "cancelled"
+    && !isChangeWork(card) && !card.replacedPreparation).length;
   if (visible < step.input.run.limits!.cards) create(step, "conflict", stage.key, { origin });
   else step.out.push({ kind: "ask_owner", task_id: origin.task_id, reason: "cards_limit" });
 }
@@ -484,6 +517,7 @@ function walk(step: Step): void {
 /** Провайдер модели, на которой пойдёт пуск: у проверяющей — модель её записи `verify`. */
 function providerOf(step: Step, card: CardFacts): string {
   if (card.assignedModel !== undefined) return card.assignedModel.provider_id;
+  if (card.step === SCHEME_ADVICE_STEP) return schemeArchitect(step.input.version.stages)!.model.provider_id;
   const stage = step.input.version.stages.find((one) => one.key === card.stage_key) as WorkStage;
   const role = card.kind === "verify" ? stage.verify[card.step!] as StageRole : roleOf(stage, card);
   return role.model.provider_id;
@@ -523,7 +557,7 @@ function mayOpenThreads(step: Step): boolean {
   const { run, now } = step.input;
   if (!runExpired(run.deadline_at, now)) return true;
   // Дошедшую до конца заявку вопрос о часах назад к владельцу не возвращает.
-  if (!step.out.some((action) => action.kind === "finish" || action.kind === "record_introduction" || action.kind === "skip_review_merge")) step.out.push({ kind: "ask_owner", task_id: null, reason: "run_hours" });
+  if (!step.out.some((action) => action.kind === "finish" || action.kind === "finish_started" || action.kind === "record_introduction" || action.kind === "skip_review_merge")) step.out.push({ kind: "ask_owner", task_id: null, reason: "run_hours" });
   return false;
 }
 
@@ -533,7 +567,7 @@ const HELD: readonly StepAction["kind"][] = ["merge", "accept", "finish"];
 
 /** Разрешено ли действие в этом состоянии заявки. Спрашивают и шаг, и исполнитель перед самим действием. */
 export const mayAct = (state: PipelineRun["state"], kind: StepAction["kind"]): boolean =>
-  state === "running" || (!IDLE.includes(state) && HELD.includes(kind));
+  state === "running" || (state === "waiting_owner" && kind === "finish_started") || (!IDLE.includes(state) && HELD.includes(kind));
 
 /** Карточка ждёт ответа на свой вопрос; вопрос о заявке (итог, план) причины на карточке не оставляет. */
 const awaits = (card: CardFacts): boolean => card.wait_reason !== null && card.asked_round === card.round && !isSuccess(card.phase);
@@ -546,8 +580,8 @@ function waitsFor(card: CardFacts, cards: readonly CardFacts[], held: ReadonlySe
 }
 
 /** Карточки, которым без ответа владельца не сдвинуться: спрошенные и всё, что их ждёт. */
-function heldCards(cards: readonly CardFacts[]): ReadonlySet<string> {
-  const held = new Set(cards.filter(awaits).map((card) => card.task_id));
+function heldCards(cards: readonly CardFacts[], blocked: readonly string[]): ReadonlySet<string> {
+  const held = new Set([...blocked, ...cards.filter(awaits).map((card) => card.task_id)]);
   for (let size = -1; size !== held.size; ) {
     size = held.size;
     for (const card of cards) if (!isSuccess(card.phase) && waitsFor(card, cards, held)) held.add(card.task_id);
@@ -563,12 +597,12 @@ const stale = (card: CardFacts, cards: readonly CardFacts[]): boolean =>
  * Тупик: владельца ждут карточки, а любая другая незаконченная сама ждёт одну из них. Судится по тому, кто кого ждёт, а не
  * по тому, что идёт прямо сейчас: ход, чтение копии, пауза повтора и место — это «подожди», а не тупик.
  */
-function stuck(step: Step): readonly StepAction[] {
+function stuck(step: Step, blocked: readonly string[] = []): readonly StepAction[] {
   // Ещё не заведённое и не связанное судить рано.
   if (step.out.some((action) => action.kind === "create" || action.kind === "link" || action.kind === "skip_opponent" || action.kind === "skip_review_merge")) return [];
   const asked = step.cards.filter(card => awaits(card) && card.wait_params?.productChoice !== 1).length;
   if (asked === 0) return [];
-  const held = heldCards(step.cards);
+  const held = heldCards(step.cards, blocked);
   const movable = step.cards.some((card) => card.kind !== "summary" && !isSuccess(card.phase) && !held.has(card.task_id) && !stale(card, step.cards));
   return movable ? [] : [{ kind: "ask_owner", task_id: null, reason: "cards", cards: asked }];
 }
@@ -582,20 +616,101 @@ function acceptVerdicts(step: Step): void {
   }
 }
 
+export const openCard = (card: CardFacts): boolean =>
+  !isSuccess(card.phase) && card.phase !== "cancelled" && card.phase !== "archived";
+
+/** Служебная работа принадлежит предмету, включая тест карточки конфликта. */
+function relatedCards(cards: readonly CardFacts[], work: readonly CardFacts[], currentRoundOnly = false): CardFacts[] {
+  const subjects = new Map(work.map(card => [card.task_id, card.round]));
+  const subjectRound = (card: CardFacts) => card.subject_task_id === null ? undefined : subjects.get(card.subject_task_id);
+  for (const card of cards) {
+    if (card.kind !== "conflict") continue;
+    const round = subjectRound(card);
+    if (round !== undefined && (!currentRoundOnly || card.round >= round)) subjects.set(card.task_id, card.round);
+  }
+  return cards.filter(card => {
+    if (subjects.has(card.task_id)) return true;
+    const round = subjectRound(card);
+    return round !== undefined && (!currentRoundOnly || (card.kind === "verify" && card.round === round));
+  });
+}
+
+function startedDependencies(cards: readonly CardFacts[]) {
+  const work = cards.filter(card => card.kind === "work" && card.started);
+  const started = work.filter(card => openCard(card) && !card.replacedPreparation);
+  const accepted = new Set(cards.filter(card => isSuccess(card.phase)).map(card => card.task_id));
+  const pending = new Map(started.map(card => [card.task_id, card.after.filter(id => !accepted.has(id))]));
+  const startedIds = new Set(started.map(card => card.task_id));
+  const blockers = [...new Set([...pending.values()].flat().filter(id => !startedIds.has(id)))];
+  return { started, pending, blockers, related: relatedCards(cards, work.filter(card => !card.replacedPreparation), true) };
+}
+
+function awaitingOutcome(card: CardFacts): boolean {
+  if (card.finishOutcomePending || Object.values(card.runs).includes("running")) return true;
+  if (!openCard(card)) return false;
+  const asking = awaits(card) || card.wait_reason === "run_stalled";
+  // Сданная работа может оставаться в `running` до приёмки. Судим только о текущей попытке открытой карточки.
+  const attempting = card.dispatchPending || card.attempt === "dispatching" || card.attempt === "unknown" ||
+    card.attempt === "awaiting_input" || card.attempt === "stop_requested" ||
+    (card.attempt === "queued" && (card.dispatched || card.threadKnown)) ||
+    (card.attempt === "running" && takesSeat(card));
+  return asking || card.turnActive || card.seatObservation === "busy" || attempting === true;
+}
+
+type FinishInput = Pick<StepInput, "run" | "cards" | "finishRunWaiting">;
+
+function finishPause(input: FinishInput, { started, pending, blockers, related }: ReturnType<typeof startedDependencies>): Extract<StepAction, { kind: "finish_started" }> | undefined {
+  if (input.run.merging_head !== null || input.finishRunWaiting || related.some(awaitingOutcome)) return;
+  if (started.length === 0) return { kind: "finish_started" };
+  if (started.some(card => pending.get(card.task_id)!.length === 0)) return;
+
+  const unstarted = new Set(input.cards.filter(card => card.kind === "work" && !card.started && openCard(card)).map(card => card.task_id));
+  if (blockers.length > 0 && blockers.every(id => unstarted.has(id))) return { kind: "finish_started", blockers };
+}
+
+/** Проверяет автопаузу снова перед записью: состав начатых, их работа и зависимости могли измениться. */
+export const finishStartedPause = (input: FinishInput) => finishPause(input, startedDependencies(input.cards));
+
+function finishStarted(step: Step): void {
+  const deps = startedDependencies(step.input.cards);
+  const pause = finishPause(step.input, deps);
+  if (pause) {
+    step.out.push(pause);
+    return;
+  }
+  const eligible = deps.started.filter(card => deps.pending.get(card.task_id)!.length === 0 && !isChangeWork(card));
+  const work = { ...step, cards: relatedCards(step.cards, eligible) };
+  acceptVerdicts(work);
+  for (const card of eligible) {
+    const stage = step.input.version.stages.find(one => one.key === card.stage_key);
+    if (!stage || stage.kind === "owner") continue;
+    if (opponentStage(step.input.version, stage)) liveOpinion(work, card, stage);
+    else advanceCard(work, stage, card);
+  }
+  if (step.input.run.state === "running") {
+    step.out.push(...stuck({ ...work, cards: deps.related.filter(openCard) }, deps.blockers));
+  }
+}
+
 export function advance(input: StepInput, queued?: Set<string>, limited?: Set<string>, deferSeats = false): readonly StepAction[] {
   const { run } = input;
-  if (IDLE.includes(run.state) || run.limits === null) return [];
+  if (IDLE.includes(run.state) || isFinishStartedPause(run.wait_reason) || run.limits === null) return [];
   const normal = input.cards.filter((card) => !isChangeWork(card) && !card.replacedPreparation && card.phase !== "cancelled" && card.phase !== "archived");
   const step: Step = { input, cards: normal, out: [] };
   const analysis = input.cards.find(card => card.task_id === input.analysisTaskId && isChangeWork(card) &&
     launchPhase(card.phase, false) && !awaits(card));
   const stage = input.version.stages.find(stage => stage.key === analysis?.stage_key);
-  if (analysis && stage && stage.kind !== "owner") {
+  if (analysis && stage && stage.kind !== "owner" && (!run.finish_started || (analysis.started &&
+    analysis.after.every(id => input.cards.some(card => card.task_id === id && isSuccess(card.phase)))))) {
     start({ ...step, cards: [...normal, analysis] }, analysis, roleOf(stage, analysis));
   }
   const analysisActions = step.out.splice(0);
-  acceptVerdicts(step);
-  walk(step);
+  if (run.finish_started) finishStarted(step);
+  else {
+    acceptVerdicts(step);
+    walk(step);
+  }
+  if (step.out.some(action => action.kind === "finish_started")) return step.out;
   if (run.state !== "running") {
     const side = seated({ ...step, cards: analysis ? [analysis] : [], out: analysisActions }, analysis !== undefined, queued, limited, deferSeats);
     return [...side, ...step.out.filter((action) => mayAct(run.state, action.kind))];
@@ -603,5 +718,5 @@ export function advance(input: StepInput, queued?: Set<string>, limited?: Set<st
   step.out.unshift(...analysisActions);
   const forSeats = analysis ? { ...step, cards: [...normal, analysis] } : step;
   const granted = seated(forSeats, mayOpenThreads(step), queued, limited, deferSeats);
-  return [...granted, ...stuck(step)];
+  return run.finish_started ? granted : [...granted, ...stuck(step)];
 }

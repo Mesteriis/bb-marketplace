@@ -1,5 +1,5 @@
 import { useContext, useEffect, useMemo, useLayoutEffect, useRef, useState, type ReactNode } from "react";
-import { actions, cardReason, errors, refusedStep, stepRefusalTitle, words as w } from "../i18n/ru/pipeline.ts";
+import { actions, cardReason, errors, launchIssue, refusedStep, returnCauseTitle, stepRefusalTitle, words as w } from "../i18n/ru/pipeline.ts";
 import { INTERACTION_CHECK_LIMIT } from "../../core/application/transports/card-interactions.ts";
 import { AnswerScope, threadDraftKey, useCardDrafts, type CardDrafts, type SavedAnswer } from "./answer-state.ts";
 import type { Card, Draft, RunRow } from "./port.ts";
@@ -32,8 +32,8 @@ function report(wait: NonNullable<Card["waiting"]>) {
     : reason === "reconcile_question" ? refusedStep(params?.reason, params) : undefined;
   const { tried, failure, fix, regression } = specialistReport(params);
   const files = Array.isArray(params?.files) ? params.files.join(", ") : params?.files;
-  const lines = [params?.specialist, params?.specialist_unavailable, tried, failure, params?.wholeCheckWarning,
-    params?.text, params?.note, params?.command, files, fix, regression, extra];
+  const lines = [params?.detail, params?.specialist, params?.specialist_unavailable, tried, failure, params?.wholeCheckWarning,
+    launchIssue(params?.launch_issue), params?.text, params?.note, params?.command, files, fix, regression, extra];
   return [...new Set(lines.filter((line): line is string => typeof line === "string" && !!line.trim()))];
 }
 
@@ -186,9 +186,14 @@ function QuestionReason({ wait }: { wait: Card["waiting"] }) {
   if (!wait) return <p role="status">{w.answered}</p>;
   if (wait.reason === "run_stalled") return <b><StallTitle wait={wait}/></b>;
   const refusal = wait.reason === "step_refused" ? stepRefusalTitle(wait.params?.code) : undefined;
+  const cause = wait.reason === "returns_exceeded" || wait.reason === "plan_rejected" || wait.reason === "conflict_unresolved"
+    ? returnCauseTitle(wait.params?.cause) : undefined;
+  const summary = typeof wait.params?.authorReport === "string" ? wait.params.authorReport : undefined;
   return <>
-    <b>{refusal ?? cardReason(wait.reason)}</b>
+    <b>{refusal ?? (launchIssue(wait.params?.launch_issue) ? w.launchUnconfirmed : cardReason(wait.reason))}</b>
+    {cause && <strong>{cause}</strong>}
     {report(wait).map((text, i) => <p key={i} className="ip-question-text">{text}</p>)}
+    {summary && <div><strong>{w.authorReport}</strong><p className="ip-question-text">{summary}</p></div>}
   </>;
 }
 

@@ -9,8 +9,13 @@ import { createRequestBranchHandlers, requestBranchContract } from "./src/adapte
 import { projectMapGitContract, projectMapGitHandlers } from "./src/adapters/bb/project-map-git.ts";
 import { codeGraphContract, codeGraphHandlers } from "./src/adapters/bb/code-graph/index.ts";
 import { inventoryContract, inventoryHandlers } from "./src/adapters/bb/project-inventory.ts";
+import { liveHostContract } from "./src/adapters/bb/live-contract.ts";
+import { createLiveHostHandlers } from "./src/adapters/bb/live-host.ts";
+
+import { roleToolsetContract } from "./src/adapters/bb/role-toolset-contract.ts";
+import { roleToolsetHandlers } from "./src/adapters/bb/role-toolset-host.ts";
 
 export default experimental_defineHostEntry({
-  contract: { ...repoFactsContract, ...requestBranchContract, ...checkCommandsContract, ...qualityHostContract, ...inventoryContract, ...projectMapGitContract, ...codeGraphContract },
-  handlers: { ...createRepoFactsHandlers(), ...createRequestBranchHandlers(), ...createCheckCommandHandlers(), ...createQualityHostHandlers(), ...inventoryHandlers, ...projectMapGitHandlers, ...codeGraphHandlers() },
+  contract: { ...repoFactsContract, ...requestBranchContract, ...checkCommandsContract, ...qualityHostContract, ...inventoryContract, ...projectMapGitContract, ...codeGraphContract, ...liveHostContract, ...roleToolsetContract },
+  handlers: { ...createRepoFactsHandlers(), ...createRequestBranchHandlers(), ...createCheckCommandHandlers(), ...createQualityHostHandlers(), ...inventoryHandlers, ...projectMapGitHandlers, ...codeGraphHandlers(), ...createLiveHostHandlers(), ...roleToolsetHandlers },
 });

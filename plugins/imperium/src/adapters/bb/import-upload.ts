@@ -1,3 +1,4 @@
+import { validLiveShot } from "./live-evidence.ts";
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import { IMPORT_CHUNK_BYTES, MAX_EXPORT_BYTES, transferFail, transferOk } from "../../core/domain/request-transfer.ts";
@@ -71,7 +72,7 @@ export function importUpload(hash: (text: string) => string) {
       if (state.kind === "preview") return transferOk(state);
       const text = decode(state);
       if (text === undefined) { clear(); return transferFail("invalid_export", "Файл не является однозначным JSON."); }
-      const parsed = prepareImport(text, clean, hash);
+      const parsed = prepareImport(text, clean, hash, validLiveShot);
       if (!parsed.ok) { clear(); return parsed; }
       state = { kind: "preview", token: state.token, ...parsed.value };
       keep();

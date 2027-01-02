@@ -13,6 +13,12 @@ export { BRANCH_NAME } from "./project-code-ref.ts";
 export const KEPT_PREFIX = "refs/imperium/kept/";
 export const TIDY_PREFIX = "refs/imperium/tidy/";
 export const SHA = /^[0-9a-f]{40}(?:[0-9a-f]{24})?$/;
+
+/** Первая запись собственного HEAD создаётся вместе с рабочей копией. */
+export function copyBirthFromReflog(text: string): string | undefined {
+  const [base, action] = text.trimEnd().split("\n").at(-1)?.split("\0") ?? [];
+  return action === "" && base && SHA.test(base) ? base : undefined;
+}
 export const BRANCH_PREFIX = "imperium/";
 export const MAX_FILES = 200;
 export const NAME_STATUS = ["--name-status", "-z", "--no-ext-diff", "--no-textconv"] as const;
@@ -120,6 +126,7 @@ const OBJECTS: readonly Shape[] = [
   ["cat-file", "blob", choiceBlob],
   ["rev-list", "--parents", "--max-count=1", isSha],
   ["diff-tree", "-r", "--name-only", "--no-commit-id", "--no-ext-diff", "--no-textconv", "-z", isSha, isSha],
+  ["diff", ...NAME_STATUS, "--no-renames", isSha, isSha],
   ["update-ref", "--no-deref", requestRef, isSha, isSha],
   ["update-ref", "--no-deref", cleanupRef, isSha, (arg) => /^(?:0{40}|0{64})$/.test(arg)],
   ["symbolic-ref", "--quiet", (arg) => localRef(arg) || cleanupRef(arg)],
@@ -160,6 +167,7 @@ const OWNER: readonly Shape[] = [
 /** Рабочая копия карточки: фиксация сделанного. */
 const CARD: readonly Shape[] = [
   ...HEADS,
+  ["reflog", "show", "--format=%H%x00%gs", "HEAD"],
   ["status", "--porcelain", "-z", "--untracked-files=all", "--ignore-submodules=dirty", "--no-renames"],
   ["status", "--porcelain", "-z", "--no-renames", "--untracked-files=all", "--ignore-submodules=dirty"],
   ["ls-files", "-v", "--stage", "-z"],

@@ -6,7 +6,8 @@ import type { Machine } from "../../core/orchestration/pipeline/driver.ts";
 import { sha256Hex } from "../../core/storage/hash-chain.ts";
 import { createHostReader } from "./host-read.ts";
 import { isProjectGone } from "./projects.ts";
-import { qualityHostContract } from "./quality-host.ts";
+import { passportFiles, passportLock } from "../../core/domain/project-passport.ts";
+import { QUALITY_READ_BATCH, qualityHostContract } from "./quality-host.ts";
 
 const Source = z.object({ type: z.literal("local_path"), hostId: z.string().min(1), path: z.string().min(1), isDefault: z.boolean().optional() });
 const Sources = z.object({ sources: z.array(z.unknown()) });
@@ -79,4 +80,22 @@ export const pipelineBlob = (bb: Pick<BbPluginApi, "hosts">, oversizedIsUnreadab
       if (blob.kind === "text") return blob;
       if (blob.kind !== "too_large" || resultFile || oversizedIsUnreadable) return { kind: blob.kind === "missing" ? "missing" : "unreadable" };
     } catch { return undefined; }
+  };
+
+export const pipelinePassportFiles = (bb: Pick<BbPluginApi, "hosts">) =>
+  async ({ hostId, repository }: { hostId: string; repository: string }, commit: string): Promise<ReadonlyMap<string, string> | undefined> => {
+    const client = bb.hosts.experimental_client({ contract: qualityHostContract });
+    const files = new Map<string, string>();
+    for (let at = 0; at < passportFiles.length; at += QUALITY_READ_BATCH) {
+      const paths = passportFiles.slice(at, at + QUALITY_READ_BATCH);
+      const raw = await client.call("qualityReadBatch", { repository, commit, paths }, { hostId, timeoutMs: 15_000 }).catch(() => undefined);
+      const result = qualityHostContract.qualityReadBatch.output.safeParse(raw);
+      if (!result.success || !result.data.ok || result.data.blobs.length !== paths.length || result.data.blobs.some(blob => blob === null)) return undefined;
+      result.data.blobs.forEach((blob, index) => {
+        const path = paths[index]!;
+        if (blob?.kind === "text") files.set(path, blob.text);
+        else if (passportLock.has(path) && (blob?.kind === "binary" || blob?.kind === "too_large")) files.set(path, "");
+      });
+    }
+    return files;
   };

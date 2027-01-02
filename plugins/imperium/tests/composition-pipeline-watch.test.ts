@@ -2433,3 +2433,56 @@ describe("ожидание Git внутри штатного такта", () => 
     } finally { clock.mockRestore(); }
   }, 60_000);
 });
+
+it("доделывает уже переданный BB пуск и после приёмки встаёт на паузу перед следующей стадией", async () => {
+  const w = await started(STAGE, undefined, true);
+  const threads = w.t.h.bb.sdk.threads;
+  const spawn = threads.spawn.bind(threads);
+  const sent = deferred<void>();
+  const reply = deferred<void>();
+  const hold = vi.spyOn(threads, "spawn").mockImplementation(async args => {
+    const thread = await spawn(args);
+    if (args.parentThreadId) {
+      sent.resolve();
+      await reply.promise;
+    }
+    return thread;
+  });
+  try {
+    expect(await w.start()).toMatchObject({ status: "ok" });
+    await vi.waitFor(() => expect(cardSpawns(w)).toHaveLength(1), { timeout: 20_000 });
+    await sent.promise;
+    expect(w.attempts()).toEqual([{ execution_state: "dispatching", thread_id: null }]);
+    expect(await command(w, "pipeline.run.pause", { finish_started: true })).toMatchObject({ status: "ok" });
+  } finally {
+    reply.resolve();
+    hold.mockRestore();
+  }
+  const author = await submittedForReview(w);
+  await w.passes(author, () => {
+    expect(runOf(w)).toEqual({ state: "paused", wait_reason: "finish_started_done" });
+    expect(w.t.port.all("SELECT c.kind,t.phase FROM pipeline_card c JOIN task t ON t.id=c.task_id"))
+      .toEqual([{ kind: "work", phase: "accepted" }]);
+  });
+  expect(cardSpawns(w)).toHaveLength(1);
+  expect(await command(w, "pipeline.run.resume")).toMatchObject({ status: "ok" });
+  await w.passes(author, () => expect(w.t.port.all("SELECT stage_key FROM pipeline_card WHERE kind='summary'"))
+    .toEqual([{ stage_key: "own" }]));
+}, 90_000);
+
+it("доделывание отсекает первый пуск, пока готовится ветка, и продолжение пускает карточку", async () => {
+  const w = await started(STAGE, undefined, true);
+  let finishing: unknown;
+  beforeLaunch = () => { beforeLaunch = async () => { finishing = await command(w, "pipeline.run.pause", { finish_started: true }); }; };
+  expect(await w.start()).toMatchObject({ status: "ok" });
+  await vi.waitFor(async () => {
+    await w.t.imperium.tick();
+    expect(finishing).toMatchObject({ status: "ok" });
+    expect(runOf(w)).toEqual({ state: "paused", wait_reason: "finish_started_done" });
+  }, { timeout: 20_000 });
+  expect(w.attempts()).toEqual([]);
+  expect(cardSpawns(w)).toEqual([]);
+  expect(await command(w, "pipeline.run.resume")).toMatchObject({ status: "ok" });
+  await w.launched(0);
+  expect(cardSpawns(w)).toHaveLength(1);
+}, 90_000);

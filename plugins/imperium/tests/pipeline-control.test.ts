@@ -7,6 +7,7 @@ import { composePipelineRuns } from "../src/composition/pipeline-run.ts";
 import { taskOpsSection } from "../src/composition/task-ops.ts";
 import type { CommandActor } from "../src/core/application/envelope.ts";
 import { createSnapshotLoader } from "../src/core/application/ops/snapshot.ts";
+import { readRunView } from "../src/core/application/view/pipeline-read.ts";
 import { advance, type StepAction } from "../src/core/orchestration/pipeline/advance.ts";
 import { developmentPipeline } from "../src/core/orchestration/pipeline/builtin-development.ts";
 import { newProjectPipeline } from "../src/core/orchestration/pipeline/builtin-new-project.ts";
@@ -14,10 +15,14 @@ import { readStageBrief } from "../src/core/orchestration/pipeline/brief.ts";
 import { readCardFacts } from "../src/core/orchestration/pipeline/facts.ts";
 import type { PlanCard } from "../src/core/orchestration/pipeline/plan-file.ts";
 import {
-  addCard, patchCard, patchRun, readCards, readRun, readVersion, saveVersion, setRunState, type NewCard,
+  addCard, patchCard, patchRun, readCards, readRun, readVersion, saveVersion, setRunState, startCheck, type NewCard,
 } from "../src/core/orchestration/pipeline/store.ts";
 import { recoverStops } from "../src/core/orchestration/stop/cancel.ts";
 import { runMigrations } from "../src/core/storage/migrate.ts";
+import { saveQualityResult } from "../src/core/storage/pipeline-quality.ts";
+import { requirementBasis } from "../src/core/storage/pipeline-requirement-facts.ts";
+import { markRequirementsRun, saveRequirementsEdition } from "../src/core/storage/pipeline-requirements.ts";
+import { wholeCheckKey } from "../src/core/storage/pipeline-whole-check.ts";
 import { MIGRATION_DEFS } from "../src/core/storage/migrations/index.ts";
 import { createUnitOfWork, type Tx } from "../src/core/storage/unit-of-work.ts";
 import { createTestEvidence, OPEN_LAYERS } from "./support/ops-kit.ts";
@@ -145,6 +150,68 @@ const cardRev = (w: World, id: string) => w.all<{ rev: number }>("SELECT rev FRO
 const code = (result: { error?: { code: string; params: Record<string, unknown> } | undefined }) => result.error?.code;
 const about = (actions: readonly StepAction[]) => actions.filter((action) => action.kind !== "link")
   .map((action) => ("task_id" in action ? `${action.kind} ${action.task_id}` : action.kind));
+
+const cardActions = (w: World, id: string) => w.step().filter(action => "task_id" in action && action.task_id === id);
+
+/** Как при настоящем замере, вершина закреплена до записи результата качества. */
+function checksAfterAnswer(w: World, id: string, round: number) {
+  expect(w.task(id).phase).toBe("review");
+  expect(cardActions(w, id)).toEqual([{ kind: "run_quality", task_id: id, step: 1, round }]);
+  const check = { task_id: id, step: 1, round };
+  const head = w.write(tx => {
+    const card = readCards(tx, w.run).find(row => row.task_id === id)!;
+    const head = card.head_commit ?? "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
+    if (card.head_commit === null) patchCard(tx, id, { head_commit: head }, by);
+    expect(startCheck(tx, { ...check, commit_sha: head, run_id: null }, by)).toBe(true);
+    return head;
+  });
+  expect(cardActions(w, id)).toEqual([]);
+  w.write(tx => expect(saveQualityResult(tx, check, by.now, {
+    outcome: "pass", blocked: [], report: {
+      base: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", head, mode: "no-regression", policy: "pipeline",
+      findings: [], measured: [{ language: "go", metric: "file_lines", tool: "git", files: 1 }], unmeasured: [],
+    },
+  }, by.now + 1)).toBe(true));
+  expect(cardActions(w, id)).toEqual([{ kind: "run_commands", task_id: id, step: 0, round }]);
+  expect(w.cards().find(card => card.id === id)).toMatchObject({ round, phase: "review" });
+}
+
+it("повторяет живую приёмку по сохранённому отчёту через команду владельца без примечания", () => {
+  const w = world();
+  const analyst = w.card(REQ, { phase: "review" });
+  const plan = w.card(PLAN);
+  const acceptor = w.card(END, { kind: "verify", step: -2 });
+  const head = "5813a3b9ffd3e46a8ac26d1f6b77c1d478bc848e";
+  const revision = { taskId: analyst, round: 1, head, path: "requirements.md", fileHash: "fixture" };
+  w.write(tx => {
+    markRequirementsRun(tx, w.run, by);
+    patchCard(tx, analyst, { head_commit: head }, by);
+    saveRequirementsEdition(tx, w.run, revision, { ok: true, items: [{ id: "R1", title: "Окно", check: "Нажать", expected: "Открыто",
+      level: "окно", missing: [], notes: [] }] }, by);
+    tx.run("UPDATE task SET phase='accepted' WHERE id=?", [analyst]);
+    patchCard(tx, plan, { head_commit: head, plan_round: 1, plan: { ok: true, requirementsRevision: revision,
+      cards: [{ key: "ui", title: "Окно", covers: ["R1"], after: [], commands: ["npm test"] }] } }, by);
+    const basis = requirementBasis(tx, w.run);
+    if (!basis) throw new Error("Не закреплены требования");
+    tx.run("INSERT INTO meta(key,value,created_at,updated_at,created_by) VALUES (?,?,1,1,'seed')",
+      [wholeCheckKey(w.run), JSON.stringify({ outcome: "pass", candidateHead: head, basis, runId: w.run, checks: [] })]);
+    tx.run("INSERT INTO live_run(attempt_id,campaign_id,head,basis,round,requirements_json,report_json) VALUES (?,?,?,?,1,?,?)",
+      [`at-${acceptor}`, w.run, head, basis, '[{"id":"R1","level":"окно"}]', '[{"id":"R1","state":"fail","did":"Открыл","saw":"Пусто"}]']);
+    patchRun(tx, w.run, { stage_key: END, wait_reason: "returns_exceeded", wait_params: { cause: "live" }, wait_since: 10_000 }, by);
+    setRunState(tx, w.run, "waiting_owner", by);
+  });
+  expect(readRunView(st.port, w.run, () => true, 10_000)?.run.waiting).toMatchObject({ actions: ["repeat", "stop"], params: { retryStage: "dev-build" } });
+  expect(w.control("repeat", { stage_key: "dev-build" })).toMatchObject({ status: "ok", new_rev: expect.any(Number) });
+  expect(w.cards().filter(card => card.stage === "dev-build")).toMatchObject([{ phase: "inbox", what: "R1: Открыл\nНаблюдение: Пусто" }]);
+  expect(readRun(st.port, w.run)).toMatchObject({ state: "running", stage_key: "dev-build", wait_reason: null });
+  w.write(tx => {
+    patchRun(tx, w.run, { wait_reason: "returns_exceeded", wait_params: { cause: "live", retryStage: "dev-build" }, wait_since: 10_000 }, by);
+    setRunState(tx, w.run, "waiting_owner", by);
+  });
+  expect(readRunView(st.port, w.run, () => true, 10_000)?.run.waiting).toMatchObject({ actions: ["stop"], params: { cause: "live" } });
+  expect(code(w.control("repeat", { stage_key: "dev-build" }))).toBe("run_state_conflict");
+  expect(w.cards().filter(card => card.stage === "dev-build")).toHaveLength(1);
+});
 
 describe("ручной возврат к оппоненту", () => {
   const stage = () => readVersion(st.port, "development", 1)!.stages[6]!.key;
@@ -303,7 +370,6 @@ describe("ответ по карточке: repeat с card_id", () => {
     const card = readCards(st.port, w.run).find((one) => one.task_id === id)!;
     return { asked: card.asked_round, reason: card.wait_reason, returns: card.returns, round: card.round, what: card.what };
   };
-  const ofUi = (w: World, id: string) => w.step().filter((action) => "task_id" in action && action.task_id === id);
   const attempts = (w: World, id: string) => w.all("SELECT execution_state AS state, thread_id AS thread FROM execution_attempt WHERE task_id = ? ORDER BY attempt_no", [id]);
   const sent = (w: World) => w.all<{ payload: string }>("SELECT payload_json AS payload FROM outbox WHERE kind = 'thread.send'").map((row) => JSON.parse(row.payload) as unknown);
 
@@ -312,7 +378,7 @@ describe("ответ по карточке: repeat с card_id", () => {
     const { ui } = asked(w, "returns_exceeded");
     expect(answer(w, ui, { note: "Проверь пустой список" })).toMatchObject({ status: "ok" });
     expect(marks(w, ui)).toEqual({ asked: null, reason: null, returns: 0, round: 1, what: "Сделать\n\nЗамечание владельца: Проверь пустой список" });
-    expect(ofUi(w, ui)).toEqual([{ kind: "return", task_id: ui, reason: "owner" }]);
+    expect(cardActions(w, ui)).toEqual([{ kind: "return", task_id: ui, reason: "owner" }]);
   });
 
   it.each(["returns_exceeded", "merge_filter"] as const)("без замечания (%s): новый круг проверки без автора, счётчик цел", (reason) => {
@@ -320,7 +386,7 @@ describe("ответ по карточке: repeat с card_id", () => {
     const { ui } = asked(w, reason);
     expect(answer(w, ui)).toMatchObject({ status: "ok" });
     expect(marks(w, ui)).toMatchObject({ asked: null, returns: 3, round: 2, what: "Сделать" });
-    expect(ofUi(w, ui)).toMatchObject([{ kind: "run_commands", round: 2 }]);
+    checksAfterAnswer(w, ui, 2);
   });
 
   it.each(["allow", "return"] as const)("владелец отвечает на защищённые пути: %s", (choice) => {
@@ -347,7 +413,7 @@ describe("ответ по карточке: repeat с card_id", () => {
       expect(w.all("SELECT value FROM meta WHERE key = ?", [`pipeline:scope-grants:${w.run}`]))
         .toEqual([{ value: '["private/one.txt"]' }]);
     } else {
-      expect(ofUi(w, ui)).toEqual([{ kind: "return", task_id: ui, reason: "owner" }]);
+      expect(cardActions(w, ui)).toEqual([{ kind: "return", task_id: ui, reason: "owner" }]);
       expect(w.all("SELECT value FROM meta WHERE key = ?", [`pipeline:scope-grants:${w.run}`])).toEqual([]);
     }
   });
@@ -382,7 +448,8 @@ describe("ответ по карточке: repeat с card_id", () => {
     );
     expect(code(w.control("repeat", { card_id: api, protected_action: "allow" }, previousRev))).toBe("rev_conflict");
     w.accept(ui);
-    expect(ofUi(w, api)).toEqual(remaining === null ? [{ kind: "run_commands", task_id: api, step: 0, round: 1 }] : []);
+    if (remaining === null) checksAfterAnswer(w, api, 1);
+    else expect(cardActions(w, api)).toEqual([]);
   });
 
   it("сбой треда: прежняя попытка закрыта, новая ждёт пуска, и шаг её пускает; прочие карточки не трогаются", () => {
@@ -392,7 +459,7 @@ describe("ответ по карточке: repeat с card_id", () => {
     expect(marks(w, ui)).toMatchObject({ asked: null, reason: null, returns: 3, round: 1 });
     expect(attempts(w, ui)).toMatchObject([{ state: "failed_infra" }, { state: "queued", thread: null }]);
     expect(readCards(st.port, w.run).find((one) => one.task_id === ui)).toMatchObject({ relaunched_round: null, reminded_round: null });
-    expect(ofUi(w, ui)).toEqual([{ kind: "launch", task_id: ui }]);
+    expect(cardActions(w, ui)).toEqual([{ kind: "launch", task_id: ui }]);
     expect(w.task(api).phase).toBe("ready");
   });
 
@@ -488,21 +555,21 @@ function stuckOn(w: World, reason: string): string {
 
 describe("каждый вопрос карточки × каждый ответ: следующий такт идёт дальше", () => {
   it.each([
-    ["returns_exceeded", ["run_commands"], ["return"]],
-    ["conflict_unresolved", ["run_commands"], ["return"]],
-    ["merge_filter", ["run_commands"], ["return"]],
-    ["check_cancelled", ["run_commands"], ["return"]],
-    ["command_unavailable", ["run_commands"], ["return"]],
+    ["returns_exceeded", ["run_quality"], ["return"], 2, 1],
+    ["conflict_unresolved", ["run_quality"], ["return"], 2, 1],
+    ["merge_filter", ["run_quality"], ["return"], 2, 1],
+    ["check_cancelled", ["run_quality"], ["return"], 2, 1],
+    ["command_unavailable", ["run_quality"], ["return"], 2, 1],
     // Неснимаемая приёмка и конфликт без места в пределе на карточке: без замечания — тот же шаг тем же кругом.
-    ["reconcile_question", ["run_commands"], ["return"]],
-    ["limit_cards", ["run_commands"], ["return"]],
-    ["thread_failed", ["launch"], ["launch"]],
-    ["step_refused", ["assign", "launch"], ["assign", "launch"]],
+    ["reconcile_question", ["run_quality"], ["return"], 1, 1],
+    ["limit_cards", ["run_quality"], ["return"], 1, 1],
+    ["thread_failed", ["launch"], ["launch"], 1, 2],
+    ["step_refused", ["assign", "launch"], ["assign", "launch"], 1, 1],
     // Тред жив: нового действия нет, карточка идёт своим ходом.
-    ["silent", [], []],
-    ["permission_pending", [], []],
-  ] as const)("%s", (reason, without, withNote) => {
-    for (const [note, expected] of [[undefined, without], ["Поправь", withNote]] as const) {
+    ["silent", [], [], 1, 1],
+    ["permission_pending", [], [], 1, 1],
+  ] as const)("%s", (reason, without, withNote, withoutRound, withRound) => {
+    for (const [note, expected, round] of [[undefined, without, withoutRound], ["Поправь", withNote, withRound]] as const) {
       st.close();
       st = createTestStorage();
       const w = world();
@@ -512,7 +579,8 @@ describe("каждый вопрос карточки × каждый ответ:
       expect([reason, note, actions.filter((action) => "task_id" in action && action.task_id === id).map((action) => action.kind)])
         .toEqual([reason, note, [...expected]]);
       expect(actions.filter((action) => action.kind === "ask_owner")).toEqual([]);
-      expect(readCards(st.port, w.run).find((one) => one.task_id === id)).toMatchObject({ wait_reason: null });
+      expect(readCards(st.port, w.run).find((one) => one.task_id === id)).toMatchObject({ wait_reason: null, round });
+      if (expected[0] === "run_quality") checksAfterAnswer(w, id, round);
     }
   });
 
@@ -549,7 +617,7 @@ describe("каждый вопрос карточки × каждый ответ:
     expect(readRun(st.port, w.run)).toMatchObject({ state: "paused", wait_reason: null });
     expect(w.send(w.envelope("pipeline.run.resume", { campaign: w.run }, {}, w.runRev())).status).toBe("ok");
     expect(readRun(st.port, w.run)!.state).toBe("running");
-    expect(w.step().filter((action) => action.kind === "run_commands")).toHaveLength(1);
+    checksAfterAnswer(w, id, 2);
   });
 
   it("ответ на прежний вопрос после нового — rev_conflict: ревизия карточки растёт с вопросом", () => {

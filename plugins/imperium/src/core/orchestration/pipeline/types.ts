@@ -62,6 +62,7 @@ export interface WorkStage extends StageBase {
 export interface OwnerStage extends StageBase {
   readonly kind: "owner";
   readonly decision?: "new-project" | "existing-project";
+  readonly live?: StageRole & { readonly returns: number; readonly cardMinutes: number };
 }
 
 export type Stage = WorkStage | OwnerStage;
@@ -110,7 +111,7 @@ export type WaitReason =
   | "result_ready" | "returns_exceeded" | "permission_pending" | "thread_failed" | "silent" | "plan_rejected" | "limit_cards"
   | "main_thread_closed" | "limit_time" | "conflict_unresolved" | "reconcile_question" | "stage_ready" | "merge_filter" | "profile_missing"
   | "change_damaged" | "protected_paths" | "check_cancelled" | "command_unavailable" | "cards_waiting" | "step_refused" | "report_blocked" | "run_stalled"
-  | "introduction_binding_lost";
+  | "introduction_binding_lost" | "finish_started_done" | "finish_started_blocked";
 
 /** Ожидание владельца: у заявки — без карточки, у карточки — её собственное. Все три заданы вместе либо все `null`. */
 export interface Waiting {
@@ -137,6 +138,7 @@ export interface PipelineRun extends Waiting {
   /** Ветка заявки: в неё вливаются ветки карточек. */
   readonly branch: string;
   readonly state: RunState;
+  readonly finish_started: 0 | 1;
   /** Идущая стадия. */
   readonly stage_key: string | null;
   readonly limits: Limits | null;

@@ -39,6 +39,7 @@ export interface HostEvent {
   readonly observedRev: string;
   /** Плагин, поставивший доставленное сообщение в очередь, по данным BB. */
   readonly dispatchedByPlugin?: string;
+  readonly createdByPlugin?: string;
 }
 
 export interface EventsPort {

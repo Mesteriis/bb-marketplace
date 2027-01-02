@@ -44,7 +44,7 @@ function facts(t: World): CardFacts {
 }
 
 const step = (card: CardFacts): readonly StepAction[] => advance({
-  run: { campaign_id: "c1", pipeline_id: "p", version: 1, branch: "imperium/c1", state: "running", stage_key: "build", limits: version.limits, started_at: 0, ended_at: null, result: null, result_head: null, main_thread: null, prompt: null, merging_head: null, deadline_at: null, paused_at: null, confirmed_stage_key: null, seq: 0, rev: 1, author: null,
+  run: { campaign_id: "c1", pipeline_id: "p", version: 1, branch: "imperium/c1", state: "running", finish_started: 0, stage_key: "build", limits: version.limits, started_at: 0, ended_at: null, result: null, result_head: null, main_thread: null, prompt: null, merging_head: null, deadline_at: null, paused_at: null, confirmed_stage_key: null, seq: 0, rev: 1, author: null,
     wait_reason: null, wait_params: null, wait_since: null },
   version, cards: [card], plans: {}, caps: { authors: 1, reviewers: 1 }, now: 1,
 });

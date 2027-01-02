@@ -1,14 +1,19 @@
+import { checkThreadPresence } from "./thread-presence.ts";
 // P3D-03: сверка неопределённого исхода (ADR-0005 §2, §2а, §4; ADR-0003 §4) на двойнике fake-bb за настоящим адаптером потоков.
 // Часы внедрены (fake.clock). Ожидания — литералы из карточки и ADR, не вычисленные проверяемым кодом.
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createHarness, FULL, META, type Harness } from "../../../../tests/support/dispatch-harness.ts";
 import type { ThreadSnapshot } from "../../ports/index.ts";
-import { createOutboxRepository } from "../../storage/outbox.ts";
+import { createOutboxRepository, enqueue } from "../../storage/outbox.ts";
 import { buildMessageMarker } from "../dispatcher/message-marker.ts";
 import { bindObservedThread, recordDispatchEvent, readDispatch, type DispatchRow } from "./registry.ts";
-import { reconcile, reconcileOnStart, T_SETTLE_DEFAULT_MS, type ReconcileResult } from "./reconcile.ts";
+import { reconcile, reconcileCreatedThread, reconcileOnStart, T_SETTLE_DEFAULT_MS, type ReconcileResult } from "./reconcile.ts";
 import { reconcileSend } from "./message-correlation.ts";
 import { recoverSpawningDispatches } from "./spawn-flow.ts";
+import { countReadFailure, noteReadSuccess, reportUnreadSpawn } from "./read-failures.ts";
+import { readDue } from "./start-reads.ts";
+import { cardRetryGate } from "./card-retry-gate.ts";
+import { rememberRetrySource } from "../../storage/uncertain-card-launch.ts";
 
 let h: Harness;
 afterEach(() => h.close());
@@ -26,6 +31,102 @@ const run = async (): Promise<ReconcileResult> => {
   if (!r.ok) throw new Error(`reconcile refused: ${JSON.stringify(r.error)}`);
   return r.value;
 };
+
+function pipelineCard(): void {
+  h.st.port.run(`INSERT INTO pipeline_card(task_id, campaign_id, stage_key, kind, round, created_at, updated_at, created_by)
+    VALUES ('t1', 'cm1', 'build', 'work', 1, 1, 1, 'fixture')`);
+}
+
+it("после успешного чтения новый срок недоступности начинается с первого сбоя", async () => {
+  h = createHarness();
+  await h.hang();
+  pipelineCard();
+  h.fake.clock.advance(690_000);
+  expect(countReadFailure(h.deps, "d1", { code: "AdapterTimeout" }).ok).toBe(true);
+  expect(questions()).toEqual([]);
+  h.fake.clock.advance(599_999);
+  expect(reportUnreadSpawn(h.deps, "d1").ok).toBe(true);
+  expect(questions()).toEqual([]);
+  h.fake.clock.advance(1);
+  expect(reportUnreadSpawn({ ...h.deps }, "d1").ok).toBe(true);
+  expect(questions()).toEqual([{ id: "question:dispatch.reconcile_stuck:d1", status: "open" }]);
+  h.st.port.run("UPDATE pipeline_card SET asked_round = 1, wait_reason = 'thread_failed', wait_params_json = '{\"launch_issue\":\"unreadable\"}', wait_since = 1 WHERE task_id = 't1'");
+  expect(noteReadSuccess(h.deps, "d1").ok).toBe(true);
+  expect(questions()).toEqual([{ id: "question:dispatch.reconcile_stuck:d1", status: "superseded" }]);
+  expect(h.one("SELECT asked_round, wait_reason FROM pipeline_card WHERE task_id = 't1'")).toEqual({ asked_round: null, wait_reason: null });
+  expect(countReadFailure(h.deps, "d1", { code: "AdapterUnavailable" }).ok).toBe(true);
+  expect(questions()).toEqual([{ id: "question:dispatch.reconcile_stuck:d1", status: "superseded" }]);
+});
+
+it("заменённая попытка без треда закрывается через сутки после подтверждения отсутствия", async () => {
+  h = createHarness({ sideEffecting: true });
+  await h.hang();
+  pipelineCard();
+  const deps = { ...h.deps, requiresNewAttempt: () => true };
+  await reconcile(deps, "d1");
+  h.fake.clock.advance(30_000);
+  await reconcile(deps, "d1");
+  h.st.port.run("UPDATE task SET current_attempt_id = 'other' WHERE id = 't1'");
+  h.st.port.run("UPDATE execution_attempt SET execution_state = 'failed_infra', updated_at = 130000 WHERE id = 'at1'");
+  expect(readDue(h.st.port, 30_000, 729_999).unknown).toEqual([
+    { dispatchId: "d1", projectId: "p1", cadenceMs: 15_000, expiresAt: 86_530_000 },
+  ]);
+  expect(readDue(h.st.port, 30_000, 730_000).unknown).toEqual([
+    { dispatchId: "d1", projectId: "p1", cadenceMs: 25_000, expiresAt: 86_530_000 },
+  ]);
+  h.fake.clock.advance(86_399_999);
+  await reconcile(deps, "d1");
+  expect(row()?.state).toBe("unknown");
+  h.fake.clock.advance(1);
+  await reconcile(deps, "d1");
+  expect(row()).toEqual({ state: "terminal", thread_id: null, last_error_code: "late_thread_not_seen" });
+  expect(outboxKinds()).toEqual([{ kind: "thread.spawn", state: "cancelled", dedupe_key: "dispatch:spawn:d1" }]);
+});
+
+it("поздний тред заменённой попытки останавливается самой привязкой без такта заявки", async () => {
+  h = createHarness();
+  const late = await h.loseResponse();
+  pipelineCard();
+  h.st.port.run("UPDATE task SET current_attempt_id = 'other' WHERE id = 't1'");
+  h.st.port.run("UPDATE execution_attempt SET execution_state = 'failed_infra' WHERE id = 'at1'");
+  expect(await reconcile({ ...h.deps, requiresNewAttempt: () => true }, "d1")).toMatchObject({ ok: true, value: { result: "bound" } });
+  expect(h.one("SELECT payload_json FROM outbox WHERE kind = 'thread.stop'"))
+    .toEqual({ payload_json: JSON.stringify({ threadId: late }) });
+  expect(attempt()).toEqual({ execution_state: "failed_infra", thread_id: late });
+});
+
+it("событие о позднем треде будит адресную сверку и после десяти минут наблюдения", async () => {
+  h = createHarness();
+  const late = await h.loseResponse();
+  pipelineCard();
+  h.st.port.run("UPDATE task SET current_attempt_id = 'other' WHERE id = 't1'");
+  h.st.port.run("UPDATE execution_attempt SET execution_state = 'failed_infra' WHERE id = 'at1'");
+  h.fake.clock.advance(660_000);
+  const list = vi.spyOn(h.threads, "listThreads");
+  expect(await reconcileCreatedThread({ ...h.deps, requiresNewAttempt: () => true }, late)).toBe(true);
+  expect(list.mock.calls).toEqual([[{ originPluginId: "imperium", threadIds: [late], includeHidden: true }]]);
+  expect(h.one("SELECT payload_json FROM outbox WHERE kind = 'thread.stop'"))
+    .toEqual({ payload_json: JSON.stringify({ threadId: late }) });
+});
+
+it("без контрольного треда меняющийся список даёт вопрос на границе 180 секунд", async () => {
+  h = createHarness();
+  await h.hang();
+  pipelineCard();
+  let fingerprint = "first";
+  const deps = { ...h.deps, requiresNewAttempt: () => true, projectAbsence: async () => ({ ok: true as const, value: { canRetry: false, fingerprint } }) };
+  await reconcile(deps, "d1");
+  h.fake.clock.advance(179_999);
+  fingerprint = "second";
+  expect(await reconcile(deps, "d1")).toMatchObject({ ok: true, value: { result: "waiting", settleAt: 280_000 } });
+  expect(questions()).toEqual([]);
+  h.fake.clock.advance(1);
+  fingerprint = "third";
+  expect(await reconcile(deps, "d1")).toMatchObject({ ok: true, value: { result: "unknown_attempt_state" } });
+  expect(questions()).toEqual([{ id: "question:dispatch.unknown_attempt_state:at1", status: "open" }]);
+  expect(events()).not.toContain("dispatch.absent_confirmed:absent_confirmed");
+  expect(spawnCalls()).toBe(1);
+});
 
 describe("reconcile: поиск и привязка", () => {
   it("(1) тред с метаданными d1 и совпадающим payloadHash → bound; привязка reconciled; модель проверена", async () => {
@@ -1275,4 +1376,251 @@ describe("P3D-03f: отказ чтения у отложенного повто�
     }
     expect(asked()).toEqual([STUCK]);
   });
+});
+
+it("сбой getThread из события отзывает прежнее подтверждение повтора", async () => {
+  h = createHarness();
+  await h.hang();
+  pipelineCard();
+  const deps = { ...h.deps, requiresNewAttempt: () => true };
+  await reconcile(deps, "d1");
+  h.fake.clock.advance(30_000);
+  await reconcile(deps, "d1");
+  const ready = () => h.one("SELECT 1 AS yes FROM meta WHERE key = 'dispatch_card_absence:d1'");
+  expect(ready()).toEqual({ yes: 1 });
+  const spawned = await h.threads.spawnThread(FULL);
+  if (!spawned.ok) throw new Error("нет тестового треда");
+  vi.spyOn(h.threads, "getThread").mockResolvedValueOnce({ ok: false, error: { code: "AdapterUnavailable", message: "fetch failed" } });
+  expect(await reconcileCreatedThread(deps, spawned.value.id)).toBe(false);
+  expect(ready()).toBeUndefined();
+  expect(row()?.state).toBe("unknown");
+});
+
+it.each(["другая попытка", "главный тред"])("сверка не останавливает поздний ID, принадлежащий записи «%s»", async owner => {
+  h = createHarness();
+  const late = await h.loseResponse();
+  pipelineCard();
+  h.st.port.run("UPDATE task SET current_attempt_id = 'other' WHERE id = 't1'");
+  h.st.port.run("UPDATE execution_attempt SET execution_state = 'failed_infra' WHERE id = 'at1'");
+  if (owner === "другая попытка") {
+    h.st.port.run(`INSERT INTO execution_attempt (id, task_id, assignment_id, attempt_no, node_id, fence_epoch, fence_attempt, execution_state, thread_id, thread_node_id, created_at, updated_at, created_by)
+      SELECT 'other', task_id, assignment_id, 2, node_id, fence_epoch, fence_attempt + 1, 'running', ?, node_id, 1, 1, 'fixture' FROM execution_attempt WHERE id = 'at1'`, [late]);
+  } else {
+    h.st.port.run(`INSERT INTO pipeline_run (campaign_id, pipeline_id, branch, state, main_thread, created_at, updated_at, created_by)
+      VALUES ('cm1','test','main','stopped',?,1,1,'fixture')`, [late]);
+  }
+  await reconcile({ ...h.deps, requiresNewAttempt: () => true }, "d1");
+  expect(h.one("SELECT 1 FROM outbox WHERE kind = 'thread.stop'")).toBeUndefined();
+  expect(questions()).toContainEqual({ id: "question:binding_conflict:d1", status: "open" });
+});
+
+it.each(["нашёл тред", "не нашёл без контроля"])("после суток первый проход действительно ищет старый запуск (%s)", async mode => {
+  h = createHarness({ sideEffecting: true });
+  await h.hang();
+  pipelineCard();
+  const deps = { ...h.deps, requiresNewAttempt: () => true };
+  if (mode === "нашёл тред") {
+    await reconcile(deps, "d1");
+    h.fake.clock.advance(30_000);
+    await reconcile(deps, "d1");
+  }
+  h.st.port.run("UPDATE task SET phase = 'cancelled' WHERE id = 't1'");
+  h.fake.clock.advance(86_500_000);
+  const old = mode === "нашёл тред" ? await h.threads.spawnThread(FULL) : undefined;
+  const list = vi.spyOn(h.threads, "listThreads");
+  const projectAbsence = async () => ({ ok: true as const, value: { canRetry: false, fingerprint: "полный список" } });
+  await reconcile({ ...deps, projectAbsence }, "d1");
+  expect(list.mock.calls.length).toBeGreaterThan(0);
+  if (old?.ok) {
+    expect(attempt()?.thread_id).toBe(old.value.id);
+    expect(h.one("SELECT payload_json FROM outbox WHERE kind = 'thread.stop'"))
+      .toEqual({ payload_json: JSON.stringify({ threadId: old.value.id }) });
+  } else {
+    expect(row()).toEqual({ state: "terminal", thread_id: null, last_error_code: "late_thread_not_seen" });
+    expect(attempt()).toEqual({ execution_state: "failed_infra", thread_id: null });
+    expect(outboxKinds()).toEqual([{ kind: "thread.spawn", state: "cancelled", dedupe_key: "dispatch:spawn:d1" }]);
+  }
+});
+
+it.each([
+  ["без изменений", undefined], ["новая ревизия", "spawn_recheck"],
+  ["появился кандидат", "spawn_retry_blocked"], ["появилась привязка", "spawn_retry_blocked"],
+] as const)("ворота повтора после полного снимка — %s", async (change, refusal) => {
+  h = createHarness();
+  await h.hang();
+  pipelineCard();
+  const next = { ...FULL, metadata: { ...FULL.metadata, attemptId: "api-repeat" } };
+  h.st.port.run(`INSERT INTO execution_attempt (id, task_id, assignment_id, attempt_no, node_id, fence_epoch, fence_attempt, execution_state, created_at, updated_at, created_by)
+    SELECT 'api-repeat', task_id, assignment_id, 2, node_id, fence_epoch, fence_attempt + 1, 'dispatching', 1, 1, 'fixture' FROM execution_attempt WHERE id = 'at1'`);
+  expect(h.uow.run(tx => rememberRetrySource(tx, "at1", "api-repeat", 1)).ok).toBe(true);
+  h.st.port.run("UPDATE task SET current_attempt_id = 'api-repeat' WHERE id = 't1'");
+  h.st.port.run(`INSERT INTO remote_dispatch (dispatch_id, cluster_id, assignment_id, attempt_id, epoch, fence_epoch, fence_attempt, correlation_id,
+    payload_hash, side, state, created_at, updated_at, created_by) SELECT 'api-second', cluster_id, assignment_id, 'api-repeat', epoch, fence_epoch,
+    fence_attempt + 1, 'api-repeat', payload_hash, side, 'spawning', 1, 1, 'fixture' FROM remote_dispatch WHERE dispatch_id = 'd1'`);
+  const source = { kind: "thread.spawn", payload: next, attempts: 0 } as Parameters<ReturnType<typeof cardRetryGate>>[0];
+  const read = vi.fn(async () => ({ ok: true as const, value: { canRetry: true } }));
+  const prepare = cardRetryGate(h.deps, () => ({ threads: h.threads, projectAbsence: read }));
+  const decide = await prepare(source)!(new AbortController().signal);
+  expect(read).toHaveBeenCalledTimes(1);
+  if (change === "новая ревизия") h.st.port.run("UPDATE execution_attempt SET rev = rev + 1 WHERE id = 'at1'");
+  if (change === "появилась привязка") h.st.port.run("UPDATE execution_attempt SET thread_id = 'thr-api' WHERE id = 'at1'");
+  if (change === "появился кандидат") h.uow.run(tx => {
+    const row = readDispatch(tx, "d1")!;
+    recordDispatchEvent(tx, h.deps, row, row.rev, { action: "dispatch.thread_candidate", result: "observed", confidence: "observed",
+      threads: [{ nodeId: "n1", threadId: "thr-api" }] });
+  });
+  const result = h.uow.run(tx => ({ refusal: decide(tx) }));
+  expect(result).toEqual({ ok: true, value: { refusal } });
+});
+
+it("подтверждённая остановка позднего треда завершает неизвестную попытку закрытой заявки", async () => {
+  h = createHarness();
+  const late = await h.loseResponse();
+  pipelineCard();
+  h.st.port.run("UPDATE task SET phase = 'cancelled' WHERE id = 't1'");
+  const deps = { ...h.deps, requiresNewAttempt: () => true };
+  await reconcile(deps, "d1");
+  await h.dispatcher.tick();
+  h.fake.controls.confirmStop(late);
+  await checkThreadPresence(deps, readDispatch(h.st.port, "d1")!);
+  expect(attempt()).toEqual({ execution_state: "stopped", thread_id: late });
+});
+
+it.each([
+  ["активен первый", "spawn_retry_blocked"], ["первый удалён", undefined],
+  ["первый в архиве", undefined], ["остановка подтверждена", undefined], ["поздний тред остановлен", undefined],
+  ["ход в архиве", "spawn_recheck"], ["ход в архиве по ID", "spawn_recheck"],
+  ["ход в скрытом архиве после отметки об остановке", "spawn_recheck"],
+  ["ход в архиве у чужого зеркала", "spawn_retry_blocked"], ["ход в архиве с чужой попыткой", "spawn_retry_blocked"],
+  ["ход в архиве чужого проекта", "spawn_retry_blocked"],
+] as const)("третий пуск API после двух потерянных ответов: %s", async (mode, expected) => {
+  h = createHarness();
+  const first = await h.loseResponse();
+  const activeInArchive = mode.startsWith("ход в ");
+  const foreign = mode === "ход в архиве у чужого зеркала" || mode === "ход в архиве с чужой попыткой" || mode === "ход в архиве чужого проекта";
+  pipelineCard();
+  const next = { ...FULL, metadata: { ...FULL.metadata, attemptId: "api-third" } };
+  for (const [id, no, state] of [["api-second",2,"failed_infra"],["api-third",3,"dispatching"]] as const) {
+    h.st.port.run(`INSERT INTO execution_attempt (id, task_id, assignment_id, attempt_no, node_id, fence_epoch, fence_attempt, execution_state, created_at, updated_at, created_by)
+      SELECT ?, task_id, assignment_id, ?, node_id, fence_epoch, ?, ?, 1, 1, 'fixture' FROM execution_attempt WHERE id = 'at1'`, [id, no, no, state]);
+    h.st.port.run(`INSERT INTO remote_dispatch (dispatch_id, cluster_id, assignment_id, attempt_id, epoch, fence_epoch, fence_attempt, correlation_id,
+      payload_hash, side, state, created_at, updated_at, created_by) SELECT ?, cluster_id, assignment_id, ?, epoch, fence_epoch,
+      ?, ?, payload_hash, side, ?, 1, 1, 'fixture' FROM remote_dispatch WHERE dispatch_id = 'd1'`,
+      [id, id, no, id, no === 2 ? "unknown" : "spawning"]);
+  }
+  expect(h.uow.run(tx => {
+    enqueue(tx, { id: "api-second-intent", kind: "thread.spawn", effectClass: "mutating", payload: FULL,
+      dedupeKey: "dispatch:spawn:api-second", createdAt: 1, createdBy: "fixture" });
+    rememberRetrySource(tx, "at1", "api-second", 1);
+    rememberRetrySource(tx, mode === "активен первый" ? "api-second" : "at1", "api-third", 1);
+  }).ok).toBe(true);
+  h.st.port.run("UPDATE task SET current_attempt_id = 'api-third' WHERE id = 't1'");
+  if (mode !== "активен первый") {
+    h.st.port.run("UPDATE remote_dispatch SET state = 'bound', thread_id = ?, thread_node_id = 'n1' WHERE dispatch_id = 'd1'", [first]);
+    h.st.port.run("UPDATE execution_attempt SET thread_id = ?, thread_node_id = 'n1' WHERE id = 'at1'", [first]);
+    if (mode === "первый удалён") h.fake.controls.deleteThread(first);
+    else if (mode === "первый в архиве" || activeInArchive) {
+      h.fake.controls.archiveThread(first);
+      h.fake.controls.confirmStop(first);
+      if (activeInArchive) {
+        const archivedOnly = mode === "ход в скрытом архиве после отметки об остановке";
+        if (archivedOnly) h.st.port.run("UPDATE execution_attempt SET execution_state = 'stopped' WHERE id = 'at1'");
+        const snapshot = await h.threads.getThread({ threadId: first });
+        if (!snapshot.ok) throw new Error("нет тестового треда");
+        const activeArchive: typeof snapshot.value = { ...snapshot.value, status: "active", archivedAt: 100_000,
+          ...(mode === "ход в архиве у чужого зеркала" ? { imperium: { state: "invalid", raw: { kind: "mirror", dispatchId: "d1" } } } : {}),
+          ...(mode === "ход в архиве с чужой попыткой" && snapshot.value.imperium.state === "dispatch"
+            ? { imperium: { state: "dispatch", value: { ...snapshot.value.imperium.value, attemptId: "чужая" } } } : {}),
+          ...(mode === "ход в архиве чужого проекта" ? { projectId: "чужой" } : {}) };
+        const get = h.threads.getThread.bind(h.threads);
+        vi.spyOn(h.threads, "getThread").mockImplementation(async (request, options) => {
+          if (request.threadId !== first) return get(request, options);
+          return archivedOnly ? { ok: false, error: { code: "AdapterRejected", message: "404", reason: "thread_not_found" } } : { ok: true, value: activeArchive };
+        });
+        const list = h.threads.listThreads.bind(h.threads);
+        vi.spyOn(h.threads, "listThreads").mockImplementation(async (filter, options) => {
+          const seen = await list(filter, options);
+          if (!seen.ok) return seen;
+          const showArchived = mode === "ход в архиве" || foreign || (archivedOnly && filter.archived && filter.threadIds?.includes(first));
+          return { ok: true, value: [...seen.value.filter(thread => thread.id !== first), ...(showArchived ? [activeArchive] : [])] };
+        });
+      }
+    }
+    else if (mode === "остановка подтверждена") {
+      h.fake.controls.confirmStop(first);
+      h.st.port.run("UPDATE execution_attempt SET execution_state = 'stopped' WHERE id = 'at1'");
+    } else {
+      h.fake.controls.confirmStop(first);
+      h.st.port.run("UPDATE execution_attempt SET execution_state = 'failed_infra' WHERE id = 'at1'");
+      h.st.port.run(`INSERT INTO outbox (id,kind,effect_class,payload_json,dedupe_key,state,created_at,updated_at,created_by)
+        VALUES ('api-stop','thread.stop','idempotent',?,'watch.stop:at1','done',1,1,'seed')`, [JSON.stringify({ threadId: first })]);
+    }
+  }
+  const prepare = cardRetryGate(h.deps, () => ({
+    threads: h.threads, projectAbsence: async () => ({ ok: true, value: { canRetry: true } }),
+  }));
+  const intent = { kind: "thread.spawn", payload: next, attempts: 0 } as Parameters<typeof prepare>[0];
+  const decide = await prepare(intent)!(new AbortController().signal);
+  expect(h.uow.run(tx => ({ refusal: decide(tx) }))).toEqual({ ok: true, value: { refusal: expected } });
+  if (activeInArchive) {
+    expect(h.one("SELECT payload_json FROM outbox WHERE dedupe_key = 'watch.stop:at1'"))
+      .toEqual(foreign ? undefined : { payload_json: JSON.stringify({ threadId: first }) });
+  }
+});
+
+it("после истёкшего чтения повтор даёт вопрос в срок даже при привязанном прежнем треде", async () => {
+  h = createHarness();
+  const first = await h.loseResponse();
+  pipelineCard();
+  h.st.port.run(`INSERT INTO execution_attempt (id, task_id, assignment_id, attempt_no, node_id, fence_epoch, fence_attempt, execution_state, created_at, updated_at, created_by)
+    SELECT 'api-repeat', task_id, assignment_id, 2, node_id, fence_epoch, fence_attempt + 1, 'dispatching', 1, 1, 'fixture' FROM execution_attempt WHERE id = 'at1'`);
+  expect(h.uow.run(tx => rememberRetrySource(tx, "at1", "api-repeat", h.fake.clock.now())).ok).toBe(true);
+  h.st.port.run("UPDATE task SET current_attempt_id = 'api-repeat' WHERE id = 't1'");
+  h.st.port.run("UPDATE remote_dispatch SET state = 'bound', thread_id = ?, thread_node_id = 'n1' WHERE dispatch_id = 'd1'", [first]);
+  const prepare = cardRetryGate(h.deps, () => ({
+    threads: h.threads,
+    projectAbsence: async () => ({ ok: false, error: { code: "host_read_failed", reason: "AdapterTimeout" } }),
+  }));
+  const next = { ...FULL, metadata: { ...FULL.metadata, attemptId: "api-repeat" } };
+  const intent = { kind: "thread.spawn", payload: next, attempts: 0 } as Parameters<typeof prepare>[0];
+  const decide = await prepare(intent)!(new AbortController().signal);
+  expect(h.uow.run(tx => decide(tx))).toEqual({ ok: true, value: "spawn_recheck" });
+  expect(readDue(h.st.port, 30_000, h.fake.clock.now()).unknown)
+    .toContainEqual({ dispatchId: "d1", reportOnly: true, reportAt: 700_000 });
+  h.fake.clock.advance(599_999);
+  expect(reportUnreadSpawn(h.deps, "d1").ok).toBe(true);
+  expect(questions()).toEqual([]);
+  h.fake.clock.advance(1);
+  expect(reportUnreadSpawn(h.deps, "d1").ok).toBe(true);
+  expect(questions()).toEqual([{ id: "question:dispatch.reconcile_stuck:d1", status: "open" }]);
+});
+
+it("одиночная сверка не сбрасывает срок сбоя двойного чтения повтора", async () => {
+  h = createHarness();
+  await h.hang();
+  pipelineCard();
+  h.st.port.run(`INSERT INTO execution_attempt (id, task_id, assignment_id, attempt_no, node_id, fence_epoch, fence_attempt, execution_state, created_at, updated_at, created_by)
+    SELECT 'api-repeat', task_id, assignment_id, 2, node_id, fence_epoch, fence_attempt + 1, 'dispatching', 1, 1, 'fixture' FROM execution_attempt WHERE id = 'at1'`);
+  expect(h.uow.run(tx => rememberRetrySource(tx, "at1", "api-repeat", h.fake.clock.now())).ok).toBe(true);
+  h.st.port.run("UPDATE task SET current_attempt_id = 'api-repeat' WHERE id = 't1'");
+  let fingerprint = "первый список";
+  const prepare = cardRetryGate(h.deps, () => {
+    const sampled = fingerprint;
+    fingerprint = "другой список";
+    return { threads: h.threads, projectAbsence: async () => ({ ok: true, value: { canRetry: false, fingerprint: sampled } }) };
+  });
+  const next = { ...FULL, metadata: { ...FULL.metadata, attemptId: "api-repeat" } };
+  const intent = { kind: "thread.spawn", payload: next, attempts: 0 } as Parameters<typeof prepare>[0];
+  const decide = await prepare(intent)!(new AbortController().signal);
+  expect(h.uow.run(tx => decide(tx))).toEqual({ ok: true, value: "spawn_recheck" });
+  h.fake.clock.advance(590_000);
+  await reconcile({ ...h.deps, requiresNewAttempt: () => true,
+    projectAbsence: async () => ({ ok: true, value: { canRetry: false, fingerprint: "одиночная сверка" } }),
+  }, "d1");
+  expect(questions()).toEqual([]);
+  h.fake.clock.advance(10_000);
+  expect(reportUnreadSpawn(h.deps, "d1").ok).toBe(true);
+  expect(questions()).toEqual([{ id: "question:dispatch.reconcile_stuck:d1", status: "open" }]);
+  await prepare(intent)!(new AbortController().signal);
+  expect(questions()).toEqual([{ id: "question:dispatch.reconcile_stuck:d1", status: "superseded" }]);
 });

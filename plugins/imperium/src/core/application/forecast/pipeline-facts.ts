@@ -1,3 +1,4 @@
+import { isFinishStartedPause } from "../../domain/pipeline-launch.ts";
 import { readPerformancePlan } from "../../storage/pipeline-performance-plan.ts";
 import { wholeCheckOf } from "../../storage/pipeline-whole-check.ts";
 import { appliedPlan } from "../../storage/applied-pipeline-change.ts";
@@ -132,6 +133,7 @@ function runFacts(reader: SqlReader, run: RunRecord, version: VersionBody, facts
     const steps = cardSteps(card, version.stages.find(stage => stage.key === card.stage_key), facts, events, waits, asOfMs);
     const acceptedAt = facts.accepted.get(card.task_id);
     return { cardId: card.task_id, rev: card.card_rev, round: card.round, kind: card.kind, stageKey: card.stage_key,
+      ...(card.started || card.kind === "conflict" ? { started: true as const } : {}),
       planKey: card.plan_key, label: card.label, no: card.no, createdAt: card.task_created, phase: card.phase, returns: card.returns,
       acceptedAt: acceptedAt !== undefined && acceptedAt <= asOfMs ? acceptedAt : null, wait: currentWait(card, asOfMs),
       provider: card.assigned_provider ?? null, model: card.assigned_model ?? null, executionState: card.execution_state, steps,
@@ -152,6 +154,7 @@ function runFacts(reader: SqlReader, run: RunRecord, version: VersionBody, facts
   return { runId, projectId: run.project_id,
     ...(performanceStarted === undefined ? {} : { performanceSpent: asOfMs - performanceStarted }),
     ...(performance && (!measured || measured.outcome === "fail" || (measured.quality?.endedAt ?? ready.readyAt ?? Infinity) > asOfMs) ? { performance } : {}), runRev: run.rev, version: run.version, pipelineId: run.pipeline_id, state: run.state,
+    ...(run.finish_started || (run.state === "paused" && isFinishStartedPause(run.wait_reason)) ? { finishStarted: true as const } : {}),
     stageKey: run.stage_key, startedAt: run.started_at, ...ready, stages: version.stages, cards, plans,
     ...(changeWaitSince === undefined ? {} : { changeWaitSince }),
     links: facts.links.map(link => ({ cardId: link.task_id, after: link.depends_on_task_id })), resources, waits,

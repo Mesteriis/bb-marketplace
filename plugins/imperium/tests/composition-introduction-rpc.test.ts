@@ -94,8 +94,8 @@ async function introduction(hostGit?: RepoFactsBb, spawn?: TransportsHostOptions
     binding: { new_project_name: "Архиватор", node_id: meta(t.h, "node_id"), bb_project_id: "bb-archive" },
     wishes: ["Ускорить поиск.", "Описать резервное копирование."], map: true, review: true,
   } });
-  const reread = (projectId: string, bindingId: string) => t.signed("project.introduce", { scope: { project: projectId }, payload: {
-    binding_id: bindingId, project_id: projectId, wishes: [], map: true, review: false,
+  const reread = (projectId: string, bindingId: string, scheme?: true) => t.signed("project.introduce", { scope: { project: projectId }, payload: {
+    binding_id: bindingId, project_id: projectId, wishes: [], map: true, review: false, ...(scheme ? { scheme } : {}),
   } });
   return { t, db, introduce, reread, catalog, opens, writes, freshness, spawns: () => t.h.fake.calls.filter(call => call.method === "threads.spawn" && (call.args as { prompt: string }).prompt.includes("Разметка")).length, tick: () => tick!() };
 }
@@ -419,4 +419,42 @@ it("повторное знакомство принимает якорь featur
 
 it("повторное знакомство отказывает, если якорь есть, но у main независимый корень", async () => {
   await inTwoClones(false, async () => { throw new Error("Знакомство должно быть отклонено до пуска"); }, "unrelated");
+});
+
+it("project.scheme.compose требует карту, запускает одного архитектора и отказывает второму запуску", async () => {
+  const w = await introduction();
+  const added = await w.introduce();
+  expect(added.status).toBe("ok");
+  w.db.run("UPDATE pipeline_run SET state='stopped' WHERE campaign_id=?", [added.introductionRunId]);
+  const projectId = w.db.get<{ id: string }>("SELECT id FROM project WHERE name='Архиватор'")!.id;
+  const bindingId = w.db.get<{ id: string }>("SELECT id FROM project_binding WHERE project_id=?", [projectId])!.id;
+  const compose = () => w.t.signed("project.scheme.compose", { scope: { project: projectId }, payload: {} });
+  expect(await compose()).toMatchObject({ status: "rejected", error: { code: "scheme_map_required" } });
+  expect(createUnitOfWork(w.db, () => null).run(tx => saveProjectMap(tx, {
+    projectId, runId: added.introductionRunId, bindingId, commit: HEAD, now: 1,
+    map: { overview: "О проекте", howTo: { build: null, run: null, install: null, check: null },
+      external: [], unread: [], parts: [{ key: "docs", title: "Документы", purpose: "Документирует", paths: ["README.md"], mainFiles: [], dependsOn: [], tests: [] }] },
+  })).ok).toBe(true);
+  const intro = await w.reread(projectId, bindingId, true);
+  expect(intro).toMatchObject({ status: "ok", introductionRunId: expect.any(String) });
+  expect(readIntroductionOptions(w.db, intro.introductionRunId)).toMatchObject({ scheme: true, map: true });
+  expect(await compose()).toMatchObject({ status: "rejected", error: { code: "scheme_already_running" } });
+  w.db.run("UPDATE pipeline_run SET state='stopped' WHERE campaign_id=?", [intro.introductionRunId]);
+  const first = await compose();
+  expect(first, JSON.stringify(first.error)).toMatchObject({ status: "ok", entity_refs: [{ type: "pipeline_run", id: expect.any(String) }] });
+  expect(await w.t.signed("change.create", { scope: { campaign: first.entity_refs[0].id }, payload: { text: "Изменить код" } }))
+    .toMatchObject({ status: "rejected", error: { code: "run_state_conflict" } });
+  expect(await compose()).toMatchObject({ status: "rejected", error: { code: "scheme_already_running" } });
+  expect(await w.reread(projectId, bindingId, true)).toMatchObject({ status: "rejected", error: { code: "scheme_already_running" } });
+  expect(w.db.all("SELECT pipeline_id,stage_key,state FROM pipeline_run WHERE pipeline_id = 'project-scheme'"))
+    .toEqual([{ pipeline_id: "project-scheme", stage_key: "scheme-compose", state: "running" }]);
+  await vi.waitFor(async () => {
+    await w.tick();
+    expect(w.db.all(`SELECT profile.role_id AS role,c.kind,c.round,attempt.execution_state
+      FROM pipeline_card c JOIN pipeline_run r ON r.campaign_id=c.campaign_id
+      JOIN task t ON t.id=c.task_id JOIN assignment a ON a.id=t.current_assignment_id
+      JOIN agent_profile_revision_source profile ON profile.revision_id=a.profile_revision_id
+      JOIN execution_attempt attempt ON attempt.id=t.current_attempt_id
+      WHERE r.pipeline_id='project-scheme'`)).toEqual([{ role: "imperium-architect", kind: "work", round: 1, execution_state: "dispatching" }]);
+  });
 });

@@ -4,6 +4,7 @@ import { publishProfilesForRun } from "../core/application/ops/pipeline-profiles
 import type { ModelCatalog } from "../core/ports/roster.ts";
 import type { OperationContext } from "../core/application/registry.ts";
 import { readProfilePairs, readSpecialistModels } from "../core/orchestration/pipeline/resume-roles.ts";
+import { readLiveProfilePair } from "../core/orchestration/pipeline/roles.ts";
 import { modelCatalog, rosterDeps } from "./roster.ts";
 
 /**
@@ -11,4 +12,5 @@ import { modelCatalog, rosterDeps } from "./roster.ts";
  * пара для отказа `profile_unavailable` (роль, модель). Каталог моделей читает транспорт этих команд.
  */
 export const publishRunProfiles = (bootId: string, catalog: () => ModelCatalog | undefined = modelCatalog.cell) => (ctx: OperationContext, campaignId: string, resume = false) =>
-  publishProfilesForRun(ctx, { ...rosterDeps(bootId), catalog }, readProfilePairs(ctx.tx, campaignId, resume), readSpecialistModels(ctx.tx, campaignId));
+  publishProfilesForRun(ctx, { ...rosterDeps(bootId), catalog }, readProfilePairs(ctx.tx, campaignId, resume),
+    readSpecialistModels(ctx.tx, campaignId), readLiveProfilePair(ctx.tx, campaignId));

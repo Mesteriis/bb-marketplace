@@ -1,5 +1,7 @@
 import { IMPORT_CHUNK_BYTES, MAX_EXPORT_BYTES, transferFail, transferOk, type ImportPage, type ImportPreview, type ImportReceipt, type RequestSnapshot, type TransferResult } from "../../core/domain/request-transfer.ts";
 import { answered, type PanelRpc } from "./panel-rpc.ts";
+import { read } from "./read.ts";
+import type { LiveShotRead } from "../pipeline/port.ts";
 
 export interface ImportPort {
   upload(file: File): Promise<TransferResult<{ token: string; preview: ImportPreview }>>;
@@ -7,6 +9,7 @@ export interface ImportPort {
   apply(token: string, sha256: string): Promise<TransferResult<ImportReceipt>>;
   list(after?: string): Promise<TransferResult<ImportPage>>;
   read(id: string): Promise<TransferResult<RequestSnapshot>>;
+  liveShot?: LiveShotRead;
   remove(id: string): Promise<TransferResult<null>>;
 }
 
@@ -43,6 +46,7 @@ export function importPort(rpc: PanelRpc): ImportPort {
     apply: (token, sha256) => answered(rpc, "import.apply", { token, sha256 }),
     list: (after) => answered(rpc, "import.list", after === undefined ? {} : { after }),
     read: (id) => answered(rpc, "import.read", { id }),
+    liveShot: (runId, shotId) => read(rpc, "view.live_shot", { runId, shotId, imported: true }),
     remove: (id) => answered(rpc, "import.delete", { id }),
   };
 }

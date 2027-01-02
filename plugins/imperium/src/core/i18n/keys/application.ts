@@ -124,6 +124,8 @@ export const APPLICATION_KEYS = [
   "error.project_busy",
   "error.inventory_too_large",
   "error.introduction_unavailable",
+  "error.scheme_map_required",
+  "error.scheme_already_running",
   "error.introduction_binding_lost",
   "error.project_not_bound", "error.owner_required", "error.draft_exists", "error.immutable_revision", "error.requirement_conflict",
   "error.history_invalid",

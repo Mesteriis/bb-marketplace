@@ -18,6 +18,11 @@ const Pinned = z.object({
 });
 
 
+const ReviewPlan = Pinned.extend({
+  cards: z.array(z.object({ key: z.string(), covers: z.array(z.string()), after: z.array(z.string()),
+    commands: z.array(z.string()), paths: z.array(z.string()).optional() })),
+});
+
 function pinnedRoute(reader: SqlReader, runId: string) {
   const body = reader.get<{ body_json: string }>(
     `SELECT v.body_json FROM pipeline_run r JOIN pipeline_version v ON (r.pipeline_id,r.version) = (v.pipeline_id,v.version)
@@ -47,6 +52,26 @@ function acceptedEdition(reader: SqlReader, runId: string, analyst: string, revi
   if (!current || current.taskId !== revision.taskId || current.round !== revision.round || current.head !== revision.head) return undefined;
   const edition = readRequirementsEdition(reader, runId, revision);
   if (edition?.result.ok && edition.revision.fileHash === revision.fileHash && edition.revision.path === revision.path) return edition.result.items;
+}
+
+/** План предмета текущего ревью и та же принятая редакция требований. */
+export function readPlanReview(reader: SqlReader, verifyTaskId: string) {
+  const source = reader.get<{ runId: string; projectId: string; stage: string; head: string; plan: string }>(
+    `SELECT v.campaign_id AS runId,c.project_id AS projectId,v.stage_key AS stage,s.head_commit AS head,s.plan_json AS plan
+       FROM pipeline_card v JOIN pipeline_card s ON s.task_id=v.subject_task_id AND s.campaign_id=v.campaign_id
+       JOIN task t ON t.id=s.task_id JOIN campaign c ON c.id=v.campaign_id
+       WHERE v.task_id=? AND v.kind='verify' AND v.step>=0 AND v.stage_key=s.stage_key AND v.round=s.round
+         AND s.kind='work' AND s.plan_round=s.round AND s.head_commit IS NOT NULL AND t.phase='review'`, [verifyTaskId],
+  );
+  if (!source || requirementsVersion(reader, source.runId) !== 1) return undefined;
+  const route = pinnedRoute(reader, source.runId);
+  if (!route || route.plan !== source.stage) return undefined;
+  const plan = ReviewPlan.safeParse(readJson(source.plan)).data;
+  if (!plan) return undefined;
+  const original = acceptedEdition(reader, source.runId, route.analyst, plan.requirementsRevision);
+  const items = original && appliedChanges(reader, source.runId).requirementsFrom(original);
+  if (!items?.some(item => item.level !== undefined)) return undefined;
+  return { runId: source.runId, projectId: source.projectId, head: source.head, items, cards: plan.cards };
 }
 
 /** Одна связанная редакция. Пока принятый план не ссылается на принятого аналитика, выводов из него нет. */

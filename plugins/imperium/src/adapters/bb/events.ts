@@ -22,6 +22,7 @@ const isTime = (v: unknown): v is number => typeof v === "number" && Number.isFi
 const SETTLED_OUTCOMES: readonly string[] = ["completed", "failed", "cancelled", "archived", "deleted"];
 
 interface Observed {
+  readonly createdByPlugin?: string;
   readonly threadId: string;
   readonly observedRev: string;
   readonly dispatchedByPlugin?: string;
@@ -29,10 +30,11 @@ interface Observed {
   readonly note?: string;
 }
 
-function observedFromThread(payload: Readonly<Record<string, unknown>>): { id: string; updatedAt: number } | null {
+function observedFromThread(payload: Readonly<Record<string, unknown>>): ThreadRef | null {
   const t = payload["thread"];
   if (!isRecord(t) || !nonEmpty(t["id"]) || !isTime(t["updatedAt"])) return null;
-  return { id: t["id"], updatedAt: t["updatedAt"] };
+  const origin = t["originPluginId"];
+  return { id: t["id"], updatedAt: t["updatedAt"], ...(nonEmpty(origin) ? { origin } : {}) };
 }
 
 /** Из данных события — `threadId` и `observedRev`; `null`, если форма не та, что в SDK 0.6.255. Никогда не бросает (T257 G-1). */
@@ -52,7 +54,7 @@ const isAttemptNumber = (v: unknown): v is number =>
   typeof v === "number" && Number.isSafeInteger(v) && !Object.is(v, -0) && v >= 0 && /^(0|[1-9][0-9]*)$/.test(String(v));
 
 type Rec = Readonly<Record<string, unknown>>;
-type ThreadRef = { id: string; updatedAt: number };
+type ThreadRef = { id: string; updatedAt: number; origin?: string };
 
 function observeTurnFailed(payload: Rec): Observed | null {
   const attempt = payload["attemptNumber"];
@@ -93,7 +95,8 @@ function observeThreadScoped(name: HostEventName, payload: Rec, t: ThreadRef): O
     return isTime(payload["sequence"]) ? { threadId: t.id, observedRev: String(payload["sequence"]) } : null;
   }
   if (name === "experimental_thread.settled") return observeSettled(payload, t);
-  return { threadId: t.id, observedRev: String(t.updatedAt) };
+  return { threadId: t.id, observedRev: String(t.updatedAt),
+    ...(name === "thread.created" && t.origin !== undefined ? { createdByPlugin: t.origin } : {}) };
 }
 
 function observeUnsafe(name: HostEventName, payload: unknown): Observed | null {
@@ -175,8 +178,8 @@ export function createEventsPort(deps: EventsPortDeps): EventsPort {
       log(`event ${name} skipped: clock failed: ${reasonOf(error)}`);
       return;
     }
-    const { threadId, observedRev, dispatchedByPlugin } = observed;
-    const event: HostEvent = { name, threadId, at, observedRev, ...(dispatchedByPlugin === undefined ? {} : { dispatchedByPlugin }) };
+    const { note: _note, ...facts } = observed;
+    const event: HostEvent = { name, at, ...facts };
     for (const handler of [...(handlers.get(name) ?? [])]) {
       try {
         handler(event);

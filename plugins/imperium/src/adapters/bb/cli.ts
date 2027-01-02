@@ -2,7 +2,7 @@ import { cliCommand, defineCli, type BbPluginApi, type PluginCliContext, type Pl
 import type { TransportIds } from "../../core/application/transports/rpc-schemas.ts";
 import type { ThreadsPort } from "../../core/ports/index.ts";
 import { cliOperations, type CliInput, type CliOperation } from "./cli-operations.ts";
-import { cliFailure, cliReply } from "./cli-output.ts";
+import { cliFailure, cliReply, finishStartedCli } from "./cli-output.ts";
 import type { PublicTransportsContext } from "./imperium-start.ts";
 import { oversized, unknownOutcome } from "./panel.ts";
 import type { ReadSources } from "./rpc-auxiliary.ts";
@@ -18,6 +18,7 @@ const WINDOW = {
   delete: "откройте меню заявки и выберите удаление",
   settings: "откройте настройки Империума",
 } as const;
+const finishStarted = { type: "boolean", description: finishStartedCli.option } as const;
 const json = { type: "boolean", description: "Вывести JSON в формате RPC" } as const;
 const project = { type: "string", description: "Идентификатор проекта Империума. В треде берётся его проект" } as const;
 const id = [{ name: "id", description: "Идентификатор заявки", required: true }] as const;
@@ -32,7 +33,7 @@ export function registerCli(context: PublicTransportsContext, threads: ThreadsPo
       const result = await operations.call(name, input);
       const forecast = name === "run" && !asJson && (result as { ok?: boolean }).ok
         ? await Promise.resolve().then(() => operations.call("forecast", input)).catch(() => undefined) : undefined;
-      return cliReply(name, result, asJson, forecast);
+      return cliReply(name, result, asJson, forecast, input.finishStarted);
     } catch {
       return name === "pause" ? cliReply(name, unknownOutcome(), asJson) : cliFailure("storage_unavailable", asJson);
     }
@@ -54,7 +55,7 @@ function cliRegistration(run: RunCli) {
   const list = (name: "runs" | "questions", summary: string) => cliCommand({ summary, options: { project, json },
     run: ({ options }, caller) => run(name, { project: options.project }, options.json === true, caller),
   });
-  const one = (name: "run" | "forecast" | "pause", summary: string) => cliCommand({ summary, positionals: id, options: { json },
+  const one = (name: "run" | "forecast", summary: string) => cliCommand({ summary, positionals: id, options: { json },
     run: ({ options, positionals }, caller) => run(name, { id: positionals.id }, options.json === true, caller),
   });
   const node = (name: "diagnostics" | "backups", summary: string) => cliCommand({ summary, options: { json },
@@ -71,7 +72,9 @@ function cliRegistration(run: RunCli) {
       { name: "title", description: "Название до 200 знаков", required: true },
       { name: "text", description: "Текст до 16 000 знаков", required: true },
     ], run: ({ options, positionals }, caller) => run("idea", { title: positionals.title, text: positionals.text, project: options.project }, options.json === true, caller) }),
-    pause: one("pause", "Поставить заявку на паузу"),
+    pause: cliCommand({ summary: "Поставить заявку на паузу", positionals: id, options: { json, "finish-started": finishStarted },
+      run: ({ options, positionals }, caller) => run("pause", { id: positionals.id, finishStarted: options["finish-started"] === true }, options.json === true, caller),
+    }),
   } });
 
   return { ...definition, commands: definition.commands?.map(command => ({ ...command, usage: `${command.usage}\n${EXIT_HELP}` })) ?? [], async run(argv: string[], caller: PluginCliContext) {

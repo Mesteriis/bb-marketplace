@@ -128,7 +128,7 @@ function scoped(reader: SqlReader, req: Request, allowed: Allowed, now: number, 
 
 function replyOf(run: Prepared, ready: ForecastRunView["ready"], cardForecast: (id: string) => ForecastRunView["ready"]): ForecastRunView {
   const facts = run.run;
-  const visible = new Set(facts.cards.filter(card => !["accepted", "cancelled", "archived"].includes(card.phase)).map(card => card.cardId));
+  const visible = new Set(facts.cards.filter(card => (!facts.finishStarted || card.started) && !["accepted", "cancelled", "archived"].includes(card.phase)).map(card => card.cardId));
   const queued = new Map<string, ForecastReason>();
   for (const id of facts.state === "running" ? facts.resources.seatQueue : []) {
     const cardId = visible.has(id) ? id : facts.routing?.work.get(id)?.subject;
@@ -203,7 +203,7 @@ async function calculate(run: Prepared, schedule: SchedulePipeline): Promise<For
     const deadline = run.run.pausedAt === null ? run.run.routing?.deadlineAt ?? null : null;
     const rawReady = positions(out.ready, reserve.out.ready);
     const projected = projectForecast(rawReady, now, run.blockers, run.detail, run.names);
-    const ready = withRunDeadline(withPlanContext(projected, run.missingPlan, run.rework.size > 0), rawReady, deadline, now);
+    const ready = run.run.finishStarted ? forecastUnavailable("result_ready", "finish_started") : withRunDeadline(withPlanContext(projected, run.missingPlan, run.rework.size > 0), rawReady, deadline, now);
     const explained = new Set(run.input.explain_cards);
     return replyOf(run, withWorkAssumptions(run, rawReady, ready), cardId => {
       const raw = positions(cards.get(cardId)!, reserve.cards.get(cardId)!);

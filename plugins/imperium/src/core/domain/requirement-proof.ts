@@ -1,3 +1,5 @@
+import type { EvidenceLevel, LiveRow } from "./live.ts";
+import type { RequirementNeighbor } from "./requirement-observation.ts";
 import type { RequirementsRevision } from "./pipeline-requirements.ts";
 
 export type RequirementState = "fulfilled" | "unchecked" | "failed";
@@ -20,6 +22,7 @@ export type RequirementEvidence = (
 export interface RequirementOutcome {
   readonly state: RequirementState;
   readonly reason: RequirementReason;
+  readonly reasonText?: string;
 }
 
 export interface PreviousRequirementFailure {
@@ -32,6 +35,8 @@ export interface PreviousRequirementFailure {
 export interface RequirementRow extends RequirementOutcome {
   readonly id: string;
   readonly title: string;
+  readonly level?: EvidenceLevel;
+  readonly live?: LiveRow;
   readonly check: string | null;
   readonly expected: string | null;
   readonly observation: string | null;
@@ -60,7 +65,7 @@ type RequirementProof =
   | { readonly kind: "negative_verdict" }
   | { readonly kind: "manual"; readonly head: string | null }
   | { readonly kind: "command"; readonly state: "pass" | "prepared"; readonly head: string;
-      readonly exitCode: number | null; readonly timedOut: boolean; readonly saved: boolean };
+      readonly exitCode: number | null; readonly timedOut: boolean; readonly saved: boolean; readonly neighbor?: RequirementNeighbor };
 
 type CommandProof = Extract<RequirementProof, { kind: "command" }>;
 
@@ -71,20 +76,41 @@ export interface RequirementFacts {
   readonly stopped: boolean;
   readonly proofs: readonly RequirementProof[];
   readonly gap: RequirementGap;
+  readonly level?: EvidenceLevel;
+  readonly live?: LiveRow;
 }
 
 const commandOn = (proof: RequirementProof, head: string | null): proof is CommandProof =>
   proof.kind === "command" && proof.head === head && proof.saved && !proof.timedOut && proof.exitCode !== null;
 
-export function requirementOutcome({ candidateHead, allWorkReady, stopped, proofs, gap }: RequirementFacts): RequirementOutcome {
+export const isLiveLevel = (level: EvidenceLevel | undefined): level is "запуск" | "окно" => level === "запуск" || level === "окно";
+
+function absentProof(reasonText: string): RequirementOutcome {
+  return { state: "unchecked", reason: "proof_missing", reasonText };
+}
+
+function liveOutcome(level: "запуск" | "окно", row: LiveRow | undefined): RequirementOutcome {
+  if (!row) return absentProof("Нет отчёта живой приёмки на общей версии");
+  if (row.state === "unchecked") return absentProof(row.reason ?? "Приёмщик не выполнил проверку");
+  if (row.state === "fail") return { state: "failed", reason: "candidate_failed", reasonText: "Приёмщик наблюдал ошибку" };
+  if (level === "окно" && !row.shot) return absentProof("В отчёте приёмщика нет снимка окна");
+  return { state: "fulfilled", reason: "manual_passed", reasonText: "Подтверждено живой приёмкой" };
+}
+
+export function requirementOutcome({ candidateHead, allWorkReady, stopped, proofs, gap, level, live }: RequirementFacts): RequirementOutcome {
   const commands = proofs.filter((proof): proof is CommandProof => commandOn(proof, candidateHead));
   if (commands.some((proof) => proof.exitCode !== 0)) return { state: "failed", reason: "candidate_failed" };
   if (proofs.some((proof) => proof.kind === "negative_verdict")) return { state: "failed", reason: "negative_verdict" };
   if (stopped) return { state: "failed", reason: "work_stopped" };
   if (allWorkReady && candidateHead !== null) {
+    if (isLiveLevel(level)) return liveOutcome(level, live);
+    if (level === "связка" && !commands.some(({ neighbor }) => neighbor !== undefined)) {
+      return absentProof(gap === "proof_missing" ? "Нет проверки с настоящим соседом" : "Связка не проверена на общей версии");
+    }
     if (commands.length) return { state: "fulfilled", reason: "command_passed" };
-    if (proofs.some((proof) => proof.kind === "manual" && proof.head === candidateHead)) return { state: "fulfilled", reason: "manual_passed" };
+    if (level === undefined && proofs.some((proof) => proof.kind === "manual" && proof.head === candidateHead)) return { state: "fulfilled", reason: "manual_passed" };
   }
+  if (allWorkReady && isLiveLevel(level) && gap === "proof_missing") return liveOutcome(level, undefined);
   return { state: "unchecked", reason: gap === "proof_missing" && proofs.length ? "not_checked_on_candidate" : gap };
 }
 

@@ -1,3 +1,4 @@
+import type { AbortSignalLike } from "../../ports/errors.ts";
 // Диспетчер outbox (P3D-01, C-OUT-1 версия 1; ADR-0003 §2): единственный драйвер исполнения намерений.
 // Единственное место в `src/core/orchestration`, откуда вызываются изменяющие методы портов (spawnThread, sendToThread,
 // stopThread, archiveThread, sendToNode) — и только для строки, взятой `claim` из outbox (ADR-0001 п.4, T123).
@@ -9,10 +10,12 @@ import {
   SpawnMetadataSchema, ThreadEnvironmentSchema, adapterError,
   type AdapterError, type AdapterErrorCode, type AdapterErrorReason, type AdapterResult, type CallOptions, type ClockPort, type FederationOut, type SpawnRequest, type StopThreadRequest, type ThreadsPort,
 } from "../../ports/index.ts";
+import { SPAWN_DEFERRED, SPAWN_RECHECK, TOOLSET_BUSY } from "../../ports/threads.ts";
 import { invalidStopBody } from "../stop/issue.ts";
 import { heldWithoutValues, refusalBeforeCall, withParentFallback } from "./dispatch-intent.ts";
 import { pacedQueue, type SpawnPace } from "./spawn-pace.ts";
-import type { OutboxRepository, OutboxRow } from "../../storage/outbox.ts";
+import { claimPreparedSpawn, deferUncalledSpawn, postponePreparedSpawn, type OutboxRepository, type OutboxRow } from "../../storage/outbox.ts";
+import { holdFrozenSpawn } from "../../storage/frozen-launch.ts";
 import type { SafeModeReason } from "../../storage/safe-mode.ts";
 import type { StorageResult } from "../../storage/sql-port.ts";
 import type { Tx, UnitOfWork } from "../../storage/unit-of-work.ts";
@@ -58,6 +61,11 @@ export interface DispatcherDeps {
   readonly defer?: (delay: number, run: () => void) => void;
   /** Причина не пускать тред, читаемая перед самым вызовом: пока намерение ждало, пускать могло стать нельзя. */
   readonly refuseSpawn?: (payload: unknown) => string | undefined;
+  readonly repeatSpawn?: (row: OutboxRow) => ((signal: AbortSignalLike) => Promise<SpawnVerdict>) | undefined;
+  readonly refuseStop?: (row: OutboxRow, threadId: string) => boolean;
+  readonly reconcileSignal?: AbortSignalLike;
+  /** Порт готовит копию до пуска и зовёт `refuseAfterPreparation` прямо перед SDK: намерение берётся только там. */
+  readonly spawnClaimAtCall?: true;
   readonly uow: UnitOfWork;
   readonly outbox: OutboxRepository;
   readonly clock: ClockPort;
@@ -87,6 +95,7 @@ export interface Dispatcher {
   start(): void;
   stop(): void;
   tick(): Promise<TickSummary>;
+  stopsWhilePreparing(): Promise<TickSummary> | undefined;
 }
 
 /** `callTimeoutMs` меньше предела мутирующего вызова адаптера (`MIN_MUTATING_REMAINING_MS`, ADR-0004 §2а.5а N4). */
@@ -106,6 +115,7 @@ export const DEFAULT_CALL_TIMEOUT_MS = 20_000;
 let running = false;
 
 const DEFAULT_BATCH = 20;
+const TOOLSET_TICK_MS = 8000;
 const text = z.string().min(1);
 const threadIdPayload = z.object({ threadId: text });
 const PAYLOADS = {
@@ -126,7 +136,7 @@ const tidyArchivePayload = threadIdPayload.extend({ campaignId: z.string().min(1
 type Settled =
   | { readonly kind: "ok"; readonly value: unknown }
   /** `send` — отказал сам вызов отправки в тред, а не проверка до него. */
-  | { readonly kind: "definite" | "indefinite"; readonly reason: string; readonly refusal?: HostRefusal; readonly send?: true; readonly tidyArchive?: boolean };
+  | { readonly kind: "definite" | "indefinite"; readonly reason: string; readonly refusal?: HostRefusal; readonly send?: true; readonly uncalledSpawn?: true; readonly recheckSpawn?: true; readonly tidyArchive?: boolean };
 
 const describeError = (e: AdapterError): string => `${e.code}: ${e.message}`;
 const describeThrown = (e: unknown): string => (e instanceof Error ? `${e.name}: ${e.message}` : "исключение вызова");
@@ -136,6 +146,9 @@ function fromResult(result: AdapterResult<unknown>, intent: IntentKind, tidyArch
   if (result.ok) return { kind: "ok", value: result.value };
   const settled = { kind: classifyAdapterError(result.error), reason: describeError(result.error) };
   if (tidyArchive) return { ...settled, tidyArchive };
+  if (intent === "thread.spawn" && result.error.beforeCreation && [TOOLSET_BUSY, SPAWN_DEFERRED, SPAWN_RECHECK].includes(result.error.message)) {
+    return { ...settled, uncalledSpawn: true, ...(result.error.message === SPAWN_RECHECK ? { recheckSpawn: true } : {}) };
+  }
   if (intent === "thread.stop") return { ...settled, refusal: result.error.reason ?? result.error.code };
   return intent === "thread.send" ? { ...settled, send: true } : settled;
 }
@@ -211,8 +224,12 @@ type Claim = ReturnType<OutboxRepository["claim"]> | { readonly ok: false; reado
 function claimNext(deps: DispatcherDeps, now: number): Claim {
   const failure = recoverFailure(deps);
   if (failure !== undefined) return { ok: false, error: { code: failure } };
+  if (deps.spawnClaimAtCall) return deps.outbox.claim(now, 1, deps.held, true);
   return deps.held === undefined ? deps.outbox.claim(now, 1) : deps.outbox.claim(now, 1, deps.held);
 }
+
+type SpawnVerdict = (tx: Tx) => string | undefined;
+type ClaimSpawn = (verdict?: SpawnVerdict) => string | undefined;
 
 export function createDispatcher(deps: DispatcherDeps): Dispatcher {
   if (deps.callTimeoutMs !== undefined && !(Number.isFinite(deps.callTimeoutMs) && deps.callTimeoutMs >= MIN_CALL_TIMEOUT_MS)) {
@@ -224,28 +241,83 @@ export function createDispatcher(deps: DispatcherDeps): Dispatcher {
   const line = pacedQueue(deps.pace, deps.defer);
   const paced = (from: DispatcherDeps): DispatcherDeps => ({ ...from, held: line.held(from.held)! });
 
+  const repeatChecks = new Map<string, { verdict?: SpawnVerdict; at?: number }>();
+  const checkSignal = deps.reconcileSignal ?? { aborted: false, addEventListener() {}, removeEventListener() {} };
+  const recheckDelay = 15_000;
+
+  /** Во время чтения намерение остаётся в очереди, остальные строки продолжают выдаваться. */
+  function waitForRepeat(row: OutboxRow): boolean {
+    const saved = repeatChecks.get(row.id);
+    if (saved?.at !== undefined && deps.clock.now() - saved.at < recheckDelay) return false;
+    if (saved !== undefined && saved.at === undefined) return true;
+    const check = deps.repeatSpawn?.(row);
+    if (check === undefined) return false;
+    const read: { verdict?: SpawnVerdict; at?: number } = {};
+    repeatChecks.set(row.id, read);
+    void check(checkSignal).catch(() => () => SPAWN_RECHECK).then(verdict => {
+      if (repeatChecks.get(row.id) !== read) return;
+      if (gate() !== null) {
+        repeatChecks.delete(row.id);
+        return;
+      }
+      if (!deps.uow.read(rd => rd.get("SELECT 1 FROM outbox WHERE id = ? AND state = 'pending'", [row.id]))) {
+        repeatChecks.delete(row.id);
+        return;
+      }
+      read.verdict = verdict;
+      read.at = deps.clock.now();
+      deps.defer?.(0, () => void publicTick());
+    });
+    return true;
+  }
+
   /** Единственная точка вызова портов. Выбор по виду; payload проверен схемой вида. */
-  const call = async (kind: IntentKind, row: OutboxRow, payload: unknown): Promise<AdapterResult<unknown>> => {
+  const call = async (kind: IntentKind, row: OutboxRow, payload: unknown, tickStart: number, claimSpawn: ClaimSpawn): Promise<AdapterResult<unknown>> => {
     switch (kind) {
       case "thread.spawn":
-        line.sent();
-        return deps.threads.spawnThread(withParentFallback(deps.uow, payload as SpawnRequest), options);
+        if (!deps.spawnClaimAtCall) {
+          line.sent();
+          return deps.threads.spawnThread(withParentFallback(deps.uow, payload as SpawnRequest), options);
+        }
+        if (row.state !== "pending") line.sent();
+        const checked = repeatChecks.get(row.id);
+        return deps.threads.spawnThread(withParentFallback(deps.uow, payload as SpawnRequest), {
+          ...options, intentId: row.id, toolsetBudget: () => Math.max(0, tickStart + TOOLSET_TICK_MS - deps.clock.now()),
+          onToolsetPreparation(active) {
+            preparing = active;
+            if (active) void tick(true).catch(() => undefined);
+          },
+          refuseAfterPreparation() {
+            if (gate() !== null || deps.held?.(row)) return SPAWN_DEFERRED;
+            const refused = refusalBeforeCall(deps.uow, row, deps.clock) ?? deps.refuseSpawn?.(payload);
+            const expired = checked !== undefined && (checked.at === undefined || deps.clock.now() - checked.at >= recheckDelay);
+            return refused ?? (expired ? SPAWN_RECHECK : claimSpawn(checked?.verdict));
+          },
+        });
       case "thread.send": {
         // Текст с маркером уже построен в `prepareIntent` (до вызова и вне `try`): здесь только вызов хоста.
         return deps.threads.sendToThread(payload as { threadId: string; text: string }, options);
       }
       case "node.send":
         return deps.federation.sendToNode(row.targetNodeId ?? "", (payload as { envelope: { kind: string; payload: string } }).envelope, options);
-      case "thread.stop":
-        return deps.threads.stopThread(payload as StopThreadRequest, options);
-      case "thread.archive":
-        return deps.threads.archiveThread(payload as Parameters<ThreadsPort["archiveThread"]>[0], options);
+      case "thread.stop": {
+        const stop = payload as StopThreadRequest;
+        return deps.threads.stopThread(stop, deps.refuseStop === undefined ? options : {
+          ...options, refuseBeforeStop: () => deps.refuseStop!(row, stop.threadId),
+        });
+      }
+      case "thread.archive": {
+        const archive = payload as Parameters<ThreadsPort["archiveThread"]>[0];
+        return deps.threads.archiveThread(archive, deps.refuseStop !== undefined && row.dedupeKey?.startsWith("dispatch:archive:") ? {
+          ...options, refuseBeforeStop: () => deps.refuseStop!(row, archive.threadId),
+        } : options);
+      }
       case "thread.get":
         return deps.threads.getThread({ threadId: (payload as { threadId: string }).threadId }, options);
     }
   };
 
-  const settle = async (row: OutboxRow): Promise<Settled> => {
+  const settle = async (row: OutboxRow, tickStart: number, claimSpawn: ClaimSpawn): Promise<Settled> => {
     const refusal = refusalBeforeCall(deps.uow, row, deps.clock);
     if (refusal) return { kind: "definite", reason: refusal };
     const prepared = prepareIntent(row);
@@ -253,7 +325,7 @@ export function createDispatcher(deps: DispatcherDeps): Dispatcher {
     const refused = prepared.intent === "thread.spawn" ? deps.refuseSpawn?.(prepared.payload) : undefined;
     if (refused !== undefined) return { kind: "definite", reason: refused };
     try {
-      return fromResult(await call(prepared.intent, row, prepared.payload), prepared.intent, prepared.tidyArchive);
+      return fromResult(await call(prepared.intent, row, prepared.payload, tickStart, claimSpawn), prepared.intent, prepared.tidyArchive);
     } catch (error) {
       // Исключение не говорит, дошёл ли вызов до хоста: неопределённый исход (адаптер обычно возвращает значение, а не бросает).
       return { kind: "indefinite", reason: describeThrown(error), tidyArchive: prepared.tidyArchive };
@@ -301,6 +373,11 @@ export function createDispatcher(deps: DispatcherDeps): Dispatcher {
       return outcome;
     }
     if (settled.kind === "definite") {
+      if (settled.uncalledSpawn) {
+        check("deferUncalledSpawn", deps.uow.run(tx => deferUncalledSpawn(tx, row, { now, nextAt: now + 1000 })));
+        tally.retried += 1;
+        return { status: "retry", reason: settled.reason };
+      }
       const nextAt = redeliverAt(row, settled, now);
       if (nextAt !== undefined) {
         // Мутирующая запись возвращается в очередь только из `unknown` с подтверждённым отсутствием.
@@ -332,6 +409,8 @@ export function createDispatcher(deps: DispatcherDeps): Dispatcher {
 
   let owned = false;
   let ticking = false;
+  let preparing = false;
+  let stoppingAlongside = false;
 
   const empty = (skipped: TickSkip): TickSummary => ({ skipped, claimed: 0, done: 0, failed: 0, unknown: 0, retried: 0, errors: [] });
   const gate = (): TickSkip | null => {
@@ -343,28 +422,68 @@ export function createDispatcher(deps: DispatcherDeps): Dispatcher {
   async function tick(blind = false): Promise<TickSummary> {
     const closed = gate();
     if (closed !== null) return empty(closed);
-    if (ticking) return empty("tick_in_progress");
-    ticking = true;
+    const urgent = ticking;
+    if (urgent && (!preparing || stoppingAlongside)) return empty("tick_in_progress");
+    if (urgent) stoppingAlongside = true;
+    else ticking = true;
     let claimed = 0;
     try {
       const errors: string[] = [];
+      const parked = new Set<string>();
+      let parkDelay = Infinity;
       const tally = { done: 0, failed: 0, unknown: 0, retried: 0 };
       const tickStart = deps.clock.now(); // строки, возвращённые в pending этим tick(), в нём же заново не берутся (next_at ≥ tickStart + 1)
       // По одной строке: ворота проверяются перед каждым намерением, а взятая и не вызванная строка не остаётся `inflight`.
-      while (claimed < limit && gate() === null) {
-        const taken = claimNext(paced(claimDeps(deps, blind)), tickStart);
+      // Отложенный пуск места в пачке не занимает: иначе ждущие машину закрыли бы очередь остальным.
+      while (claimed - parked.size < limit && gate() === null) {
+        const ready = paced(claimDeps(deps, blind || urgent));
+        const source = parked.size ? { ...ready, held: (row: OutboxRow) => parked.has(row.id) || ready.held?.(row) === true } : ready;
+        const taken = claimNext(source, urgent ? deps.clock.now() : tickStart);
         if (!taken.ok) {
           errors.push(`claim: ${taken.error.code}`);
           break;
         }
-        const row = taken.value[0];
+        let row: OutboxRow | undefined = taken.value[0];
         if (row === undefined) break;
+        const preview = deps.spawnClaimAtCall === true && row.state === "pending";
+        if (preview && waitForRepeat(row)) {
+          claimed += 1;
+          parked.add(row.id);
+          continue;
+        }
+        let claimedRow: OutboxRow = row;
+        const claimSpawn: ClaimSpawn = (verdict) => {
+          if (claimedRow.state !== "pending") return verdict === undefined ? undefined : SPAWN_DEFERRED;
+          const saved = deps.uow.run(tx => {
+            if (holdFrozenSpawn(tx, claimedRow)) return SPAWN_DEFERRED;
+            return verdict?.(tx) ?? (claimPreparedSpawn(tx, claimedRow, deps.clock.now()) ? undefined : SPAWN_DEFERRED);
+          });
+          if (!saved.ok) return SPAWN_DEFERRED;
+          if (saved.value !== undefined) return saved.value;
+          claimedRow = { ...claimedRow, state: "inflight", attempts: claimedRow.attempts + 1 };
+          line.sent();
+          return undefined;
+        };
         claimed += 1;
         const before = errors.length;
         let outcome: DispatchOutcome;
         let settled: Settled;
         try {
-          settled = await settle(row);
+          settled = await settle(row, tickStart, claimSpawn);
+          if (preview && deps.repeatSpawn !== undefined) repeatChecks.delete(row.id);
+          if (preview && claimedRow.state === "pending") {
+            const deferred = settled.kind !== "ok" && settled.uncalledSpawn;
+            if (deferred || gate() !== null || claimSpawn() !== undefined) {
+              if (settled.kind !== "ok" && settled.recheckSpawn && gate() === null) {
+                deps.uow.run(tx => postponePreparedSpawn(tx, claimedRow, deps.clock.now() + recheckDelay));
+                parkDelay = Math.min(parkDelay, recheckDelay);
+              } else parkDelay = 1000;
+              parked.add(row.id);
+              tally.retried += 1;
+              continue;
+            }
+          }
+          row = claimedRow;
           outcome = transition(row, settled, errors, tally);
         } catch (error) {
           // Строка остаётся `inflight`: при старте `recoverOnStart` решит её судьбу. Остальные не берём.
@@ -378,10 +497,19 @@ export function createDispatcher(deps: DispatcherDeps): Dispatcher {
           errors.push(`${row.id}: onOutcome: ${describeThrown(error)}`);
         }
       }
+      if (!urgent && parked.size > 0 && gate() === null) {
+        // Ответ мог прийти, пока тик ждал другой пуск. Пришедший в это время вызов тика мог быть пропущен.
+        if ([...parked].some(id => repeatChecks.get(id)?.at !== undefined)) parkDelay = 0;
+        if (Number.isFinite(parkDelay)) deps.defer?.(parkDelay, () => void publicTick());
+      }
       return { claimed, ...tally, errors };
     } finally {
-      ticking = false;
-      line.rest(() => void publicTick(), () => claimed === limit && gate() === null);
+      if (urgent) {
+        stoppingAlongside = false;
+      } else {
+        ticking = false;
+        line.rest(() => void publicTick(), () => claimed === limit && gate() === null);
+      }
     }
   }
 
@@ -397,7 +525,9 @@ export function createDispatcher(deps: DispatcherDeps): Dispatcher {
       if (!owned) return;
       owned = false;
       running = false;
+      repeatChecks.clear();
     },
     tick: publicTick,
+    stopsWhilePreparing: () => preparing ? tick(true) : undefined,
   };
 }

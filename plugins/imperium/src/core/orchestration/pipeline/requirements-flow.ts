@@ -42,7 +42,9 @@ export function readAcceptedRequirements(reader: SqlReader, runId: string) {
   const edition = source && readRequirementsEdition(reader, runId, source);
   if (!edition?.result.ok) return undefined;
   const items = effectiveRequirements(reader, runId, edition.result.items);
-  return items === undefined ? undefined : { revision: edition.revision, items };
+  if (!items) return undefined;
+  const revision = items.some(item => item.level !== undefined) ? { ...edition.revision, hasLevels: true as const } : edition.revision;
+  return { revision, items };
 }
 
 export function sameRequirements(a: RequirementsRevision | undefined, b: RequirementsRevision | undefined): boolean {
@@ -60,7 +62,8 @@ export function readAcceptedPlanCoverage(reader: SqlReader, runId: string, taskI
   const related = plan.positions.filter(({ key }) => key !== work.plan_key).flatMap(({ key, covers: shared }) =>
     shared.filter((id) => covers.includes(id)).map((id) => ({ id, key })));
   const { planTaskId, planRound, planHead } = plan.origin;
-  return { requirements: plan.revision, covers, related, planTaskId, planRound, planHead };
+  const levels = plan.items.flatMap(({ id, level }) => level && covers.includes(id) ? [{ id, level }] : []);
+  return { requirements: plan.revision, covers, related, ...(levels.length ? { levels } : {}), planTaskId, planRound, planHead };
 }
 
 /** Только принятые и влитые предшественники вошли в основание по зависимости плана. */
@@ -88,10 +91,11 @@ export const readTesterRequirements: ReadTestRequirements<SqlReader> = (reader, 
   const row = reader.get<{ runId: string }>("SELECT campaign_id AS runId FROM pipeline_card WHERE task_id = ?", [taskId]);
   const coverage = row && readAcceptedPlanCoverage(reader, row.runId, taskId);
   if (!coverage) return undefined;
-  const { requirements, covers, related, planTaskId, planRound, planHead } = coverage;
+  const { requirements, covers, related, levels, planTaskId, planRound, planHead } = coverage;
   const merged = related.length === 0 ? undefined : mergedPredecessors(reader, taskId);
   return {
     plan: { taskId: planTaskId, round: planRound, head: planHead }, path: changeRevisionFile(reader, row.runId)?.path ?? requirements.path, covers,
     related: related.map(({ id, key }) => ({ id, key, included: merged?.has(key) === true })),
+    ...(levels?.length ? { levels } : {}),
   };
 };

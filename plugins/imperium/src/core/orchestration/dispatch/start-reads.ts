@@ -1,3 +1,4 @@
+import { CARD_RETIRED_AT, RETIRED_CARD } from "../../storage/uncertain-card-launch.ts";
 // P3D-01e: что драйверу сверки и фильтру событий нужно прочитать из базы. Только чтение.
 import { ATTEMPT_TRANSITIONS } from "../../domain/attempt-machine.ts";
 import type { ImperiumMetadata } from "../../ports/threads.ts";
@@ -5,20 +6,49 @@ import { readMeta } from "../../storage/meta.ts";
 import type { SqlReader } from "../../storage/sql-port.ts";
 import { metaGet } from "./meta-marks.ts";
 import { intentOf, metadataMismatch, readDispatch } from "./registry.ts";
+import { RETRY_AWAITS_READ, SPAWN_READ_LIMIT_MS } from "./read-failures.ts";
+import { CARD_DECISION_LIMIT_MS, CARD_SEEK_FAST_FOR_MS, CARD_SEEK_FAST_MS, CARD_SEEK_FOR_MS, CARD_SEEK_SLOW_MS } from "./card-launch.ts";
 
+export interface DueSpawn {
+  readonly dispatchId: string;
+  readonly settleAt?: number;
+  readonly reportAt?: number;
+  readonly reportOnly?: true;
+  readonly projectId?: string;
+  readonly cadenceMs?: number;
+  readonly expiresAt?: number;
+}
 export interface DueWork {
-  readonly unknown: readonly { readonly dispatchId: string; readonly settleAt?: number }[];
+  readonly unknown: readonly DueSpawn[];
   readonly bound: readonly string[];
   readonly sendUnknown: readonly string[];
 }
 
 /** Очередь прохода драйвера P3D-03c; `settleAt` — конец окна первого промаха. */
-export function readDue(reader: SqlReader, settleMs: number): DueWork {
+export function readDue(reader: SqlReader, settleMs: number, now: number): DueWork {
   const of = (state: string) => reader.all<{ dispatch_id: string }>("SELECT dispatch_id FROM remote_dispatch WHERE state = ? ORDER BY dispatch_id", [state]).map((r) => r.dispatch_id);
   return {
-    unknown: of("unknown").map((dispatchId) => {
+    unknown: reader.all<{ dispatchId: string; startedAt: number; reportAt: number | null; projectId: string | null; retiredAt: number | null; state: string }>(`
+      SELECT d.dispatch_id AS dispatchId, d.updated_at AS startedAt, d.state, CASE WHEN (a.id = t.current_attempt_id OR ${RETRY_AWAITS_READ}) AND m.key IS NOT NULL AND q.id IS NULL
+        THEN json_extract(m.value, '$.since') + ? END AS reportAt,
+        CASE WHEN a.id IS NOT NULL THEN json_extract(o.payload_json, '$.projectId') END AS projectId,
+        CASE WHEN a.id IS NOT NULL AND ${RETIRED_CARD} THEN ${CARD_RETIRED_AT} END AS retiredAt
+      FROM remote_dispatch d
+      LEFT JOIN execution_attempt a ON a.id = d.attempt_id AND EXISTS (SELECT 1 FROM pipeline_card c WHERE c.task_id = a.task_id)
+      LEFT JOIN task t ON t.id = a.task_id
+      LEFT JOIN pipeline_run r ON r.campaign_id = t.campaign_id
+      LEFT JOIN outbox o ON o.dedupe_key = 'dispatch:spawn:' || d.dispatch_id
+      LEFT JOIN meta m ON m.key = 'dispatch_read_fail:' || d.dispatch_id
+      LEFT JOIN question q ON q.id = 'question:dispatch.reconcile_stuck:' || d.dispatch_id AND q.status = 'open'
+      WHERE d.state = 'unknown' OR (m.key IS NOT NULL AND q.id IS NULL AND ${RETRY_AWAITS_READ}) ORDER BY d.dispatch_id`, [SPAWN_READ_LIMIT_MS]).map(({ dispatchId, startedAt, reportAt, projectId, retiredAt, state }) => {
+      if (state !== "unknown") return { dispatchId, reportOnly: true as const, ...(reportAt === null ? {} : { reportAt }) };
       const missed = metaGet(reader, `dispatch_first_miss:${dispatchId}`);
-      return missed === undefined ? { dispatchId } : { dispatchId, settleAt: Number(missed) + settleMs };
+      const deadline = projectId !== null && metaGet(reader, `dispatch_card_list:${dispatchId}`) !== undefined ? startedAt + CARD_DECISION_LIMIT_MS : Infinity;
+      // Для закрытой попытки окно подтверждения отсутствия не задерживает поиск позднего треда.
+      return { dispatchId, ...(missed === undefined || retiredAt !== null ? {} : { settleAt: Math.min(Number(missed) + settleMs, deadline) }),
+        ...(reportAt === null ? {} : { reportAt }),
+        ...(projectId === null ? {} : { projectId, cadenceMs: retiredAt !== null && now - retiredAt >= CARD_SEEK_FAST_FOR_MS ? CARD_SEEK_SLOW_MS : CARD_SEEK_FAST_MS }),
+        ...(retiredAt === null ? {} : { expiresAt: retiredAt + CARD_SEEK_FOR_MS }) };
     }),
     bound: of("bound"),
     sendUnknown: reader.all<{ id: string }>("SELECT id FROM outbox WHERE kind = 'thread.send' AND state = 'unknown' ORDER BY id").map((r) => r.id),

@@ -4,7 +4,7 @@ import { HeaderActions } from "./header-slot.tsx";
 import { DeleteSeveralRequests } from "./delete-request.tsx";
 import { StartField } from "./start-field.tsx";
 import { useState, type ReactNode } from "react";
-import { words as w, now } from "../i18n/ru/pipeline.ts";
+import { finishStartedWords, words as w, now } from "../i18n/ru/pipeline.ts";
 import type { UseExecutorThread } from "../right-pane/ports.ts";
 import type { Draft, PipelinePort, RunRow, PipelineRow, RequestDeletionQuery } from "./port.ts";
 
@@ -65,6 +65,8 @@ export function List({
           <span>
             <em data-state={r.state}>
               {r.productChoice ? "Нужен ваш выбор" : now[r.now.kind]} {r.now.cardNo ? "№" + r.now.cardNo : ""}
+              {r.finishStarted && ` · ${finishStartedWords.status}`}{r.finishStartedDone && ` · ${finishStartedWords.done}`}
+              {r.finishStartedBlocked !== undefined && ` · ${finishStartedWords.blocked(r.finishStartedBlocked)}`}
             </em>
             {!!r.waitingCards && <small data-state="waiting_owner">{w.waitingCards} · {r.waitingCards}</small>}
           </span>

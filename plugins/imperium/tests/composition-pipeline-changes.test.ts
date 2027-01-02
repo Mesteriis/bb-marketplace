@@ -709,6 +709,9 @@ type ExistingCard = { key: string; title: string; what: string; after: string[];
 const orderCard: ExistingCard = { key: "order", title: "Открыть заказ", what: "Экран заказа", after: [], commands: ["test -s README.txt"], covers: ["R1"] };
 const orderRequirement = { id: "R1", title: "Заказ", check: "Открыть", expected: "Открыт", notes: [], missing: [] };
 
+const ESTIMATE = { author: [480, 1200, 3000], verify: [[40, 120, 360]], finish: [5, 20, 90] };
+const ESTIMATED = { estimate: { author: [480, 1200, 3000] as const, verify: [[40, 120, 360] as const], finish: [5, 20, 90] as const }, estimateGaps: [] };
+
 async function seedExistingPlan(w: Awaited<ReturnType<typeof startedRun>>, cards: readonly ExistingCard[],
   items: readonly typeof orderRequirement[], phase: "ready" | "work") {
   const { t, campaign, sandbox, repo, branch } = w;
@@ -732,7 +735,8 @@ async function seedExistingPlan(w: Awaited<ReturnType<typeof startedRun>>, cards
     saveRequirementsEdition(tx, campaign, requirements, { ok: true, items }, by);
     tx.run("UPDATE task SET phase='accepted' WHERE id=?", [stages.analyst]);
     patchCard(tx, stages.plan, { head_commit: base, plan_round: 1, plan: { ok: true, requirementsRevision: requirements,
-      cards: cards.map(card => ({ ...card, role: null, label: null })) } }, by);
+      // Поля как у принятого плана настоящей заявки: оценка со служебными пробелами, пути и метка.
+      cards: cards.map(card => ({ ...card, role: null, label: "Данные", paths: ["README.txt"], ...ESTIMATED })) } }, by);
     for (const card of cards) {
       const id = "old-" + card.key;
       seedCard(id, "build", phase, card.key, card.commands);
@@ -746,7 +750,8 @@ async function seedExistingPlan(w: Awaited<ReturnType<typeof startedRun>>, cards
 async function changeScenario() {
   const definition: PipelineDefinition = { ...DEFINITION, stages: [
     { ...AGENT, key: "analysis", roles: [{ role: "imperium-analyst", model: SONNET }], produces: "docs/requirements.md" },
-    { ...AGENT, kind: "plan", key: "plan", produces: "docs/plan.json" },
+    // Как в «Разработке»: план смотрит ревьюер, а служебный разбор изменения по этой стадии проверяет сам код.
+    { ...AGENT, kind: "plan", key: "plan", produces: "docs/plan.json", verify: [{ kind: "agent", role: "imperium-reviewer", model: HAIKU }] },
     { ...AGENT, kind: "fanout", key: "build", parallel: 3, verify: [{ kind: "commands" }] },
     DEFINITION.stages[1]!,
   ] };
@@ -980,3 +985,36 @@ it("два автоматических пересчёта проходят че
   expect(t.port.all("SELECT round FROM pipeline_card WHERE campaign_id=? AND plan_key LIKE 'change:%' ORDER BY round", [campaign]))
     .toEqual([{ round: 1 }, { round: 2 }, { round: 3 }]);
 }, 75_000);
+
+it("объединяет две карточки: разбор, применение и пуск одной новой после остановки обеих прежних", async () => {
+  const { w, active, tickUntil, end, propose, apply, trace } = await changeScenario();
+  const list: ExistingCard = { ...orderCard, key: "list", title: "Список", covers: ["R1"] };
+  const late: ExistingCard = { ...orderCard, key: "late", title: "Итог", after: ["order", "list"], covers: ["R1"] };
+  await seedExistingPlan(w, [orderCard, list, late], [orderRequirement], "ready");
+  await tickUntil(() => expect([active("order"), active("list")].every(Boolean), trace()).toBe(true));
+  const before = [active("order")!.thread, active("list")!.thread];
+  const shown = await propose("Объедини заказ и список", { requirements: [], interfaces: [], scenarios: [], positions: [
+    { kind: "replace", key: "order", card: { ...orderCard, key: "both", title: "Заказ и список", estimate: ESTIMATE, paths: ["README.txt"], label: "Данные" }, reason: "Один образец" },
+    { kind: "remove", key: "list", into: "both", reason: "Вошла в both" },
+    { kind: "replace", key: "late", card: { ...late, key: "late-2", after: ["both"] }, reason: "Ждёт объединённую" },
+  ] });
+  await apply(shown, "changes/v2.md", "accepted_pending");
+  await end(before[0]!);
+  for (let n = 0; n < 5; n += 1) await w.t.imperium.tick();
+  expect(active("both"), trace()).toBeUndefined();
+  await end(before[1]!);
+  await tickUntil(() => expect(active("both"), trace()).toBeTruthy());
+  const rows = w.t.port.all<{ key: string; phase: string }>(`SELECT c.plan_key AS key,t.phase FROM pipeline_card c JOIN task t ON t.id=c.task_id
+    WHERE c.campaign_id=? AND c.stage_key='build' ORDER BY c.plan_key`, [w.campaign]);
+  expect(rows.filter(row => row.phase === "cancelled").map(row => row.key)).toEqual(["late", "list", "order"]);
+  expect(rows.filter(row => row.phase !== "cancelled").map(row => row.key)).toEqual(["both", "late-2"]);
+  expect(active("late-2")).toBeUndefined();
+}, 60_000);
+
+it("«Оставить как было» закрывает предложение настоящего плана с оценками", async () => {
+  const { w, rpc, propose } = await changeScenario();
+  await seedExistingPlan(w, [orderCard], [orderRequirement], "ready");
+  const shown = await propose("Ничего не менять", { requirements: [], interfaces: [], scenarios: ["Не выполнено"], positions: [] });
+  expect(await rpc("change.decide", { id: shown.id, previewHash: shown.hash, optionId: "reject" }, shown.rev)).toMatchObject({ status: "ok" });
+  expect(w.t.port.get("SELECT state FROM change_request WHERE id=?", [shown.id])).toEqual({ state: "rejected" });
+}, 60_000);

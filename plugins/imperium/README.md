@@ -43,6 +43,22 @@
 
 Нужны BB от 0.52.0 и SDK от 0.6.255. Текущая версия работает на одной установке BB. Рабочая копия Git не изолирует агента от остальных файлов и сети.
 
+## Git и установка
+
+Эту версию поддерживает организация [avm-bb](https://github.com/avm-bb). [Исходники плагина](https://github.com/avm-bb/bb-marketplace/tree/main/plugins/imperium) находятся в [bb-marketplace](https://github.com/avm-bb/bb-marketplace) в ветке `main`.
+
+Если магазин `mesteriis` ещё не подключён, добавьте его один раз.
+
+```sh
+bb marketplace add git:github.com/avm-bb/bb-marketplace@main
+```
+
+Установите плагин из этого магазина.
+
+```sh
+bb plugin install imperium@mesteriis
+```
+
 ## Проверки разработки
 
 Из каталога `plugins/imperium`:

@@ -28,6 +28,22 @@ describe("раздел требований аналитика", () => {
     ] });
   });
 
+  it("выносит явный уровень из примечаний и оставляет прежние пункты без уровня", () => {
+    expect(parseRequirements("## Требования\n### R3 Поиск\nДоказательство — окно\n### R4 Старый пункт")).toEqual({
+      ok: true, items: [
+        { id: "R3", title: "Поиск", level: "окно", check: null, expected: null, notes: [], missing: ["check", "expected"] },
+        { id: "R4", title: "Старый пункт", check: null, expected: null, notes: [], missing: ["check", "expected"] },
+      ],
+    });
+  });
+  it.each(["Доказательство — браузер", "Доказательство —", "Доказательство — тест\nДоказательство — тест"])(
+    "не принимает неверный или повторный уровень (%s)", (field) => {
+      expect(parseRequirements("## Требования\n### R7 Фильтр\n" + field)).toEqual({
+        ok: false, code: "invalid_level", ids: ["R7"], detail: "Допустимые уровни: тест, связка, запуск, окно.",
+      });
+    },
+  );
+
   it.each([
     ["# Без раздела\n### R1 Чужой заголовок", { ok: false, code: "missing_requirements" }],
     ["## Требования\nЗаметка\n## Вне задачи\n### R1 Пункт", { ok: false, code: "empty_requirements" }],

@@ -55,7 +55,7 @@ const COLUMNS: Readonly<Record<string, Decision>> = {
   criterion_check: { guard: "path expect_value", none: "criterion_id expect_kind created_by" },
   // К4 (T1575): команда критерия исполняется — не переписывается; вывод чужой и чистится по шаблонам и именам полей.
   criterion_command: { guard: "command", none: "criterion_id created_by" },
-  check_command_output: { text: "command", record: "tail", none: "run_id criterion_id created_by" },
+  check_command_output: { text: "command", record: "tail digest_json", none: "run_id criterion_id created_by" },
   decision: { text: "basis subject_json", none: "id campaign_id kind authorized_by affected_json created_by" },
   effective_agent_config: { guard: "snapshot_json requested_json observed_json diff_json", none: "id attempt_id config_hash created_by" },
   epoch_history: { unwritten: "reason", none: "controller_node_id revoked_prev created_by" },
@@ -77,6 +77,9 @@ const COLUMNS: Readonly<Record<string, Decision>> = {
   knowledge_link: { none: "id item_id task_id requirement_id context_bundle_id kind created_by" },
   knowledge_revision: { unwritten: "statement source change_reason", none: "id item_id source_version status author created_by" },
   lease: { none: "node_id lease_id created_by" },
+  live_run: { record: "report_json", none: "attempt_id campaign_id head basis requirements_json response_hash" },
+  // PNG — непрозрачные данные владельца, проверяются до записи и выдаются по отдельному праву.
+  live_shot: { none: "id attempt_id sha256 png" },
   mcp_binding: { unwritten: "process_ownership_json discovered_json health_json", none: "id connection_id node_id host_id availability credential_ref_resolved_on created_by" },
   mcp_connection: { unwritten: "name description descriptor_json auth_json", none: "id transport credential_ref protocol_version_pinned owner_scope created_by" },
   // В ключах расхода значение очищается при сохранении снимка. Прочие ключи meta хранят служебные значения.
@@ -89,9 +92,9 @@ const COLUMNS: Readonly<Record<string, Decision>> = {
   permission_grant: { unwritten: "scope_json", none: "id subject permission granted_by created_by" },
   // К1 (T1575): тело версии, ключи плана, роли и команды исполняются буквально — не переписываются.
   pipeline: { text: "name", none: "id state created_by" },
-  pipeline_card: { text: "label what verdict_text", record: "merge_json return_cause_json wait_params_json", guard: "plan_key role commands_json plan_json head_branch head_commit", none: "task_id campaign_id stage_key kind subject_task_id wait_reason verdict created_by" },
+  pipeline_card: { text: "label what verdict_text", record: "merge_json return_cause_json wait_params_json", guard: "plan_key role commands_json plan_json head_branch head_commit reviewed_head", none: "task_id campaign_id stage_key kind subject_task_id wait_reason verdict created_by review_response_hash rule_refs" },
   pipeline_check: { record: "report_json", guard: "commit_sha", none: "task_id run_id outcome created_by" },
-  pipeline_run: { text: "prompt", record: "wait_params_json", guard: "branch author_json result_head merging_head main_thread", none: "campaign_id pipeline_id state stage_key limits_json result confirmed_stage_key wait_reason created_by" },
+  pipeline_run: { text: "prompt", record: "wait_params_json", guard: "branch author_json result_head merging_head main_thread rules_json", none: "campaign_id pipeline_id state stage_key limits_json result confirmed_stage_key wait_reason created_by" },
   pipeline_version: { guard: "body_json", none: "pipeline_id created_by" },
   plan_revision: { none: "id campaign_id change_request_id diff_json created_by" },
   product_contract_revision: { text: "purpose scope_json exclusions_json acceptance_json", none: "id campaign_id status accepted_by_decision_id created_by" },
@@ -100,6 +103,11 @@ const COLUMNS: Readonly<Record<string, Decision>> = {
   project_binding: { unwritten: "ref_note", none: "id project_id node_id bb_project_id source_ref base_commit git_transport repo_identity_hash state ref_state created_by" },
   // T1577: каждый отчёт знакомства очищается при приёме (`maskSecrets`), карта собирается только из принятых.
   project_map: { text: "map_json", none: "project_id source_run_id binding_id source_key commit_sha stale_json" },
+  review_finding: { text: "place problem need note rule_hint", none: "task_id state answered_by" },
+  project_passport: { guard: "check_json run_json", none: "project_id updated_by" },
+  project_rule: { text: "text", guard: "command", none: "project_id id state" },
+  project_scheme: { guard: "scheme_json", none: "project_id" },
+  project_scheme_proposal: { guard: "base_json scheme_json", none: "campaign_id project_id" },
   question: { guard: "id blocks_json", text: "text options_json recommendation", none: "campaign_id addressee status expires_policy created_by" },
   release_candidate: { unwritten: "artifacts_json matrix_json", none: "id version commit state created_by" },
   release_candidate_evidence: { none: "release_candidate_id evidence_id created_by" },

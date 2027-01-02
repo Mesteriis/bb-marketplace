@@ -1,0 +1,1 @@
+sample.go:2:6: func unused is unused (U1000)

@@ -1263,6 +1263,145 @@ it("сохраняет тексты и выбор одной командой, �
   expect(view.text()).toContain("Пропущенные при копировании серверы MCP: docs · local");
 });
 
+it("показывает выбранные, ищет по большому каталогу и предлагает исходный набор без записи до сохранения", async () => {
+  const double = portDouble();
+  const saved: unknown[] = [];
+  const current = { roleId: "r1", name: "Исполнитель", department: "mechanicus", permissions: ["task.view"],
+    version: 3, hash: "test-hash", duties: "Мой порядок работы", instructions: "", strict: false, builtins: ["Read"] as const,
+    selected: { skills: ["мой-навык"], servers: [] } };
+  double.port.roleDetails = async () => ({
+    roleId: "r1", currentVersion: { ...current, builtins: ["Read"] }, selected: current.selected,
+    versions: [], typicalDuties: [], servers: [], serversAvailable: true, missing: ["мой-навык"], startupTokens: 12345,
+    latestToolset: { state: "full", missing: ["нет-на-машине"], reason: "toolset_workspace_unavailable" },
+    skills: Array.from({ length: 173 }, (_, n) => ({ name: `навык-${n + 1}`, scope: "bb-user", pluginId: null })),
+    defaultToolset: { skills: ["test-driven-development"], servers: [], strict: true, builtins: ["Glob", "Read"], bridge: [] },
+  });
+  double.port.saveRole = async input => { saved.push(input); return ok("r1", 4); };
+  const view = await show(double);
+  await view.tab("Роли");
+  act(() => view.all('[data-part="list"] button')[0]!.click());
+  await settle();
+  act(() => { (view.all('[data-part="role-resource-catalog"]')[0] as HTMLDetailsElement).open = true; });
+  expect(view.text()).toContain("нет в BB");
+  expect(view.text().replace(/\s/gu, " ")).toContain("12 345");
+  expect(view.text()).toContain("BB не подготовил рабочую копию");
+  expect(view.text()).toContain("В последней карточке отсутствовали: нет-на-машине");
+  expect(view.text()).not.toContain("навык-173");
+  await view.put("Поиск навыков", "навык-173");
+  expect(view.field<HTMLInputElement>("навык-173")).toBeTruthy();
+  expect(view.text()).not.toContain("навык-172");
+  await view.click("Подставить исходный набор");
+  expect(saved).toEqual([]);
+  expect(view.field<HTMLInputElement>("Только выбранное").checked).toBe(true);
+  await view.click("Сохранить роль");
+  expect(saved).toEqual([{ roleId: "r1", expectedVersion: 3, duties: "Мой порядок работы", instructions: "",
+    strict: true, builtins: ["Glob", "Read"], bridge: [], selected: { skills: ["test-driven-development"], servers: [] } }]);
+});
+
+
+it("показывает новые навыки BB при повторном открытии и по кнопке, сохраняя черновик", async () => {
+  const double = portDouble();
+  const currentVersion = {
+    roleId: "r1", name: "Исполнитель", department: "mechanicus", permissions: ["task.view"],
+    version: 3, hash: "test-hash", duties: "", instructions: "", selected: { skills: ["снятый"], servers: [] },
+  };
+  let names = ["отчёт-BB"];
+  const reads: string[][] = [];
+  double.port.roleDetails = async () => {
+    reads.push([...names]);
+    return { roleId: "r1", currentVersion, selected: currentVersion.selected, versions: [], typicalDuties: [],
+      servers: [], serversAvailable: true, missing: ["снятый"],
+      skills: names.map(name => ({ name, scope: "bb-user", pluginId: null })) };
+  };
+  double.port.saveRole = async () => ok("r1", 4);
+  const view = await show(double);
+  await view.tab("Роли");
+  act(() => view.all('[data-part="list"] button')[0]!.click());
+  await settle();
+  const expand = async (open: boolean) => {
+    const details = view.all('[data-part="role-resource-catalog"]')[0] as HTMLDetailsElement;
+    act(() => { details.open = open; details.dispatchEvent(new Event("toggle")); });
+    await settle();
+  };
+  await expand(true);
+  await view.put("Поиск навыков", "отчёт");
+  expect(view.field("отчёт-BB")).toBeTruthy();
+  expect(view.text()).toContain("нет в BB");
+  expect(view.text()).toContain("Источник: BB");
+  expect(view.all("a").find(link => link.textContent === "Открыть навыки BB")?.getAttribute("href"))
+    .toBe("/plugins/skill-library/library");
+  await expand(false);
+  names = ["отчёт-BB", "отчёт-проекта"];
+  await expand(true);
+  expect(view.field("отчёт-проекта")).toBeTruthy();
+
+  await view.put("Обязанности роли", "Черновик владельца");
+  names = ["отчёт-BB", "отчёт-проекта", "отчёт-новый"];
+  await view.click("Обновить");
+  expect(view.field("отчёт-новый")).toBeTruthy();
+  expect(view.field<HTMLTextAreaElement>("Обязанности роли").value).toBe("Черновик владельца");
+  expect(reads.at(-1)).toEqual(["отчёт-BB", "отчёт-проекта", "отчёт-новый"]);
+});
+
+
+it("показывает инструменты BB отдельной группой и сохраняет выбранное имя", async () => {
+  const double = portDouble();
+  const saved: unknown[] = [];
+  const selected = { skills: [], servers: [] };
+  double.port.roleDetails = async () => ({
+    roleId: "r1", currentVersion: {
+      roleId: "r1", name: "Исполнитель", department: "mechanicus", permissions: ["task.view"],
+      version: 3, hash: "test-hash", duties: "", instructions: "", selected, bridge: ["removed_"],
+    },
+    selected, versions: [], typicalDuties: [], skills: [], servers: [], serversAvailable: true,
+    bridgeTools: [{ name: "sql_query", pluginId: "sql", pluginName: "SQL" }],
+  });
+  double.port.saveRole = async input => { saved.push(input); return ok("r1", 4); };
+  const view = await show(double);
+  await view.tab("Роли");
+  act(() => view.all('[data-part="list"] button')[0]!.click());
+  await settle();
+  act(() => { (view.all('[data-part="role-resource-catalog"]')[0] as HTMLDetailsElement).open = true; });
+  expect(view.text()).toContain("Инструменты BB");
+  expect(view.text()).toContain("нет в BB");
+  expect(view.text()).toContain("Выбрано: 1");
+  await view.put("Поиск инструментов BB", "SQL");
+  await view.toggle("sql_query");
+  await view.click("Сохранить роль");
+  expect(saved).toEqual([{ roleId: "r1", expectedVersion: 3, duties: "", instructions: "", selected, bridge: ["removed_", "sql_query"] }]);
+});
+
+
+it.each([
+  ["toolset_workspace_unavailable", "BB не подготовил рабочую копию"],
+  ["toolset_claude_unavailable", "Claude Code недоступен на машине"],
+  ["toolset_tracked_settings", "Файл настроек Claude Code отслеживается системой контроля версий"],
+  ["toolset_path_conflict", "Путь для настроек или навыка уже занят"],
+  ["toolset_settings_invalid", "Локальные настройки Claude Code не удалось прочитать"],
+  ["toolset_not_ignored", "Правила исключений не скрывают файлы набора"],
+  ["toolset_budget_exhausted", "Истёк общий срок подготовки набора"],
+  ["toolset_preparation_failed", "Не удалось подготовить набор на машине"],
+])("объясняет запуск с полным набором при %s", async (reason, phrase) => {
+  const double = portDouble();
+  const selected = { skills: [], servers: [] };
+  double.port.roleDetails = async () => ({
+    roleId: "r1", currentVersion: {
+      roleId: "r1", name: "Исполнитель", department: "mechanicus", permissions: ["task.view"],
+      version: 3, hash: "test-hash", duties: "", instructions: "", selected,
+    },
+    selected, versions: [], typicalDuties: [], skills: [], servers: [], serversAvailable: true,
+    latestToolset: { state: "full", missing: [], reason },
+  });
+  double.port.saveRole = async () => ok("r1", 4);
+  const view = await show(double);
+  await view.tab("Роли");
+  act(() => view.all('[data-part="list"] button')[0]!.click());
+  await settle();
+  const status = view.all('[data-part="role-toolset-status"]')[0]?.textContent;
+  expect(status).toContain("Последняя карточка запущена с полным набором");
+  expect(status).toContain(phrase);
+});
+
 it.each(["Сохранить поверх", "Взять новую"])("при конфликте сохраняет черновик до явного выбора «%s»", async (label) => {
   const double = portDouble();
   const v1 = { roleId: "r1", name: "Исполнитель", department: "mechanicus", permissions: ["task.view"],
@@ -1347,4 +1486,26 @@ it("после выхода из черновика останавливает �
   expect(view.text()).toContain("Проба выполняется");
   await view.click("Остановить пробу");
   expect(requests[1]).toEqual({ cancelTrialId: "probe" });
+});
+
+it("после успешной карточки показывает причину прежнего полного набора как историю", async () => {
+  const double = portDouble();
+  const selected = { skills: [], servers: [] };
+  double.port.roleDetails = async () => ({
+    roleId: "r1", currentVersion: {
+      roleId: "r1", name: "Исполнитель", department: "mechanicus", permissions: ["task.view"],
+      version: 3, hash: "test-hash", duties: "", instructions: "", selected,
+    },
+    selected, versions: [], typicalDuties: [], skills: [], servers: [], serversAvailable: true,
+    latestToolset: { state: "selected", missing: ["пример"] },
+    previousToolsetReason: "toolset_budget_exhausted",
+  });
+  double.port.saveRole = async () => ok("r1", 4);
+  const view = await show(double);
+  await view.tab("Роли");
+  act(() => view.all('[data-part="list"] button')[0]!.click());
+  await settle();
+  const status = view.all('[data-part="role-toolset-status"]')[0]?.textContent;
+  expect(status).toContain("Причина предыдущего пуска с полным набором · Истёк общий срок подготовки набора");
+  expect(status).toContain("В последней карточке отсутствовали: пример");
 });

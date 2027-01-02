@@ -1,3 +1,4 @@
+import { rememberRetrySource } from "../../storage/uncertain-card-launch.ts";
 import { currentSpecialist, moveSpecialistAttempt } from "../../storage/pipeline-specialist.ts";
 // К8 (T1575, contract.md, стык 1): упавшая работа карточки снова ждёт пуска — прежняя попытка закрыта, заведена новая, ещё не
 // отправленная. Пускает её шаг по общим пределам; сам надзор никого не пускает.
@@ -66,7 +67,7 @@ export function stopStrays(tx: Tx, campaignId: string, now: number): void {
 }
 
 /** Прежний тред гасится раньше нового пуска: хост мог бы сам повторить его ход, и по карточке работали бы двое. */
-function queueStop(tx: Tx, work: Pick<Work, "attempt" | "node" | "thread">, now: number, again = ""): void {
+export function queueStop(tx: Tx, work: Pick<Work, "attempt" | "node" | "thread">, now: number, again = ""): void {
   if (work.thread === null) return;
   enqueue(tx, {
     id: `stop-${work.attempt}${again}`, kind: "thread.stop", effectClass: "idempotent", payload: { threadId: work.thread },
@@ -138,6 +139,7 @@ export function requeueWork(tx: Tx, deps: RequeueDeps, taskId: string, replaceme
     "INSERT INTO execution_attempt (id, task_id, assignment_id, attempt_no, node_id, host_id, fence_epoch, fence_attempt, execution_state, created_at, updated_at, created_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'queued', ?, ?, 'pipeline')",
     [id, taskId, assignmentId, no, work.node, work.host, work.fenceEpoch, work.fenceAttempt + 1, now, now],
   );
+  rememberRetrySource(tx, work.attempt, id, now);
   const refused = pin(tx, { now, actor: { kind: "system", id: "pipeline" }, correlationId: id, newId: deps.newId }, { taskId, assignmentId, attemptId: id });
   // Закрепление уже проверено выше: отказ здесь — ошибка, единица откатывается целиком.
   if (refused !== undefined) throw new Error("pipeline: исполнитель не закрепился за новой попыткой");

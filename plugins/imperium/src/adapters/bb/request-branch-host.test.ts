@@ -56,6 +56,37 @@ it("читает область по вершине Git без рабочей к
   });
 });
 
+it("для схемы читает точку создания копии и не включает соседнее слияние в её разницу", async () => {
+  await open();
+  const path = s.path("scheme-card");
+  await s.git(repo, "worktree", "add", "-b", "scheme-card", path, BRANCH);
+  await s.git(repo, "switch", BRANCH);
+  put(join(repo, "neighbor.go"), "package adjacent\n");
+  await s.git(repo, "add", "neighbor.go");
+  await s.git(repo, "commit", "-m", "Соседняя карточка");
+  const neighbor = await s.git(repo, "rev-parse", "HEAD");
+  put(join(path, "own.go"), "package own\n");
+  await s.git(path, "add", "own.go");
+  await s.git(path, "commit", "-m", "Сдача");
+  const candidate = await s.git(path, "rev-parse", "HEAD");
+  const origin = await s.git(path, "rev-parse", "HEAD^");
+  put(join(path, "loose.go"), "package loose\n");
+  expect(await host().experimental_call("schemeGraphBasis", { repository: repo, request: "run-1", path })).toEqual({
+    ok: true, base: origin, paths: ["loose.go", "own.go"], added: ["loose.go", "own.go"],
+  });
+  expect(await host().experimental_call("schemeGraphBasis", { repository: repo, request: "run-1", path, head: candidate })).toEqual({
+    ok: true, base: origin, paths: ["own.go"], added: ["own.go"],
+  });
+  await s.git(path, "merge", "--no-edit", BRANCH);
+  const merged = await s.git(path, "rev-parse", "HEAD");
+  expect(await host().experimental_call("schemeGraphBasis", { repository: repo, request: "run-1", path, head: merged })).toEqual({
+    ok: true, base: origin, inherited: neighbor, paths: ["neighbor.go", "own.go"], added: ["own.go"],
+  });
+  expect(await host().experimental_call("schemeGraphBasis", { repository: repo, request: "run-1", base: origin, head: merged })).toEqual({
+    ok: true, base: origin, paths: ["neighbor.go", "own.go"], added: ["neighbor.go", "own.go"],
+  });
+});
+
 it("читает изменённые имена без анализа тестов, записи индекса и временных файлов", async () => {
   const test = "src/app.test.ts";
   put(join(repo, test), "it('проверяет', () => {});\n");

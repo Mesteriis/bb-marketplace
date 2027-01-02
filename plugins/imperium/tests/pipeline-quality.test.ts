@@ -291,11 +291,22 @@ it("двадцать строк автору сохраняют разные п�
       performance: { scenario: "замер", rule: "perf_noisy" } },
   ];
   const report_json = JSON.stringify({ ...decision.report, findings, blocked: [...staticFindings.map(({ id }) => id), "locale", "layer"] });
-  const reader = { all: () => [], get: <T>() => ({ report_json }) as T };
+  const reader = { all: <T>() => [{ report_json }] as T[], get: () => undefined };
   const rows = qualityFailureText(reader, { task_id: "task", round: 1, step: 0 }).split("\n");
   expect(rows).toHaveLength(20);
   expect(rows.join("\n")).toContain("ru.json — hello (ru): нет перевода");
   expect(rows.join("\n")).toContain("src/layer.ts:8 — core → host: node:fs");
   expect(rows.join("\n")).toContain("замер — Недостоверно: слишком большой разброс");
   expect(rows.at(-1)).toBe("Ещё замечаний: 9");
+});
+
+it.each([
+  ["web/src/live.test.tsx", true, "<anon@29:21>", "pass"], ["web/src/live.tsx", false, "<anon@29:21>", "fail"],
+  ["web/src/live.test.tsx", true, "<anon@29:21>.helper", "fail"],
+] as const)("выросшая функция в %s: тест (%s), %s → %s", (file, isTest, name, outcome) => {
+  const block = (lines: number) => ({ name, line: 29, endLine: 28 + lines, complexity: 1 });
+  const snapshot = fixture(1);
+  const result = decidePipelineQuality(core, step, { ...snapshot, changed: [{ path: file, previous: null, status: "M" }],
+    files: [{ ...snapshot.files[0]!, path: file, isTest, base: { lines: 200, symbols: [block(166)] }, head: { lines: 201, symbols: [block(167)] } }] }, []);
+  expect(result.outcome).toBe(outcome);
 });

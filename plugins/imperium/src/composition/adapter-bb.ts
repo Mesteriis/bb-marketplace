@@ -5,6 +5,8 @@ import { startRoleObservation } from "../adapters/bb/role-observation.ts";
 // объявляются над уже зарегистрированными операциями.
 import { ideasCreation } from "../adapters/bb/ideas-creation.ts";
 import { graphToolOnMachine } from "../adapters/bb/code-graph/tool-machine.ts";
+import { createLiveEvidence } from "../adapters/bb/live-evidence.ts";
+import { readLiveAttempt } from "../core/storage/live-store.ts";
 import type { Prepared } from "../adapters/bb/rpc.ts";
 import { registerTransports } from "../adapters/bb/transports.ts";
 import type { Participant } from "../adapters/bb/imperium-start.ts";
@@ -36,7 +38,7 @@ export const transportsSection: Participant = {
       environmentPending: () => environmentDiagnostics().pending, builtin: pipelineSeed.refusal, forecasts: pipelineForecastReader(context),
     }, {
       "profile.validate": trial, "profile.trial": trial,
-      "attempt.start": launch, "check.run": check, "task.accept": check, "profile.publish": modelCatalog.execute,
+      "attempt.start": launch, "check.run": check, "task.accept": check, "profile.publish": modelCatalog.execute, "project.scheme.compose": modelCatalog.execute,
       // Отдача в работу и продолжение публикуют профили (нужен каталог моделей); отдача ещё читает автора из git.
       "pipeline.run.create": freshen(linked.prepareIdeas(pipelineAuthor.prepare(context, modelCatalog.execute, (id) => ideasCreation.observed(id)?.bbProjectId))),
       "pipeline.run.start": freshen(pipelineAuthor.prepare(context, modelCatalog.execute)),
@@ -47,6 +49,6 @@ export const transportsSection: Participant = {
       "pipeline.run.pause": pipelineAccept.settling(context, context.application.execute),
       "pipeline.run.return": pipelineAccept.settling(context, context.application.execute),
       "role.resources.set": roleCatalog.prepare(context), "role.save": roleCatalog.prepare(context), "role.copy": roleCatalog.prepare(context), "pipeline.create": modelCatalog.execute, "pipeline.save": modelCatalog.execute,
-    }, graphToolOnMachine(context));
+    }, graphToolOnMachine(context), { readAttempt: readLiveAttempt, evidence: createLiveEvidence(context.storage.uow) });
   },
 };

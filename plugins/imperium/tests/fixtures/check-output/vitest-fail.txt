@@ -1,0 +1,29 @@
+
+ RUN  v5.1.2 /work
+
+ ❯ example.test.mjs (3 tests | 1 failed | 1 skipped) 8ms
+   ❯ outer (1)
+     ❯ inner (1)
+       × mismatch 5ms
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  example.test.mjs > outer > inner > mismatch
+AssertionError: expected 2 to be 3 // Object.is equality
+
+- Expected
++ Received
+
+- 3
++ 2
+
+ ❯ example.test.mjs:1:309
+
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  1 failed | 1 passed | 1 skipped (3)
+   Start at  15:52:05
+   Duration  416ms (transform 57%, import 22%, tests 15%, worker 6%)

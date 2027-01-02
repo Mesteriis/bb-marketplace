@@ -3,9 +3,12 @@ import type { RequirementEvidence, RequirementRow, RunRequirements } from "../..
 import { now, reasons, states, steps } from "../i18n/ru/pipeline.ts";
 import type { Card, PipelinePort, ProofCommit, Snapshot } from "./port.ts";
 import { readWithin } from "./live.ts";
+import { LiveEvidence } from "./live-evidence.tsx";
 
 const labels = {failed:"Не сделано", unchecked:"Не проверено", fulfilled:"Выполнено"};
 const order = {failed:0, unchecked:1, fulfilled:2};
+const uncheckedLive = (row: RequirementRow) => row.state === "unchecked" && (row.level === "запуск" || row.level === "окно");
+const orderOf = (row: RequirementRow) => uncheckedLive(row) ? -1 : order[row.state];
 const why = {
   work_pending:"Работа продолжается", waiting_owner:"Ждёт решения", host_unavailable:"Не смог запуститься тест",
   proof_missing:"Нет подтверждения", facts_unavailable:"Нет сведений", candidate_failed:"Проверка выявила ошибку",
@@ -79,7 +82,7 @@ function currentStep(card:Card, cards:Card[]){
   return ["№"+card.no,card.holder?.roleTitle,states[card.state],next && "следующий шаг — "+next].filter(Boolean).join(" · ");
 }
 
-export function Requirements({data,pick,read,focus,reload}:{reload?:()=>void;data:Snapshot;pick:PickProof;read:ReadCommit;focus?:string}){
+export function Requirements({data,pick,read,liveShot,focus,reload}:{reload?:()=>void;data:Snapshot;pick:PickProof;read:ReadCommit;liveShot?:PipelinePort["liveShot"];focus?:string}){
   const root=useRef<HTMLDivElement>(null);
   const {requirements:req,run,cards}=data;
   useLayoutEffect(()=>{
@@ -108,18 +111,18 @@ export function Requirements({data,pick,read,focus,reload}:{reload?:()=>void;dat
       {req.mode==="snapshot" && req.resultHead && <><small>Итог</small><Commit runId={run.runId} proof={{sha:req.resultHead,proofKey:"summary:result"}} read={read}/></>}
       {req.mode==="snapshot" && req.checkedHead && <><small>Проверена сборка</small><Commit runId={run.runId} proof={{sha:req.checkedHead,proofKey:"summary:checked"}} read={read}/></>}
     </div>
-    {[...req.rows].sort((a,b)=>order[a.state]-order[b.state]).map(row=>{
+    {[...req.rows].sort((a,b)=>orderOf(a)-orderOf(b)).map(row=>{
       const active=cards.find(c=>c.cardId===row.focusCardId);
       return <details key={row.id} data-requirement={row.id}>
         <summary style={{whiteSpace:"normal",maxWidth:"100%",paddingBlock:4}}>
-          <strong>{row.id} · {labels[row.state]}</strong> — {row.title}
-          {row.state!=="fulfilled" && <span> · {why[row.reason]}{row.observation && " · "+row.observation}</span>}
+          <strong>{row.id} · {uncheckedLive(row) ? "Не проверено вживую" : labels[row.state]}</strong> {row.level && <span style={{color:"var(--muted-foreground)"}}>· {row.level} </span>}— {row.title}
+          {row.state!=="fulfilled" && <span> · {row.reasonText ?? why[row.reason]}{!row.live && row.observation && " · "+row.observation}</span>}
           {active && <span> · {currentStep(active,cards)}</span>}
         </summary>
         <div style={{padding:"4px 12px 10px",borderLeft:"2px solid var(--border)"}}>
           {row.check && <p>Проверка — {row.check}</p>}
           {row.expected && <p>Ожидалось — {row.expected}</p>}
-          {row.state==="fulfilled" && <p>{row.observation ?? why[row.reason]}</p>}
+          {row.live ? <LiveEvidence row={row.live} runId={run.runId} read={liveShot} /> : row.state==="fulfilled" && <p>{row.observation ?? row.reasonText ?? why[row.reason]}</p>}
           <div className="ip-actions">{cards.filter(c=>row.cardIds.includes(c.cardId)).map(c=>
             <button key={c.cardId} onClick={()=>pick(row.id,c)}>№{c.no} · {c.title}</button>)}</div>
           {row.evidence.map(e=><div className="ip-actions" key={e.proofKey+":"+e.sha}>

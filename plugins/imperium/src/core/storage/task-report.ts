@@ -14,6 +14,7 @@ export interface Report {
   /** Слова исполнителя; `null` — не написал. */
   readonly summary: string | null;
   readonly diagnosis?: Diagnosis;
+  readonly architectureReason?: string;
 }
 
 const LAST = "SELECT e.payload_json AS payload FROM event e JOIN task t ON t.id = ? WHERE e.action = 'result.report' AND e.result = 'ok' " +
@@ -26,6 +27,7 @@ export function lastTaskReport(reader: SqlReader, taskId: string): Report | unde
 }
 
 export function parseStoredReport(payload: string): Report {
-  const { result, summary, diagnosis } = JSON.parse(payload) as { result: string; summary?: string | null; diagnosis?: Diagnosis };
-  return { result, summary: summary ?? null, ...(diagnosis === undefined ? {} : { diagnosis }) };
+  const { result, summary, diagnosis, architectureReason } = JSON.parse(payload) as Report;
+  return { result, summary: summary ?? null, ...(diagnosis === undefined ? {} : { diagnosis }),
+    ...(typeof architectureReason === "string" ? { architectureReason } : {}) };
 }

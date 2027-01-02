@@ -15,6 +15,7 @@ export function definitionCommand(d: Definition): Draft {
     title: s.title.trim(),
     kind: s.kind,
     ...(s.kind === "owner" && s.decision !== undefined ? { decision: s.decision } : {}),
+    ...(s.kind === "owner" && s.live ? { live: { ...serialize(s.live), returns: s.live.returns, card_minutes: s.live.cardMinutes } } : {}),
     ...(s.kind === "fanout" && s.source !== undefined ? { source: s.source } : {}),
     roles: s.roles.map(serialize),
     permission_mode: s.permissionMode,
@@ -40,7 +41,13 @@ export function definitionCommand(d: Definition): Draft {
 export function problemOf(s: Stage) {
   if (s.verify.some(invalidQuality)) return issues.quality_range;
   if (!s.title.trim()) return t.required;
-  if (s.kind === "owner") return;
+  if (s.kind === "owner") {
+    if (!s.live) return;
+    const { roleId, model, returns, cardMinutes } = s.live;
+    if (!roleId || !model.modelId || !model.providerId) return t.missing;
+    if (!Number.isInteger(returns) || returns < 0 || returns > 10 || !Number.isInteger(cardMinutes) || cardMinutes < 1 || cardMinutes > 1440) return t.range;
+    return;
+  }
   const budget = s.changeBudget;
   if (budget && (!Number.isInteger(budget.maxFiles) || budget.maxFiles < 1 || budget.maxFiles > 100_000 ||
     !Number.isInteger(budget.maxLines) || budget.maxLines < 1 || budget.maxLines > 10_000_000)) return t.scopeInvalid;

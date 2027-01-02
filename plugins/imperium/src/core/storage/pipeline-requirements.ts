@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { evidenceLevel } from "../domain/live.ts";
 import type { RequirementsParse, RequirementsRevision } from "../domain/pipeline-requirements.ts";
 import { cleanerOf } from "./sanitizer.ts";
 import type { SqlReader } from "./sql-port.ts";
@@ -33,12 +34,12 @@ export function markRequirementsRun(tx: Tx, runId: string, by: Stamp): void {
 const Revision = z.object({ taskId: z.string(), round: z.number().int().positive(), head: z.string(), path: z.string(), fileHash: z.string() });
 const Item = z.object({
   id: z.string(), title: z.string(), check: z.string().nullable(), expected: z.string().nullable(), notes: z.array(z.string()),
-  missing: z.array(z.enum(["check", "expected"])),
+  level: evidenceLevel.optional(), missing: z.array(z.enum(["check", "expected"])),
 });
 const Edition = z.object({ revision: Revision, result: z.discriminatedUnion("ok", [
   z.object({ ok: z.literal(true), items: z.array(Item), assumptions: z.array(z.string()).optional() }),
-  z.object({ ok: z.literal(false), code: z.enum(["missing_requirements", "empty_requirements", "duplicate_requirement", "untitled_requirement", "product_choice_invalid", "product_choice_unapplied"]),
-    ids: z.array(z.string()).optional() }),
+  z.object({ ok: z.literal(false), code: z.enum(["missing_requirements", "empty_requirements", "duplicate_requirement", "untitled_requirement", "invalid_level", "product_choice_invalid", "product_choice_unapplied"]),
+    ids: z.array(z.string()).optional(), detail: z.string().optional() }),
 ]) });
 
 export function readRequirementsEdition(reader: SqlReader, runId: string, head: Head) {
@@ -57,8 +58,8 @@ export function saveRequirementsEdition(tx: Tx, runId: string, revision: Require
   const cleaner = cleanerOf(tx);
   const ids = result.ok ? result.items.map((item) => item.id) : result.ids ?? [];
   for (const id of ids) cleaner?.literal(id);
-  const safe = result.ok && cleaner ? { ok: true, items: result.items.map(({ id, missing, ...text }) => ({
-    id, missing, ...cleaner.record(text),
+  const safe = result.ok && cleaner ? { ok: true, items: result.items.map(({ id, level, missing, ...text }) => ({
+    id, missing, ...(level === undefined ? {} : { level }), ...cleaner.record(text),
   })), ...(result.assumptions ? { assumptions: cleaner.text(result.assumptions) } : {}) } : result;
   insertOnce(tx, editionKey(runId, revision), JSON.stringify({ revision, result: safe }), by);
 }

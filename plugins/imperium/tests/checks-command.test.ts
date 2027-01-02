@@ -2,11 +2,13 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { shownMark } from "../src/core/application/shown-mark.ts";
 import { actionSubjects } from "../src/core/application/permissions/vocab.ts";
+import { failedCommands } from "../src/core/orchestration/pipeline/commands.ts";
 import { createSanitizer } from "../src/core/context/sanitizer.ts";
 import type { CheckObservation, CommandRun } from "../src/core/ports/file-check.ts";
 import { readCriteriaState, readLastRun, taskEvidenceView } from "../src/core/quality/check-store.ts";
 import { evidenceCompleteProjection } from "../src/core/quality/index.ts";
 import { acceptanceOperations, SCOPE, withHistory } from "./support/acceptance-kit.ts";
+import { renderCheckFixture } from "./support/check-digest.ts";
 import { checkWorld } from "./support/check-host.ts";
 import { OWNER } from "./support/ops-kit.ts";
 
@@ -135,6 +137,66 @@ describe("check.run с командами", () => {
     expect(stored).not.toContain(value);
     expect(stored.endsWith("DEPLOY_TOKEN=[redacted]\npassword: [redacted]\nPASS ab\n")).toBe(true);
     expect(stored.length).toBeLessThanOrEqual(4000);
+  });
+
+  it("итог и хвост очищены до записи, включая секрет на границе", async () => {
+    w.close();
+    const secret = "sample-only-secret-for-checks";
+    w = checkWorld({ sanitizer: createSanitizer(() => [{ ref: "", value: secret }, { ref: "", value: "X7aQ" }]) });
+    ready();
+    const digest = {
+      tool: "vitest", unit: "tests" as const, passed: 8331, failed: 4, skipped: 0, warnings: null, hidden: 0, lines: 15,
+      failures: [
+        { name: `имя ${secret}`, text: `ожидалось 2: ${secret}` },
+        { name: "граница", text: "Первая строка\nЗапись осталась целой\n" + "x".repeat(3949) + "sample-only-sec" },
+        { name: "z".repeat(285) + "sample-only-sec", text: "Безопасная ошибка" },
+        { name: "Ещё в выводе:", text: "secret-for-checks" + "x".repeat(966) + "\nБезопасный хвост" },
+      ],
+      more: ["a".repeat(285) + "sample-only-sec"],
+    };
+    w.host.commands[COMMAND] = { exitCode: 0, tail: `Черновик ${secret}\nМетка доX7aQпосле\nГотово`, digest };
+    expect(await w.verify()).toMatchObject({ status: "ok" });
+    expect(results()).toEqual([{ result: "pass", reason: null, proven: 1 }]);
+    const item = read((rd) => readLastRun(rd, "t1"))!.items[0];
+    expect(item).toMatchObject({ exitCode: 0, tail: "Черновик [redacted]\nМетка до[redacted]после\nГотово", digest: {
+      passed: 8331, failed: 4, failures: [
+        { name: "имя [redacted]", text: "ожидалось 2: [redacted]" },
+        { name: "граница", text: expect.stringContaining("Запись осталась целой") },
+        { name: "[Обрезанное имя скрыто]", text: "Безопасная ошибка" },
+        { name: "Ещё в выводе:", text: expect.stringContaining("Безопасный хвост") },
+      ], more: ["[Обрезанное имя скрыто]"],
+    } });
+    const [stored] = w.k.rows("SELECT digest_json, tail FROM check_command_output");
+    expect(JSON.stringify(stored)).not.toContain("sample-only-sec");
+    expect(JSON.stringify(stored)).not.toContain("secret-for-checks");
+    expect(JSON.stringify(item)).not.toContain("sample-only-sec");
+    w.host.commands[COMMAND] = { exitCode: 1, tail: "Конец вывода", digest };
+    w.host.state = `git:${"b".repeat(40)}:${"0".repeat(64)}`;
+    expect(await w.verify()).toMatchObject({ status: "ok" });
+    expect(w.k.uow.run((tx) => tx.run(`INSERT INTO pipeline_check
+      (task_id,step,round,run_id,commit_sha,started_at,finished_at,outcome,created_at,updated_at,created_by)
+      SELECT 't1',0,1,run_id,'head',1,2,'fail',1,1,'seed' FROM check_run WHERE task_id='t1' AND run_no=2`))).toMatchObject({ ok: true });
+    const note = read((rd) => failedCommands(rd, "t1", 0, 1, renderCheckFixture));
+    expect(note).toContain("имя [redacted]\nожидалось 2: [redacted]");
+    expect(note).not.toContain("sample-only-sec");
+    expect(note).not.toContain("secret-for-checks");
+  });
+
+  it("записывает оба целых края дополнительного вывода, скрывая обрывки строк", async () => {
+    w.close();
+    w = checkWorld({ sanitizer: createSanitizer(() => [{ ref: "", value: "begin-secret-end" }]) });
+    ready();
+    const text = "Причина\n" + "x".repeat(980) + "begin-secret"
+      + "\n[Часть вывода пропущена]\n"
+      + "secret-end" + "x".repeat(982) + "\nКонец";
+    w.host.commands[COMMAND] = { exitCode: 1, tail: "", digest: {
+      tool: "vitest", unit: "tests", passed: 0, failed: 1, skipped: 0, warnings: null, hidden: 0, lines: 20,
+      failures: [{ name: "Ещё в выводе:", text }], more: [],
+    } };
+    expect(await w.verify()).toMatchObject({ status: "ok" });
+    expect(read(rd => readLastRun(rd, "t1"))!.items[0].digest?.failures).toEqual([
+      { name: "Ещё в выводе:", text: "Причина\n[Часть вывода пропущена]\nКонец" },
+    ]);
   });
 
   it("повтор той же команды, пока первая идёт, присоединяется к ней: команда проекта запускается один раз", async () => {

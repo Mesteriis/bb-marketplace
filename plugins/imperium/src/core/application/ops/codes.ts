@@ -18,6 +18,7 @@ export const OPERATION_ERROR_CODES = [
   // P3B-09
   "project_not_found", "project_anchor_invalid", "binding_exists", "binding_bound_elsewhere", "binding_not_active", "node_not_bindable",
   "repo_facts_unavailable", "repo_facts_stale", "repo_identity_unavailable", "repo_mismatch", "base_commit_unavailable", "project_name_invalid",
+  "scheme_map_required", "scheme_already_running",
   "project_busy", "introduction_unavailable", "introduction_binding_lost", "inventory_too_large", "git_unavailable", "no_commits", "too_many_files",
   // P5-09: отказ привязки и отказы переходов контракта P5-03
   "project_not_bound", "owner_required", "draft_exists", "immutable_revision", "requirement_conflict", "history_invalid",

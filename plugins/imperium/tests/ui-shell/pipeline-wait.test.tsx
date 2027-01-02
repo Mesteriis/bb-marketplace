@@ -11,6 +11,23 @@ import { click, mount, unmountAll } from "./owner-rpc-kit.tsx";
 
 afterEach(unmountAll);
 
+it.each([true, false])("после предела живой приёмки повтор доступен только при наличии стадии исправления (%s)", async available => {
+  Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+  const send = vi.fn().mockResolvedValue(true);
+  const data = { cards: [], stages: [{ key: "build", kind: "fanout", title: "Сделать", state: "current" }],
+    run: { runId: "live", rev: 9, state: "waiting_owner", now: { kind: "working" }, waiting: {
+      reason: "returns_exceeded", params: { cause: "live", ...(available ? { retryStage: "build" } : {}) }, actions: ["repeat", "stop"],
+    } },
+  } as unknown as Snapshot;
+  mount(<Board data={data} busy={false} send={send} back={vi.fn()} />);
+  const buttons = Array.from(document.querySelectorAll<HTMLButtonElement>(".ip-wait button"));
+  expect(buttons.map(button => button.textContent)).toEqual(available ? ["Повторить", "Остановить"] : ["Остановить"]);
+  if (available) {
+    await click(buttons[0]);
+    expect(send).toHaveBeenCalledExactlyOnceWith({ name: "pipeline.run.repeat", scope: { campaign: "live" }, expectedRev: 9, payload: { stage_key: "build" } });
+  }
+});
+
 it("при потерянной привязке показывает только остановку и не ищет файл вопросов", async () => {
   Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
   const send = vi.fn().mockResolvedValue(true);
@@ -37,6 +54,48 @@ it("помечает несверенный итог и удерживает о�
   expect(pane.textContent).toContain("Итог не сверен. Дождитесь сверки с репозиторием.");
   expect(Array.from(pane.querySelectorAll("button:disabled"), button => button.textContent))
     .toEqual(["Принять и влить", "Принять, ветку оставить"]);
+});
+
+it("показывает разницу прямо при выборе приёмки, без отдельного вопроса", async () => {
+  Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+  const send = vi.fn();
+  const data = { cards: [], stages: [], run: { runId: "r", rev: 9, state: "waiting_owner", now: { kind: "working" },
+    waiting: { reason: "result_ready", params: {}, actions: ["accept_merge", "accept_keep"] },
+    schemeProposal: { ids: ["block:api"], reasons: { "block:api": "Отделяем маршрутизацию" }, conflicts: [], diff: {
+      blocks: { added: [], removed: [], changed: [{
+        before: { key: "api", title: "Приём", purpose: "", parts: [] },
+        after: { key: "api", title: "Веб-вход", purpose: "", parts: [] },
+      }] }, rules: { added: [], removed: [], changed: [] },
+    } },
+  } } as unknown as Snapshot;
+  mount(<Board data={data} busy={false} send={send} back={vi.fn()} />);
+  const pane = document.querySelector(".ip-wait")!;
+  const summary = Array.from(pane.querySelectorAll("summary")).find(item => item.textContent === "Изменения архитектурной схемы");
+  expect(summary).toBeDefined();
+  await click(summary);
+  expect(summary?.parentElement?.hasAttribute("open")).toBe(true);
+  expect(Array.from(pane.querySelectorAll("li dt"), node => node.textContent)).toEqual(["Было", "Стало", "Причина"]);
+  expect(Array.from(pane.querySelectorAll("li dd"), node => node.textContent)).toEqual(["Приём", "Веб-вход", "Отделяем маршрутизацию"]);
+  expect(Array.from(pane.querySelectorAll("button:enabled"), button => button.textContent))
+    .toEqual(["Принять и влить", "Принять, ветку оставить"]);
+  expect(document.querySelector("dialog")).toBeNull();
+  expect(send).not.toHaveBeenCalled();
+});
+
+it("на завершённой заявке называет блок, из-за которого принятая схема сохранилась", async () => {
+  Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+  const data = { cards: [], stages: [], run: { runId: "r", rev: 9, state: "done", result: "merged", now: { kind: "working" },
+    waiting: null, schemeProposal: { ids: [], conflicts: [{ place: "block:api", title: "Веб-вход" }], diff: {
+      blocks: { added: [], removed: [], changed: [] }, rules: { added: [], removed: [], changed: [] },
+    } },
+  } } as unknown as Snapshot;
+  mount(<Board data={data} busy={false} send={vi.fn()} back={vi.fn()} />);
+  const summary = Array.from(document.querySelectorAll("summary")).find(item => item.textContent === "Изменения архитектурной схемы");
+  expect(summary).toBeDefined();
+  await click(summary);
+  expect(summary?.parentElement?.querySelector('[role="status"]')?.textContent)
+    .toBe("Схема оставлена без изменений из-за конфликта · Веб-вход");
+  expect(document.querySelector(".ip-wait")).toBeNull();
 });
 
 it.each([
@@ -147,6 +206,23 @@ function action(host: HTMLElement, label: string) {
   expect(button, label).toBeDefined();
   return act(async () => button!.click());
 }
+
+it("после исчерпания возвратов причина видна раньше отчёта автора", () => {
+  Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+  const data = {
+    run: { runId: "r", rev: 1, title: "Заявка", state: "running" }, stages: [],
+    cards: [{ cardId: "c", no: 1, title: "Требования API", state: "waiting_owner", holder: null, rev: 2,
+      after: [], blocks: [], steps: [], returns: { used: 2, limit: 2 }, waiting: {
+        cardId: "c", reason: "returns_exceeded", actions: ["repeat"], params: {
+          cause: "plan", detail: "В разделе «Существенный выбор» нет ссылки на R9",
+          authorReport: "Подготовил описание всех вариантов",
+        },
+      } }],
+  } as unknown as Snapshot;
+  mount(<Board data={data} busy={false} send={vi.fn()} back={vi.fn()}/>);
+  const question = document.querySelector(".ip-question");
+  expect(question?.textContent).toMatch(/Исчерпан лимит возвратов.*Существенный выбор.*Отчёт автора.*Подготовил описание всех вариантов/s);
+});
 
 it("в вопросе после последнего захода открывается тред специалиста без текущего держателя", async () => {
   Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
@@ -261,7 +337,9 @@ it.each(["running", "paused", "waiting_owner"])("answers only the waiting card i
     ] as const) {
       const next = view(13, 9);
       next.cards[0]!.waiting!.reason = reason;
+      if (reason === "thread_failed") next.cards[0]!.waiting!.params = { launch_issue: "unreadable" };
       await act(async () => root.render(<Board data={next} busy={false} send={send} back={vi.fn()} />));
+      if (reason === "thread_failed") expect(host.textContent).toContain("BB не отдаёт список тредов. Империум продолжит проверять запуск.");
       await action(host, label);
       expect(host.querySelector("dialog textarea")).toBeNull();
       expect(host.querySelector("dialog p")?.textContent).toContain(explanation);
@@ -949,4 +1027,102 @@ it("при неизвестном исходе окно продолжает п�
   expect(document.querySelector(".ip-question")?.textContent).toContain("На вопрос ответили. Отправка вашего ответа не подтверждена.");
   expect(document.querySelector<HTMLTextAreaElement>(".ip-question textarea[readonly]")?.value).toBe("Ответ из окна");
   expect(answerInteraction).toHaveBeenCalledTimes(1);
+});
+
+it("открывает только замечания выбранной карточки и сворачивает закрытые", async () => {
+  Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+  const data = {
+    run: { runId: "r", rev: 9, state: "running", now: { kind: "working" }, waiting: null },
+    stages: [], cards: [{
+      cardId: "work", no: 3, kind: "work", title: "Работа", state: "work", rev: 7, round: 2,
+      after: [], blocks: [], steps: [], returns: { used: 1, limit: 3 },
+    }],
+  } as unknown as Snapshot;
+  const findings = vi.fn(async () => [
+        { no: 1, round: 1, step: 0, place: "api.ts:12", problem: "Не тот код", need: "Вернуть 200", state: "fixed", note: "Исправлено в ответе" },
+        { no: 3, round: 2, step: 1, place: "store.ts:8", problem: "Теряются данные", need: "Сохранить запись", state: "open", note: null },
+        { no: 2, round: 1, step: 0, place: "index.ts:4", problem: "Лишний импорт", need: "Убрать", state: "withdrawn", note: "Импорт нужен" },
+  ] as const);
+  const { host } = mount(<Board data={data} busy={false} send={vi.fn()} back={vi.fn()} reviewFindings={findings} />);
+  expect(findings).not.toHaveBeenCalled();
+  await click(host.querySelector<HTMLButtonElement>('article[data-pipe-card="work"] > button'));
+  expect(findings).toHaveBeenCalledExactlyOnceWith("r", "work");
+  const detail = host.querySelector('[aria-label="Замечания ревью"]')!;
+  expect(detail).not.toBeNull();
+  const collapsed = detail.querySelector("details")!;
+  expect(collapsed.open).toBe(false);
+  expect(collapsed.querySelector("summary")?.textContent).toBe("Закрытые замечания · 2");
+  expect(detail.querySelector("ul")?.textContent).toContain("№3 · Открыто");
+  expect(detail.querySelector("ul")?.textContent).not.toContain("№1");
+  await click(collapsed.querySelector("summary"));
+  expect(collapsed.open).toBe(true);
+  expect(Array.from(detail.querySelectorAll("li em"), item => item.textContent))
+    .toEqual(["№3 · Открыто", "№1 · Исправлено", "№2 · Снято"]);
+  expect(Array.from(detail.querySelectorAll("li code"), item => item.textContent)).toEqual(["store.ts:8", "api.ts:12", "index.ts:4"]);
+  expect(detail.textContent).toContain("Сохранить запись");
+  expect(detail.textContent).toContain("Импорт нужен");
+  expect(Array.from(collapsed.querySelectorAll("small"), item => item.textContent))
+    .toEqual(["Что исправить:", "Ответ:", "Что исправить:", "Ответ:"]);
+});
+
+it.each([
+  ["preexisting", "Падало до заявки"],
+  ["fail", "Проверка проекта не пройдена"],
+  ["unavailable", "Проверка проекта не выполнена"],
+  ["pass", "Проверка проекта пройдена"],
+] as const)("на приёмке показывает исход команды проекта %s", (outcome, title) => {
+  Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+  const data = { cards: [], stages: [], run: { runId: "r", rev: 9, state: "waiting_owner", now: { kind: "working" },
+    waiting: { reason: "result_ready", params: {}, actions: ["accept_merge"] },
+    projectCheck: { command: "make check", source: "Makefile: check", outcome,
+      candidate: { head: "abc", exitCode: 7, summary: "Код 7", changedPaths: ["src/index.ts"],
+        ...(outcome === "unavailable" ? { unavailable: "Нет программы" } : {}),
+      },
+      ...(outcome === "preexisting" ? { baseline: { head: "def", exitCode: 8, summary: "Код 8" } } : {}),
+    },
+  } } as unknown as Snapshot;
+  const { host } = mount(<Board data={data} busy={false} send={vi.fn()} back={vi.fn()}/>);
+  const pane = host.querySelector(".ip-wait")!;
+  expect(pane.textContent).toContain(title);
+  expect(pane.textContent).toContain("make check");
+  expect(pane.textContent).toContain("Команда меняет файлы: src/index.ts");
+  if (outcome === "preexisting") {
+    expect(Array.from(pane.querySelectorAll('section[aria-label="Проверка проекта"] dt'), row => row.textContent))
+      .toEqual(["После изменений", "До заявки"]);
+    expect(Array.from(pane.querySelectorAll('section[aria-label="Проверка проекта"] dd pre'), row => row.textContent))
+      .toEqual(["Код 7", "Код 8"]);
+  }
+  if (outcome === "unavailable") expect(pane.textContent).toContain("Нет программы");
+  expect(pane.querySelector(".ip-primary:enabled")?.textContent).toBe("Принять и влить");
+});
+
+it.each([
+  [2, 3, "Находки вне заявки: в бэклоге 2, сверх предела 3."],
+  [0, 3, "Находки вне заявки: в бэклоге 0, сверх предела 3."],
+  [0, 0, null],
+] as const)("в приёмке показывает находки вне заявки (%s, %s)", (created, omitted, expected) => {
+  const data = { cards: [], stages: [], run: { runId: "r", rev: 9, state: "waiting_owner", now: { kind: "working" },
+    waiting: { reason: "result_ready", params: {}, actions: ["accept_merge"] }, outsideReview: { created, omitted },
+  } } as unknown as Snapshot;
+  const { host } = mount(<Board data={data} busy={false} send={vi.fn()} back={vi.fn()}/>);
+  const line = Array.from(host.querySelectorAll(".ip-wait p")).find(p => p.textContent?.startsWith("Находки вне заявки"));
+  expect(line?.textContent ?? null).toBe(expected);
+});
+
+it("показывает команды правил и ведёт из приёмки к сведениям нужного проекта", async () => {
+  Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+  const data = { cards: [], stages: [], run: { runId: "r", projectId: "p", rev: 9, state: "waiting_owner", now: { kind: "working" },
+    waiting: { reason: "result_ready", params: {}, actions: ["accept_merge"] },
+    ruleChecks: [{ command: "make lint", ids: ["rule-a"], source: "Правило проекта", outcome: "preexisting",
+      candidate: { head: "abc", exitCode: 7, summary: "Сбой собранной версии" },
+      baseline: { head: "def", exitCode: 8, summary: "Сбой исходной версии" } }],
+    ruleOffers: [{ id: "rule-b", text: "Проверять работу без сети" }],
+  } } as unknown as Snapshot;
+  const openProjectDetails = vi.fn();
+  const { host } = mount(<Board data={data} busy={false} send={vi.fn()} back={vi.fn()} openProjectDetails={openProjectDetails}/>);
+  const pane = host.querySelector(".ip-wait")!;
+  expect(pane.querySelector('[aria-label="Команды правил проекта"]')?.textContent).toContain("Сбой исходной версии");
+  expect(pane.textContent).toContain("Предложено правило: Проверять работу без сети");
+  await click(Array.from(pane.querySelectorAll("button")).find(button => button.textContent === "Сведения проекта"));
+  expect(openProjectDetails).toHaveBeenCalledExactlyOnceWith("p");
 });

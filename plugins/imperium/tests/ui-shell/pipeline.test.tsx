@@ -115,7 +115,8 @@ it("opens a run from the real shell, updates from RPC and sends one command per 
   }
   const port = pipelinePort(
     {
-      async call(method) {
+      async call(method, input) {
+        if ((input as { findingsFor?: string } | undefined)?.findingsFor) return { ok: true, value: [] };
         return { ok: true, value: view(method) };
       },
     },

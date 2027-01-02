@@ -68,13 +68,15 @@ function rankedFindings(path: string, metric: SymbolMetric, limit: number, curre
 }
 
 function symbolFindings(file: File, limits: Settings["limits"], byLanguage: Settings["byLanguage"]): Candidate[] {
-  const { base, head, language, path, isNew } = file;
+  const { base, head, language, path, isNew, isTest } = file;
   if (head.symbols === null || (!isNew && !base?.symbols)) return [];
   const previous = byName(base?.symbols ?? []);
   const override = language === "other" ? undefined : byLanguage[language]?.complexity;
   const maximum = { complexity: override ?? limits.complexity, function_lines: limits.functionLines };
   return [...byName(head.symbols)].flatMap(([name, group]) => SYMBOL_METRICS.flatMap((metric) => {
     const limit = maximum[metric];
+    // Безымянная функция верхнего уровня в тестах — это блок describe: его длина говорит о числе тестов, а не о сложности.
+    if (isTest && metric === "function_lines" && /^<anon@\d+:\d+>$/u.test(name)) return [];
     return limit === null ? [] : rankedFindings(path, metric, limit, group, previous.get(name) ?? []);
   }));
 }

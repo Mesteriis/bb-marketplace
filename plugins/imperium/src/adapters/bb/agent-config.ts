@@ -24,7 +24,10 @@ import { cleanerOf } from "../../core/storage/sanitizer.ts";
 import type { SqlReader } from "../../core/storage/sql-port.ts";
 import { CHANGE_CLASSIFY_TOOL, changeClassificationOffered } from "./pipeline-change-tool.ts";
 import { graphConfiguration, type CodeGraphToolSource } from "./code-graph-tool.ts";
+import { ARCHITECTURE_TOOL, architectureOffered } from "./architecture-tool.ts";
 import { IDEA_TOOL, ideaOffered } from "./idea-tool.ts";
+import { liveOffered, type ReadLiveAttempt } from "./live-access.ts";
+import { LIVE_TOOL } from "./live-contract.ts";
 import type { TransportsContext } from "./imperium-start.ts";
 import type { ToolOperation } from "./tools.ts";
 
@@ -102,7 +105,7 @@ function mainMessage(reader: SqlReader, run: PipelineRun): string {
 }
 
 export function registerAgentConfiguration(context: TransportsContext,
-  auxiliary: { idea: boolean; classify: boolean; codeGraph?: CodeGraphToolSource; codeGraphReady?: () => boolean } = { idea: true, classify: true },
+  auxiliary: { idea: boolean; classify: boolean; architecture?: boolean; live?: ReadLiveAttempt | undefined; codeGraph?: CodeGraphToolSource; codeGraphReady?: () => boolean } = { idea: true, classify: true },
 ): void {
   context.bb.agents.configure((thread) => {
     const metadata = ImperiumMetadataFromHostSchema.parse({ pluginMetadata: thread.pluginMetadata, providerId: thread.provider.id });
@@ -113,13 +116,17 @@ export function registerAgentConfiguration(context: TransportsContext,
       : undefined;
     const graphOffer = graphConfiguration(context, auxiliary.codeGraph, thread);
     const graph = auxiliary.codeGraphReady?.() === false ? undefined : graphOffer;
-    const instructions = [mainRules(context, thread, action), graph?.instructions].filter(Boolean).join("\n");
+    const live = auxiliary.live ? liveOffered(context, auxiliary.live, thread) : undefined;
+    const liveInstructions = live && `Для живой приёмки используй ${LIVE_TOOL} с head=${live.head}: запускай сервер только через start. После starting проверяй готовность действием wait, после ready используй act и заверши stop. Передавай {PORT} в команде, если в ней указан порт. Используй пробные данные. Боевые системы, внешние адреса, платежи и рассылки запрещены.`;
+    const instructions = [mainRules(context, thread, action), graph?.instructions, liveInstructions].filter(Boolean).join("\n");
     return {
       tools: [
         ...toolOperations(allowedActions(context, thread)).map((name) => EXECUTOR_TOOLS[name as ToolOperation]),
         ...(auxiliary.idea && ideaOffered(context, thread) ? [IDEA_TOOL] : []),
         ...(classify ? [CHANGE_CLASSIFY_TOOL] : []),
         ...(graph ? [graph.tool] : []),
+        ...(auxiliary.architecture && architectureOffered(context, thread) ? [ARCHITECTURE_TOOL] : []),
+        ...(live ? [LIVE_TOOL] : []),
       ],
       skills: [],
       ...(instructions ? { instructions } : {}),

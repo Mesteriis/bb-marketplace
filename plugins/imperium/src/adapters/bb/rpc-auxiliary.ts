@@ -8,10 +8,13 @@ import { stopAwaited } from "../../core/orchestration/stop/address.ts";
 import { stopSought } from "../../core/orchestration/stop/request-stop.ts";
 import { previousThread, stopConfirmed, stopRefused } from "../../core/orchestration/stop/refusals.ts";
 import { z } from "zod";
-import { resourceName } from "../../core/domain/role-resources.ts";
+import { resourceName, sameServer, serverKey } from "../../core/domain/role-resources.ts";
+import { roleToolsetOf } from "../../core/domain/role-versions.ts";
+import { ROLE_CODE_GRAPH } from "../../core/domain/role-toolset-defaults.ts";
 import { latestRevision, readRole, readSource } from "../../core/storage/profiles.ts";
 import { readRoleSelection } from "../../core/storage/role-resources.ts";
-import { readRoleCatalog } from "./role-catalog.ts";
+import { roleProjectSkill } from "../../core/storage/role-toolset-read.ts";
+import { readBridgeTools, readRoleCatalog, roleCatalogProject } from "./role-catalog.ts";
 import { createHostsAdapter } from "./hosts.ts";
 import { approvalLevel } from "../../core/application/assurance/levels.ts";
 import { ownerSessionContext, type OwnerSessionDeps } from "../../core/application/assurance/owner-session.ts";
@@ -55,7 +58,11 @@ import type { createLaunchGate } from "./launch-gate.ts";
 import { backupList, backupRpc, readStorageSizes } from "./rpc-backup.ts";
 import { exportRpc } from "./rpc-export.ts";
 import { codeGraphSettingsRpc } from "./rpc-code-graph-settings.ts";
+import { projectSchemeRpc } from "./rpc-project-scheme.ts";
+import { projectRulesRpc } from "./rpc-project-rules.ts";
+import { projectPassportRpc } from "./rpc-project-passport.ts";
 import { projectMapRpc } from "./rpc-project-map.ts";
+import { liveShotRpc } from "./rpc-live-shot.ts";
 import { requestDeletionRpc } from "./rpc-request-delete.ts";
 import { importRpc } from "./rpc-import.ts";
 import { createConfirmRpc } from "./rpc-confirm.ts";
@@ -161,7 +168,9 @@ function sections(context: TransportsContext, sources: Pick<ReadSources, "node" 
   // Вспомогательные вызовы регистрируются только в RPC одним перечнем с этим чтением.
   const pairs = { list: status.declared, counts: status.transports, auxiliary: [...AUXILIARY, ...BACKUP_STARTUP_RPC], warnings: status.transport_warnings };
   return {
-    start: () => start, pairs: () => pairs, hold: () => hold, node: () => node, environmentPending: sources.environmentPending,
+    start: nodeId => nodeId === context.nodeId && status.main_toolset_fallback
+      ? { ...start, mainToolsetFallback: status.main_toolset_fallback } : start,
+    pairs: () => pairs, hold: () => hold, node: () => node, environmentPending: sources.environmentPending,
     ownerProofEnabled: () => context.ownerProofEnabled, bootId: () => context.bootId,
     dispatcher: (nodeId) => nodeId === context.nodeId ? pipelineHealth(context) : null,
   };
@@ -306,13 +315,31 @@ function roleResourcesRead(context: TransportsContext, may: (reader: SqlReader, 
     const { roleId, projectId, versions } = parsed.data;
     const shown = (reader: SqlReader) => may(reader, "view.role_resources") && readRole(reader, roleId) !== undefined;
     if (!uow.read(shown)) return NOT_FOUND;
-    const catalog = await readRoleCatalog(context.bb.sdk, projectId, signal);
+    const sdk = context.bb.sdk;
+    const project = projectId ?? (versions === true ? await roleCatalogProject(sdk, signal) : undefined);
+    const [{ skillsAvailable, ...catalog }, bridgeTools] = await Promise.all([
+      readRoleCatalog(sdk, project, signal), versions === true ? readBridgeTools(sdk, signal) : undefined,
+    ]);
     return uow.read((reader) => {
       if (!shown(reader)) return NOT_FOUND;
       const resources = { roleId, selected: readRoleSelection(reader, roleId), ...catalog };
       if (versions !== true) return { ok: true, value: resources };
       const details = roleDetails(reader, roleId, (text) => cleanerOf(uow)?.text(text) ?? text);
-      return details === undefined ? NOT_FOUND : { ok: true, value: { ...resources, ...details, selected: details.currentVersion.selected } };
+      if (!details) return NOT_FOUND;
+      const projectSkill = projectId && (details.currentVersion.typicalRoleId ?? roleId) === "imperium-developer" ? roleProjectSkill(reader, context.nodeId, projectId) : undefined;
+      const { skills } = roleToolsetOf(details.currentVersion);
+      const available = new Set(catalog.skills.map(skill => skill.name));
+      const missing = skillsAvailable ? [...skills, ...(projectSkill && details.currentVersion.toolsetOrigin === "default" ? [projectSkill] : [])]
+        .filter(name => !available.has(name)) : undefined;
+      const selected = details.currentVersion.selected;
+      const legacyGraph = selected.servers.some(server => sameServer(server, ROLE_CODE_GRAPH));
+      const servers = legacyGraph && !catalog.servers.some(server => sameServer(server, ROLE_CODE_GRAPH))
+        ? [...catalog.servers, { ...ROLE_CODE_GRAPH, state: "ready" as const, selectable: true }]
+        : catalog.servers;
+      const missingServers = catalog.serversAvailable ? selected.servers.filter(pair => !servers.some(row => sameServer(row, pair))).map(serverKey) : undefined;
+      return { ok: true, value: { ...resources, ...details, servers, selected,
+        ...(projectSkill === undefined ? {} : { projectSkill }), ...(missing === undefined ? {} : { missing }),
+        ...(missingServers === undefined ? {} : { missingServers }), ...(bridgeTools === undefined ? {} : { bridgeTools }) } };
     });
   };
 }
@@ -397,7 +424,7 @@ export function createAuxiliaryRpc(
 ): Record<Name, RpcMethod> {
   const may: MayRead = (...args) => permitted(context, ...args);
   return {
-    ...signing(context), ...createConfirmRpc(context, ids), ...backupRpc(context), ...exportRpc(context), ...importRpc(context), ...requestDeletionRpc(context), ...projectMapRpc(context), "projects.code_graph": codeGraphSettingsRpc(context), ...workspaceReads(context), "view.diagnostics": diagnostics(context, sources, may, true),
+    ...signing(context), ...createConfirmRpc(context, ids), ...backupRpc(context), ...exportRpc(context), ...importRpc(context), ...requestDeletionRpc(context), "view.live_shot": liveShotRpc(context), ...projectMapRpc(context), ...projectPassportRpc(context), ...projectRulesRpc(context), "projects.scheme": projectSchemeRpc(context), "projects.code_graph": codeGraphSettingsRpc(context), ...workspaceReads(context), "view.diagnostics": diagnostics(context, sources, may, true),
     ...projectReads(context, projects), ...rosterReads(context, sources), ...headerReads(context, may), ...boardReads(context, sources), ...launchReads(context, sources),
     ...cardInteractionRpc(context, (reader, project) => permitted(context, reader, "view.run", ["task.view"], { project })),
     ...pipelineReads(context, (reader, name, project) => permitted(context, reader, name, ["task.view"], { project }), sources.models, sources.forecasts),

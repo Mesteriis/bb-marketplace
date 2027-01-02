@@ -12,7 +12,7 @@ const BRANCH = /standalone|single[-_ ]?node|isLocal|\blocalOnly\b/i;
 describe("единый путь запуска", () => {
   it("в исходниках dispatch нет ветвления по standalone/одному узлу", () => {
     const files = readdirSync(dir).filter((n) => n.endsWith(".ts") && !n.endsWith(".test.ts"));
-    expect(files.sort()).toEqual(["assignment-brief.ts", "attempt-progress.ts", "current-work.ts", "duplicate-guard.ts", "inbox-close.ts", "launch-config.ts", "launch-records.ts", "launch.ts", "message-correlation.ts", "meta-marks.ts", "open-rounds.ts", "payload-hash.ts", "profile-trial.ts", "read-failures.ts", "reconcile-driver.ts", "reconcile-policy.ts", "reconcile.ts", "registry.ts", "role-observation.ts", "seat-reads.ts", "spawn-flow.ts", "start-reads.ts", "thread-presence.ts"]);
+    expect(files.sort()).toEqual(["assignment-brief.ts", "attempt-progress.ts", "card-launch.ts", "card-retry-gate.ts", "current-work.ts", "duplicate-guard.ts", "inbox-close.ts", "launch-config.ts", "launch-records.ts", "launch.ts", "message-correlation.ts", "meta-marks.ts", "open-rounds.ts", "payload-hash.ts", "profile-trial.ts", "read-failures.ts", "reconcile-driver.ts", "reconcile-policy.ts", "reconcile.ts", "registry.ts", "role-observation.ts", "seat-reads.ts", "spawn-flow.ts", "start-reads.ts", "thread-presence.ts"]);
     for (const f of files) expect(BRANCH.test(stripComments(readFileSync(join(dir, f), "utf8"))), f).toBe(false);
   });
 

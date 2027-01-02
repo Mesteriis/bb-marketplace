@@ -78,6 +78,7 @@ function createHost(storageHost: StorageHost, options: HostOptions = {}) {
     async unload() {
       for (const hook of [...disposers].reverse()) await hook();
       disposers.length = 0;
+      events.unloadPlugin();
     },
   };
 }
@@ -161,6 +162,34 @@ const inboxRows = (h: Host) => sql(h).all<{ processed: number }>("SELECT process
 const event = (h: Host, name: string, threadId: string, updatedAt: number) => h.events.emit(name, { thread: { id: threadId, updatedAt } });
 
 describe("(1) порядок старта и свой тик", () => {
+  it("долгое чтение неизвестного пуска карточки не держит ready и прерывается выгрузкой", async () => {
+    const before = await seeded((uow, nodeId) => {
+      dispatch(uow, nodeId);
+      uow.run(tx => tx.run(`INSERT INTO pipeline_card(task_id,campaign_id,stage_key,kind,round,created_at,updated_at,created_by)
+        VALUES ('t1','c1','build','work',1,1,1,'seed')`));
+    });
+    const h = host(before.storageHost);
+    const original = h.bb.sdk.threads.list.bind(h.bb.sdk.threads);
+    let reading: AbortSignal | undefined;
+    let release!: () => void;
+    const held = new Promise<void>(resolve => { release = resolve; });
+    h.bb.sdk.threads.list = async args => {
+      if (args?.projectId !== "p1") return original(args);
+      reading = args.signal;
+      await held;
+      return [];
+    };
+    const startup = start(h);
+    try {
+      await vi.waitFor(() => expect(reading).toBeDefined());
+      let ready: string | undefined;
+      void startup.then(({ handle }) => { ready = handle.status().outcome; });
+      await vi.waitFor(() => expect(ready).toBe("ready"));
+      await h.unload();
+      expect(reading?.aborted).toBe(true);
+    } finally { release(); await startup; }
+  });
+
   it("имена событий зарегистрированы до сверки, исход ready, ждущая остановка уходит одним собственным тиком", async () => {
     const before = await seeded(stopIntent, RUNNING);
     const h = host(before.storageHost);
@@ -169,6 +198,8 @@ describe("(1) порядок старта и свой тик", () => {
       reconcile: {
         attempts: async (storage) => {
           seen.push([h.events.registrations.events(), h.calls("threads.stop")]);
+          await expect(h.events.emit("experimental_thread.settled", {})).resolves.toBe(5);
+          expect(h.calls("threads.stop")).toBe(0);
           await imperiumParts.reconcile.attempts(storage);
         },
         artifacts: imperiumParts.reconcile.artifacts,
@@ -180,6 +211,7 @@ describe("(1) порядок старта и свой тик", () => {
       "thread.idle", "thread.failed", "experimental_thread.settled", "interaction.pending", "thread.active", "thread.archived", "thread.deleted",
       "message.dispatched", "thread.active",
       "experimental_thread.settled", "interaction.pending", "thread.idle", "thread.failed",
+      "experimental_thread.settled",
       "experimental_thread.events",
       "thread.idle", "thread.failed", "experimental_thread.settled", "thread.archived", "thread.unarchived", "thread.deleted", "thread.created",
       "thread.active", "thread.idle", "thread.failed", "thread.archived", "thread.unarchived", "thread.deleted",
@@ -187,6 +219,9 @@ describe("(1) порядок старта и свой тик", () => {
       "experimental_thread.events", "experimental_thread.parentChanged", "experimental_thread.read", "experimental_thread.settled",
     ], 0]]);
     expect(handle.status()).toMatchObject({ outcome: "ready", mode: "normal", mode_held: [], steps: ["open_db", "migrate", "load_identity", "register_handlers", "reconcile"] });
+    expect(h.calls("threads.stop")).toBe(1);
+    await h.unload();
+    expect(await h.events.emit("experimental_thread.settled", {})).toBe(0);
     expect(h.calls("threads.stop")).toBe(1);
   });
 });
@@ -320,8 +355,8 @@ describe("(8) цикла тиков нет", () => {
   });
 });
 
-describe("(16) разрешённый сверкой повтор виден и сам не уходит (D843)", () => {
-  it("проход драйвера разрешает повтор: вызовов создания 0, намерение в pending, после события — один вызов", async () => {
+describe("(16) разрешённый сверкой повтор проходит ворота перед выдачей (D843)", () => {
+  it("выдача начинает свежую сверку, затем повтор сам уходит за два такта", async () => {
     const before = await seeded((uow, nodeId) => dispatch(uow, nodeId));
     vi.useFakeTimers();
     const h = host(before.storageHost);
@@ -340,11 +375,11 @@ describe("(16) разрешённый сверкой повтор виден и 
     expect(handle.status()).toMatchObject({ pending: 1 });
     expect(h.calls("threads.spawn")).toBe(0);
     expect(h.logs.filter((line) => line.includes("Сверка разрешила повтор запуска «d1»"))).toHaveLength(1);
-    vi.useRealTimers();
-    await event(h, "thread.idle", "th-nobody", 1);
-    await settle();
-    expect(h.calls("threads.spawn")).toBe(0);
     await handle.tick();
+    expect(h.calls("threads.spawn")).toBe(0);
+    await vi.advanceTimersByTimeAsync(2);
+    expect(h.calls("threads.spawn")).toBe(1);
+    await vi.advanceTimersByTimeAsync(60_000);
     expect(h.calls("threads.spawn")).toBe(1);
   });
 });
@@ -652,6 +687,23 @@ describe("исход запуска и проверка режима драйв�
 
 describe("строка о готовности", () => {
   const ready = (h: Host) => h.logs.filter((line) => line.startsWith("info:Империум готов"));
+
+  it("готовность запускает пробу Claude в фоне, её отказ не меняет готовность", async () => {
+    const h = host();
+    let reject!: (reason: Error) => void;
+    const probe = new Promise((_, no) => { reject = no; });
+    const call = vi.fn(() => probe);
+    Object.assign(h.bb, { hosts: { experimental_client: () => ({ call }) } });
+    Object.assign(h.bb.sdk.hosts, { list: async () => [{ id: "h1", status: "connected" }] });
+    const { handle } = await start(h);
+    await vi.waitFor(() => expect(call.mock.calls).toEqual([
+      ["warmClaudeProbe", {}, { hostId: "h1", signal: expect.any(AbortSignal) }],
+    ]));
+    expect(handle.status().outcome).toBe("ready");
+    reject(new Error("Claude недоступен"));
+    await settle();
+    expect(handle.status().outcome).toBe("ready");
+  });
 
   it("одна строка после ready: сколько намерений удержано и режим, без идентификаторов", async () => {
     const before = await seeded((uow) => expect(uow.run((tx) => void (enqueue(tx, { id: "q-send", kind: "thread.send", effectClass: "mutating", payload: { threadId: "th-own", text: "x" }, dedupeKey: "send:ready", createdAt: 1, createdBy: "seed" }), tx.run("UPDATE outbox SET attempts = 1 WHERE id = 'q-send'"))).ok).toBe(true));

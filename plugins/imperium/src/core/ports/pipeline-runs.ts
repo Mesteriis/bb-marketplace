@@ -1,5 +1,6 @@
 // К8 (T1575): записи прогона для операций заявки. Хранилище конвейера живёт в `orchestration`, а операции — в
 // `application`: между ними этот порт, связывает композиция.
+import type { SchemeConflict } from "../domain/scheme-proposal.ts";
 
 export type RunState = "backlog" | "running" | "paused" | "waiting_owner" | "stopped" | "done";
 
@@ -44,7 +45,7 @@ export interface ControlTarget {
 export type ControlAction =
   | { readonly kind: "cancel"; readonly task_id: string }
   | { readonly kind: "archive"; readonly task_id: string }
-  | { readonly kind: "renew"; readonly of: string; readonly round: number; readonly what: string | null }
+  | { readonly kind: "renew"; readonly of: string; readonly round: number; readonly what: string | null; readonly continuesStarted?: true }
   | { readonly kind: "extra"; readonly stage_key: string; readonly plan_key: string; readonly round: number; readonly what: string; readonly commands: readonly string[] }
   | { readonly kind: "note"; readonly task_id: string; readonly what: string }
   | { readonly kind: "unmark"; readonly task_id: string }
@@ -74,6 +75,7 @@ export interface PipelineRunsPort<Tx> {
   run(tx: Tx, campaignId: string): {
     readonly pipeline_id: string;
     readonly state: RunState;
+    readonly finish_started: 0 | 1;
     readonly rev: number;
     readonly wait_reason: string | null;
     readonly wait_params?: Readonly<Record<string, string | number>> | null;
@@ -87,6 +89,8 @@ export interface PipelineRunsPort<Tx> {
   start(tx: Tx, campaignId: string, by: RunStamp, author: RunAuthor): boolean;
   /** Пояснение владельца при «Отдать в работу»: уходит первым сообщением главного треда и в файл заявки. */
   explain(tx: Tx, campaignId: string, prompt: string, by: RunStamp): void;
+  finishStarted(tx: Tx, campaignId: string, by: RunStamp): void;
+  editWhileFinishing(tx: Tx, campaignId: string, by: RunStamp): void;
   pause(tx: Tx, campaignId: string, by: RunStamp): void;
   /**
    * Снимает причину ожидания: срок, предел карточек, подтверждение стадии. Из паузы с неснятым вопросом заявка возвращается
@@ -94,8 +98,8 @@ export interface PipelineRunsPort<Tx> {
    */
   waitsForSurvey(tx: Tx, campaignId: string): boolean;
   resume(tx: Tx, campaignId: string, by: RunStamp, note?: string): "running" | "waiting_owner" | "refused";
-  /** Итог принят: заявка закрыта, вопрос о ней снят. */
-  finish(tx: Tx, campaignId: string, result: "merged" | "branch_kept", by: RunStamp, shownHead?: string, commandId?: string): void;
+  /** Итог принят: заявка закрыта, вопрос снят. Конфликты схемы остаются для бэклога. */
+  finish(tx: Tx, campaignId: string, result: "merged" | "branch_kept", by: RunStamp, shownHead?: string, commandId?: string): readonly SchemeConflict[] | void;
   /** Останавливает заявку и называет живые попытки её карточек: остановить их — дело зовущего. */
   stop(tx: Tx, campaignId: string, by: RunStamp): readonly string[];
   /** Что сделать, чтобы вернуть заявку на стадию либо повторить её. Только чтения. */

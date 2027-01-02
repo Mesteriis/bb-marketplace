@@ -1,3 +1,5 @@
+import { parseCheckDigest, type CheckDigestRenderer } from "../../domain/check-digest.ts";
+import { checkNote } from "./check-note.ts";
 import type { SpecialistEvidence } from "../../ports/request-branch.ts";
 import type { SpecialistPacket } from "../../storage/pipeline-specialist.ts";
 import type { SqlReader } from "../../storage/sql-port.ts";
@@ -12,12 +14,28 @@ interface Cause {
 }
 
 function checks(reader: SqlReader, task: string, round: number) {
-  return reader.all<{ step: number; sha: string; command: string; exit: number | null; timedOut: number; tail: string }>(
+  return reader.all<{ step: number; sha: string; command: string; exit: number | null; timedOut: number; tail: string; legacyTail: string; durationMs: number; digestJson: string | null }>(
     `SELECT p.step, p.commit_sha AS sha, o.command, o.exit_code AS exit, o.timed_out AS timedOut,
-       substr(o.tail, -2000) AS tail FROM pipeline_check p JOIN check_command_output o ON o.run_id = p.run_id
+       o.tail, substr(o.tail, -2000) AS legacyTail, o.duration_ms AS durationMs, o.digest_json AS digestJson FROM pipeline_check p JOIN check_command_output o ON o.run_id = p.run_id
        WHERE p.task_id = ? AND p.round = ?
        ORDER BY CASE WHEN o.exit_code = 0 AND o.timed_out = 0 THEN 1 ELSE 0 END, p.step, o.rowid LIMIT 20`, [task, round],
-  ).map(({ tail, timedOut, ...row }) => row.exit === 0 && timedOut === 0 ? row : { ...row, timedOut, tail: tail || "Вывод не сохранён" });
+  );
+}
+
+type CheckRow = ReturnType<typeof checks>[number];
+type PackedCheck = ReturnType<typeof legacyCheck> | ReturnType<typeof compactCheck>;
+
+function legacyCheck({ tail: _tail, legacyTail, timedOut, durationMs: _duration, digestJson: _digest, ...row }: CheckRow) {
+  return row.exit === 0 && timedOut === 0 ? row : { ...row, timedOut, tail: legacyTail || "Вывод не сохранён" };
+}
+
+function compactCheck(row: CheckRow, render: CheckDigestRenderer, budget: number) {
+  const digest = parseCheckDigest(row.digestJson);
+  if (digest === undefined) return legacyCheck(row);
+  const { step, sha, command, exit, timedOut, durationMs, tail } = row;
+  const output = checkNote(render, { exitCode: exit, timedOut: timedOut === 1, durationMs, command, tail }, digest, budget,
+    text => JSON.stringify(text).length - 2);
+  return { step, sha, command, exit, timedOut, output };
 }
 
 function priorReturns(reader: SqlReader, task: string) {
@@ -47,7 +65,32 @@ const serialized = (data: unknown): string => JSON.stringify(data);
 const bounded = (text: string, chars: number): string =>
   text.length <= chars ? text : text.slice(0, Math.max(0, chars - 21)) + "\n[Фрагмент сокращён]";
 
-export function specialistPacket(reader: SqlReader, card: PipelineCard, cause: Cause, git: SpecialistEvidence, limit: number): SpecialistPacket | undefined {
+const RESULT_LIMIT = 3900;
+
+function packResults(reader: SqlReader, card: PipelineCard, render?: CheckDigestRenderer): string {
+  const { commands, ...facts } = results(reader, card);
+  if (render === undefined || !commands.some(({ digestJson }) => digestJson !== null)) {
+    return bounded(serialized({ commands: commands.map(legacyCheck), ...facts }), RESULT_LIMIT);
+  }
+  const packed: PackedCheck[] = [];
+  const smallFacts = serialized(facts).length <= 1350 ? facts : {
+    previousReturns: facts.previousReturns.slice(0, 1),
+    omittedFacts: true,
+  };
+  const output = (kept: number) => serialized({ commands: packed, ...smallFacts, omittedCommands: commands.length - kept });
+  for (const [i, row] of commands.entries()) {
+    const budget = RESULT_LIMIT - output(i).length - JSON.stringify(row.command).length - 170;
+    if (budget < 180) break;
+    packed.push(compactCheck(row, render, budget));
+    if (output(i + 1).length > RESULT_LIMIT) {
+      packed.pop();
+      break;
+    }
+  }
+  return output(packed.length);
+}
+
+export function specialistPacket(reader: SqlReader, card: PipelineCard, cause: Cause, git: SpecialistEvidence, limit: number, render?: CheckDigestRenderer): SpecialistPacket | undefined {
   const root = card.subject_task_id ?? card.task_id;
   const coverage = readAcceptedPlanCoverage(reader, card.campaign_id, root);
   const core = serialized({
@@ -59,8 +102,8 @@ export function specialistPacket(reader: SqlReader, card: PipelineCard, cause: C
     stop: "Один заход в области исходной карточки. Изменения критериев, приёмка, публикация и расширение бюджета запрещены.",
     ...(cause.reason === "quality" && cause.step !== undefined ? { quality: qualityFailureText(reader, { task_id: card.task_id, round: card.round, step: cause.step }) } : {}),
   });
-  const result = serialized(results(reader, card));
+  const result = packResults(reader, card, render);
   if (core.length > 4200 || card.head_commit === null) return undefined;
-  const facts = [core, bounded(result, 3900), bounded(git.diff, 7900 - core.length)].filter(Boolean).join("\n");
+  const facts = [core, result, bounded(git.diff, 7900 - core.length)].filter(Boolean).join("\n");
   return { schema: 1, cause: cause.reason, ...(cause.step === undefined ? {} : { step: cause.step }), head: card.head_commit, runHead: git.runHead, base: git.base, facts };
 }

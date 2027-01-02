@@ -1,3 +1,5 @@
+import { RuleDetails } from "./rule-details.tsx";
+import { PassportDetails } from "./passport-details.tsx";
 import { MapAutoRefresh } from "./map-auto-refresh.tsx";
 import { IntroduceDialog } from "./introduce-dialog.tsx";
 import type { IntroductionFlags } from "../../core/domain/introduction.ts";
@@ -98,7 +100,7 @@ export function BindingDetails({ t, port, store, projectId, binding, tabIndex, l
   const [introduce, setIntroduce] = useState<IntroductionFlags>();
   const { read, again } = useCommit(port, store, projectId, bindingId);
   return (
-    <span data-part="details">
+    <div data-part="details">
       <Binding t={t} binding={binding} />
       {read.kind === "loading" ? <span role="status">{t("common.loading")}</span> : null}
       {read.kind === "failed" ? (
@@ -114,6 +116,8 @@ export function BindingDetails({ t, port, store, projectId, binding, tabIndex, l
         </>
       ) : null}
       {port.campaigns === undefined ? null : <Campaigns t={t} port={port} store={store} projectId={projectId} tabIndex={tabIndex} />}
+      {port.passport && <PassportDetails key={projectId} t={t} port={port.passport} store={store} projectId={projectId} tabIndex={tabIndex}/>}
+      {port.rules && <RuleDetails key={projectId} t={t} port={port.rules} store={store} projectId={projectId} tabIndex={tabIndex}/>}
       {local && port.mapSettings && binding.state === "active" && binding.refState === "ok" &&
         <MapAutoRefresh key={projectId} t={t} projectId={projectId} settings={port.mapSettings} tabIndex={tabIndex} />}
       {local && port.introduce !== undefined && binding.state === "active" && binding.refState === "ok" && (
@@ -124,6 +128,6 @@ export function BindingDetails({ t, port, store, projectId, binding, tabIndex, l
             existing={{ projectId, bindingId, bbProjectId: binding.bbProjectId, flags: introduce }} />}
         </>
       )}
-    </span>
+    </div>
   );
 }

@@ -202,7 +202,7 @@ const handlerOf = (def: OperationDef | ProtectedDef | CheckedDef, action: Permis
 
 // Пуск знакомства делегирован из команды привязки установленному конвейеру.
 const INTRODUCTION_START_ERRORS = [
-  "inventory_too_large", "introduction_unavailable", "profile_unavailable", "catalog_unavailable", "executor_not_attested",
+  "inventory_too_large", "introduction_unavailable", "scheme_already_running", "profile_unavailable", "catalog_unavailable", "executor_not_attested",
   "host_unknown", "host_required", "role_not_found", "rights_outside_template", "profile_not_found",
   "profile_archived", "revision_not_draft", "revision_mismatch", "model_unavailable", "validation_failed",
   "grant_expand_required", "grant_mismatch",

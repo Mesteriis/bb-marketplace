@@ -18,7 +18,7 @@ const words = (text: string) => text.trim().split(/\s+/);
 const CATALOG = words(`
   freeze_new launch.unfreeze request_stop revoke_authority
   task.create task.update task.transition task.assign task.handoff task.accept task.pause task.resume task.cancel task.archive task.dependency_replace
-  task.dependency_add task.estimate.set task.estimate.get project.bind project.unbind project.introduce view.filter view.history view.search context.request
+  task.dependency_add task.estimate.set task.estimate.get project.bind project.unbind project.introduce project.scheme.compose view.filter view.history view.search context.request
   change.create change.analyze change.decide question.ask question.answer result.report review.request review.verify review.reject
   campaign.pause campaign.resume campaign.finish backup.run backup.verify export.run
   profile.create profile.clone profile.edit profile.validate profile.publish profile.archive profile.export profile.import profile.trial
@@ -53,7 +53,7 @@ const PENDING: Readonly<Record<string, string>> = Object.fromEntries(Object.entr
 const HANDLED = words(`
   freeze_new launch.unfreeze request_stop
   task.create task.update task.transition task.assign task.accept task.pause task.resume task.cancel task.archive task.dependency_replace
-  task.dependency_add task.estimate.set task.estimate.get project.bind project.unbind project.introduce view.filter view.history view.search context.request result.report change.create change.analyze change.decide question.answer
+  task.dependency_add task.estimate.set task.estimate.get project.bind project.unbind project.introduce project.scheme.compose view.filter view.history view.search context.request result.report change.create change.analyze change.decide question.answer
   review.request review.verify review.reject
   campaign.pause campaign.resume campaign.finish campaign.create profile.create profile.edit profile.validate profile.publish profile.archive profile.trial attempt.start effects.release criteria.modify check.run node.admit_local role.create role.resources.set role.save role.copy team.limits.set launch.settings.set
   pipeline.run.create pipeline.run.start pipeline.run.pause pipeline.run.resume pipeline.run.stop pipeline.run.accept pipeline.run.choose
@@ -65,7 +65,7 @@ const DECLARED_CLI = words(`freeze_new request_stop task.pause task.estimate.get
   campaign.pause pipeline.run.pause`);
 /** Подключено к панели (`connected.ts`), в порядке каталога. */
 const OPEN_RPC = words(`freeze_new launch.unfreeze request_stop task.create task.update task.transition task.assign task.accept task.cancel task.archive project.bind
-  project.unbind project.introduce view.filter view.history change.create change.analyze change.decide question.answer review.verify review.reject profile.create profile.edit profile.validate profile.publish profile.archive profile.trial campaign.create attempt.start
+  project.unbind project.introduce project.scheme.compose view.filter view.history change.create change.analyze change.decide question.answer review.verify review.reject profile.create profile.edit profile.validate profile.publish profile.archive profile.trial campaign.create attempt.start
   effects.release criteria.modify check.run node.admit_local role.create role.resources.set role.save role.copy team.limits.set launch.settings.set
   pipeline.run.create pipeline.run.start pipeline.run.pause pipeline.run.resume pipeline.run.stop pipeline.run.accept pipeline.run.choose
   pipeline.run.return pipeline.run.repeat pipeline.run.update pipeline.run.delete pipeline.run.delete.selected
@@ -99,7 +99,7 @@ describe("полнота схем (проверка 1; T1252 п.3)", () => {
   it("у каждой операции каталога есть схема, лишних нет", () => {
     expect(CATALOG.filter((name) => !Object.hasOwn(PAYLOAD_SCHEMAS, name))).toStrictEqual([]);
     expect(Object.keys(PAYLOAD_SCHEMAS).sort()).toStrictEqual([...CATALOG].sort());
-    expect(CATALOG).toHaveLength(96);
+    expect(CATALOG).toHaveLength(97);
   });
 
   it("каждая операция таблицы «операция → действие» есть в каталоге", () => {

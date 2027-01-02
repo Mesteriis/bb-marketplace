@@ -19,14 +19,14 @@ afterAll(disposeStorageHosts);
 const sorted = (list: readonly string[]) => [...list].sort();
 const words = (text: string) => text.trim().split(/\s+/);
 
-const RPC_OPERATIONS = words(`campaign.create task.create task.assign task.transition view.filter view.history project.bind project.introduce team.limits.set
+const RPC_OPERATIONS = words(`campaign.create task.create task.assign task.transition view.filter view.history project.bind project.introduce project.scheme.compose team.limits.set
   launch.settings.set node.admit_local freeze_new launch.unfreeze request_stop criteria.modify check.run attempt.start effects.release review.verify task.accept
   role.create role.resources.set role.save role.copy profile.create profile.edit profile.publish profile.archive profile.validate profile.trial review.reject task.update task.cancel task.archive project.unbind
   pipeline.run.create pipeline.run.start pipeline.run.pause pipeline.run.resume pipeline.run.stop pipeline.run.accept pipeline.run.choose
   pipeline.run.return pipeline.run.repeat pipeline.run.update pipeline.run.delete pipeline.run.delete.selected
   pipeline.create pipeline.save pipeline.copy pipeline.archive change.create change.analyze change.decide question.answer`);
 const RPC_AUXILIARY = words(`backup.list backup.make backup.restore export.list export.make import.begin import.chunk import.preview import.apply import.list import.read import.delete request.delete.preview request.delete.apply backup.startup backup.retry_startup owner.session.context owner.confirm.read owner.confirm.set view.workspace view.task view.attempt_observation view.journal
-  view.diagnostics view.profile_trial projects.list projects.candidates projects.inventory projects.ideas projects.map projects.map.delete projects.map.settings projects.code_graph view.roles view.models view.team view.attention view.board view.create_targets view.assign_options view.agents view.roster_options view.role_resources view.launch_gate view.runs view.run view.forecasts view.changes view.pipelines view.pipeline view.cards view.groups view.card_interactions pipeline.run.answer_interaction`);
+  view.diagnostics view.profile_trial projects.list projects.candidates projects.inventory projects.ideas projects.map projects.map.delete projects.map.settings projects.scheme projects.code_graph view.project.passport project.passport.set view.project.rules project.rule.save view.roles view.models view.team view.attention view.board view.create_targets view.assign_options view.agents view.roster_options view.role_resources view.launch_gate view.runs view.run view.live_shot view.forecasts view.changes view.pipelines view.pipeline view.cards view.groups view.card_interactions pipeline.run.answer_interaction`);
 /** Имена, под которыми агент видит инструменты; их же называет поручение исполнителю (P3D-10). */
 const TOOLS = ["imperium_result_report", "imperium_review_verify", "imperium_task_transition"];
 /** Исполнителю без поручения проверки вердикт не выдаётся (К5, T1575). */
@@ -43,9 +43,9 @@ describe("регистрации участка транспортов", () => {
   it("на хосте ровно подключённые пары и вспомогательные RPC", async () => {
     const t = await owned();
     expect(t.h.rpcNames()).toEqual(sorted([...RPC_OPERATIONS, ...RPC_AUXILIARY]));
-    // Отдельно от пар каталога регистрируются инструменты идей и классификации изменений.
-    expect(t.h.toolNames()).toEqual(["imperium_change_classify", "imperium_idea_add", ...TOOLS]);
-    expect(t.status().transports).toEqual({ rpc: 55, cli: 1, tool: 3 });
+    // Отдельно от пар каталога регистрируются схема, идеи, живая приёмка и классификация изменений.
+    expect(t.h.toolNames()).toEqual(["imperium_architecture", "imperium_change_classify", "imperium_idea_add", "imperium_live", ...TOOLS]);
+    expect(t.status().transports).toEqual({ rpc: 56, cli: 1, tool: 3 });
     expect(t.status().declared.map((pair) => `${pair.channel} ${pair.operation}`).sort()).toEqual(sorted([
       ...RPC_OPERATIONS.map((name) => `rpc ${name}`), "cli pipeline.run.pause", "tool result.report", "tool review.verify", "tool task.transition",
     ]));
@@ -65,7 +65,7 @@ describe("диагностика этого запуска (QA T1514)", () => {
   it("раздел «Регистрация» — объявленные пары и число по каналам", async () => {
     const t = await owned();
     const { pairs } = await read(t);
-    expect(pairs.counts).toEqual({ rpc: 55, cli: 1, tool: 3 });
+    expect(pairs.counts).toEqual({ rpc: 56, cli: 1, tool: 3 });
     expect(pairs.list.map((pair: { channel: string; operation: string }) => `${pair.channel} ${pair.operation}`).sort())
       .toEqual(sorted([...RPC_OPERATIONS.map((name) => `rpc ${name}`), "cli pipeline.run.pause", "tool result.report", "tool review.verify", "tool task.transition"]));
   });
@@ -133,6 +133,7 @@ describe("пары панели доходят до обработчика", () 
     "view.filter": () => ({ scope: { project: "p1" } }),
     "view.history": () => ({ scope: { task: "t1" } }),
     "project.introduce": () => ({ scope: { project: "p1" }, payload: { project_id: "p1", wishes: [], map: true, review: false } }),
+    "project.scheme.compose": () => ({ scope: { project: "p1" }, payload: {} }),
     "project.bind": (t) => ({ payload: { new_project_name: "web", node_id: meta(t.h, "node_id"), bb_project_id: "bb-web" }, expected_rev: 0 }),
     "team.limits.set": () => ({ payload: { executors: 2, reviewers: 1, expected: { executors: null, reviewers: null } } }),
     "launch.settings.set": () => ({

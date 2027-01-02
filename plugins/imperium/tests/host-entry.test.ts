@@ -14,7 +14,7 @@ import { REPO_REFUSALS, storedAddress } from "../src/core/application/projects/r
 import { createSandbox, type Sandbox } from "./support/p3c-repo-facts.ts";
 
 const ROOT = new URL("../", import.meta.url).pathname;
-const METHODS = ["collectRepoFacts", "openRequestBranch", "mergeIntoRequestBranch", "reserveRequestMerge", "mergeRequestResult", "requestResultMerged", "readProofCommit", "readProjectChoice", "prepareProductRepository", "putRequestFile", "checkRequestResult", "commitCardWork", "cardScope", "copyChanges", "readCopyChangedPaths", "inspectCardCopy", "tidyRequestRef", "tidyAttemptHead", "requestBranchAuthor", "requestBranchHead", "specialistEvidence", "requestBranchAhead", "runCheckCommand", "retryCheckCommands", "workspaceState", "workspaceHead", "restoreWorkspace", "qualityPerformanceCleanup", "qualityPerformancePlan", "qualityPerformance", "qualitySource", "qualityVet", "qualitySnapshot", "qualityRead", "qualityReadBatch", "qualityPaths", "verifyResultFiles", "readProjectInventory", "readProjectMapChanges"];
+const METHODS = ["collectRepoFacts", "openRequestBranch", "mergeIntoRequestBranch", "reserveRequestMerge", "mergeRequestResult", "requestResultMerged", "readProofCommit", "readProjectChoice", "prepareProductRepository", "putRequestFile", "checkRequestResult", "commitCardWork", "cardScope", "copyChanges", "readCopyChangedPaths", "schemeGraphBasis", "inspectCardCopy", "tidyRequestRef", "tidyAttemptHead", "requestBranchAuthor", "requestBranchHead", "specialistEvidence", "requestBranchAhead", "installChecker", "runCheckCommand", "retryCheckCommands", "cardCheckBase", "runBaselineCommand", "workspaceState", "workspaceHead", "restoreWorkspace", "qualityPerformanceCleanup", "qualityPerformancePlan", "qualityPerformance", "qualitySource", "qualityVet", "qualitySnapshot", "qualityRead", "qualityReadBatch", "qualityPaths", "verifyResultFiles", "readProjectInventory", "readProjectMapChanges"];
 const HOST_TEXT = readFileSync(join(ROOT, "host.ts"), "utf8");
 
 /** Все указатели модулей файла: статические и динамические, реэкспорты и импорты только типов. */
@@ -38,24 +38,26 @@ function graph(): { files: string[]; external: string[] } {
 
 describe("(1), (2): вход один, методы перечислены, своей логики нет", () => {
   it("контракт и обработчики — ровно перечисленные; сигналов и dispose нет", () => {
-    expect(Object.keys(entry.contract)).toEqual([...METHODS, "codeGraphInstall", "codeGraphBuild", "codeGraphQuery", "codeGraphForget", "codeGraphState"]);
-    expect(Object.keys(entry.handlers)).toEqual([...METHODS, "codeGraphInstall", "codeGraphBuild", "codeGraphState", "codeGraphForget", "codeGraphQuery"]);
+    expect(Object.keys(entry.contract)).toEqual([...METHODS, "codeGraphInstall", "codeGraphBuild", "codeGraphQuery", "codeGraphForget", "codeGraphState", "liveStart", "liveWait", "liveAct", "liveBeat", "liveStop", "warmClaudeProbe", "prepareRoleToolset", "roleToolsetCopyClean"]);
+    expect(Object.keys(entry.handlers)).toEqual([...METHODS, "codeGraphInstall", "codeGraphBuild", "codeGraphState", "codeGraphForget", "codeGraphQuery", "liveStart", "liveWait", "liveBeat", "liveAct", "liveStop", "prepareRoleToolset", "roleToolsetCopyClean", "warmClaudeProbe"]);
     expect(entry.experimental_signals).toBeUndefined();
     expect(entry.dispose).toBeUndefined();
   });
 
-  it("восемь импортов, один оператор export default, ничего чужого", () => {
+  it("двенадцать импортов, один оператор export default, ничего чужого", () => {
     expect(specifiers(join(ROOT, "host.ts"))).toEqual([
       "@get-bb/plugin-sdk/host", "./src/adapters/bb/check-commands-host.ts", "./src/adapters/bb/projects-repo-facts-host.ts",
       "./src/adapters/bb/quality-host.ts", "./src/adapters/bb/request-branch-host.ts", "./src/adapters/bb/project-map-git.ts",
       "./src/adapters/bb/code-graph/index.ts", "./src/adapters/bb/project-inventory.ts",
+      "./src/adapters/bb/live-contract.ts", "./src/adapters/bb/live-host.ts",
+      "./src/adapters/bb/role-toolset-contract.ts", "./src/adapters/bb/role-toolset-host.ts",
     ]);
     const source = ts.createSourceFile("host.ts", HOST_TEXT, ts.ScriptTarget.ES2022, true);
     const rest = source.statements.filter((node) => !ts.isImportDeclaration(node));
     expect(rest.map((node) => ts.isExportAssignment(node) && node.isExportEquals !== true)).toEqual([true]);
     // Выражение — литерал: фабрика без аргументов, то есть пределы и запуск git — карточки P3C-09.
     expect((rest[0] as ts.ExportAssignment).expression.getText(source).replace(/\s+/g, " ")).toBe(
-      "experimental_defineHostEntry({ contract: { ...repoFactsContract, ...requestBranchContract, ...checkCommandsContract, ...qualityHostContract, ...inventoryContract, ...projectMapGitContract, ...codeGraphContract }, handlers: { ...createRepoFactsHandlers(), ...createRequestBranchHandlers(), ...createCheckCommandHandlers(), ...createQualityHostHandlers(), ...inventoryHandlers, ...projectMapGitHandlers, ...codeGraphHandlers() }, })",
+      "experimental_defineHostEntry({ contract: { ...repoFactsContract, ...requestBranchContract, ...checkCommandsContract, ...qualityHostContract, ...inventoryContract, ...projectMapGitContract, ...codeGraphContract, ...liveHostContract, ...roleToolsetContract }, handlers: { ...createRepoFactsHandlers(), ...createRequestBranchHandlers(), ...createCheckCommandHandlers(), ...createQualityHostHandlers(), ...inventoryHandlers, ...projectMapGitHandlers, ...codeGraphHandlers(), ...createLiveHostHandlers(), ...roleToolsetHandlers }, })",
     );
     expect(HOST_TEXT).not.toMatch(/environment-probe|mcp|bridge/i);
   });
@@ -74,23 +76,30 @@ describe("(3): граф импорта host-входа — закрытый пе
   it("перечисленные файлы проекта, парсер TS, zod, модули SDK и встроенные модули Node", () => {
     const { files, external } = graph();
     expect(files).toEqual([
-      "host.ts", "src/adapters/bb/card-diff.ts", "src/adapters/bb/card-excludes.ts", "src/adapters/bb/card-service-files.ts", "src/adapters/bb/check-commands-host.ts",
-      "src/adapters/bb/check-previous-run.ts", "src/adapters/bb/check-processes.ts", "src/adapters/bb/check-workspace-restore.ts",
-      "src/adapters/bb/code-graph/ast-bro.ts", "src/adapters/bb/code-graph/file-lock.ts", "src/adapters/bb/code-graph/graphicle.ts", "src/adapters/bb/code-graph/index.ts",
-      "src/adapters/bb/code-graph/install.ts", "src/adapters/bb/code-graph/sandbox.ts", "src/adapters/bb/code-graph/scratch.ts", "src/adapters/bb/code-graph/snapshot.ts",
-      "src/adapters/bb/empty-repository.ts", "src/adapters/bb/product-repository.ts", "src/adapters/bb/project-code-ref.ts", "src/adapters/bb/project-inventory.ts", "src/adapters/bb/project-map-git.ts", "src/adapters/bb/projects-repo-facts-host.ts", "src/adapters/bb/quality-host.ts",
-      "src/adapters/bb/quality-layer-git.ts", "src/adapters/bb/quality-layer-paths.ts",
-      "src/adapters/bb/quality-performance-copy.ts", "src/adapters/bb/quality-performance-host.ts", "src/adapters/bb/quality-performance-policy.ts",
-      "src/adapters/bb/quality-performance-recovery.ts", "src/adapters/bb/quality-performance-tree.ts",
-      "src/adapters/bb/quality-policy-file.ts", "src/adapters/bb/quality-process-time.ts", "src/adapters/bb/quality-process.ts", "src/adapters/bb/quality-program.ts", "src/adapters/bb/quality-source-programs.ts", "src/adapters/bb/quality-source.ts", "src/adapters/bb/quality-vet.ts",
+      "assets/imperium-check.mjs", "host.ts", "src/adapters/bb/card-diff.ts", "src/adapters/bb/card-excludes.ts", "src/adapters/bb/card-service-files.ts",
+      "src/adapters/bb/check-command-steady.ts", "src/adapters/bb/check-commands-host.ts", "src/adapters/bb/check-previous-run.ts", "src/adapters/bb/check-processes.ts",
+      "src/adapters/bb/check-runner-host.ts", "src/adapters/bb/check-workspace-restore.ts", "src/adapters/bb/code-graph/ast-bro.ts",
+      "src/adapters/bb/code-graph/file-lock.ts", "src/adapters/bb/code-graph/graphicle.ts", "src/adapters/bb/code-graph/index.ts",
+      "src/adapters/bb/code-graph/install.ts", "src/adapters/bb/code-graph/sandbox.ts", "src/adapters/bb/code-graph/scratch.ts",
+      "src/adapters/bb/code-graph/snapshot.ts", "src/adapters/bb/empty-repository.ts", "src/adapters/bb/host-program.ts", "src/adapters/bb/live-contract.ts", "src/adapters/bb/live-host.ts", "src/adapters/bb/product-repository.ts",
+      "src/adapters/bb/project-code-ref.ts", "src/adapters/bb/project-inventory.ts", "src/adapters/bb/project-map-git.ts",
+      "src/adapters/bb/projects-repo-facts-host.ts", "src/adapters/bb/quality-host.ts", "src/adapters/bb/quality-layer-git.ts",
+      "src/adapters/bb/quality-layer-paths.ts", "src/adapters/bb/quality-performance-copy.ts", "src/adapters/bb/quality-performance-host.ts",
+      "src/adapters/bb/quality-performance-policy.ts", "src/adapters/bb/quality-performance-recovery.ts", "src/adapters/bb/quality-performance-tree.ts",
+      "src/adapters/bb/quality-policy-file.ts", "src/adapters/bb/quality-process-time.ts", "src/adapters/bb/quality-process.ts",
+      "src/adapters/bb/quality-program.ts", "src/adapters/bb/quality-source-programs.ts", "src/adapters/bb/quality-source.ts", "src/adapters/bb/quality-vet.ts",
       "src/adapters/bb/repo-config-policy.ts", "src/adapters/bb/request-branch-card.ts", "src/adapters/bb/request-branch-disk.ts",
-      "src/adapters/bb/request-branch-git.ts", "src/adapters/bb/request-branch-host.ts", "src/adapters/bb/request-branch-owner.ts", "src/adapters/bb/request-branch-tidy.ts",
-      "src/adapters/bb/request-result-check-host.ts", "src/adapters/bb/result-merge-window.ts", "src/adapters/bb/strict-json.ts", "src/adapters/bb/tester-disable-js.ts", "src/adapters/bb/tester-disable.ts",
-      "src/core/application/projects/repo-refusals.ts", "src/core/context/sensitive/scan.ts", "src/core/context/sensitive/value-ref.ts", "src/core/domain/card-scope-assessment.ts", "src/core/domain/card-scope.ts", "src/core/domain/code-graph.ts", "src/core/domain/introduction.ts", "src/core/domain/pipeline-checks.ts", "src/core/domain/pipeline-commands.ts",
-      "src/core/domain/quality-i18n.ts", "src/core/domain/quality-layers.ts", "src/core/domain/quality-performance.ts", "src/core/domain/service-paths.ts", "src/core/domain/test-files.ts",
-      "src/core/federation/protocol/canonical-json.ts", "src/core/ports/code-graph.ts", "src/core/ports/errors.ts", "src/core/ports/file-check.ts",
-      "src/core/ports/quality-measure.ts", "src/core/ports/repo-refusal.ts",
-      "src/core/quality/code-files.ts", "src/core/storage/sensitive-names.ts",
+      "src/adapters/bb/request-branch-git.ts", "src/adapters/bb/request-branch-host.ts", "src/adapters/bb/request-branch-owner.ts",
+      "src/adapters/bb/request-branch-tidy.ts", "src/adapters/bb/request-result-check-host.ts", "src/adapters/bb/result-merge-window.ts",
+      "src/adapters/bb/role-toolset-contract.ts", "src/adapters/bb/role-toolset-files.ts", "src/adapters/bb/role-toolset-host.ts", "src/adapters/bb/role-toolset-settings.ts",
+      "src/adapters/bb/strict-json.ts", "src/adapters/bb/tester-disable-js.ts", "src/adapters/bb/tester-disable.ts",
+      "src/core/application/projects/repo-refusals.ts", "src/core/context/sensitive/scan.ts", "src/core/context/sensitive/value-ref.ts",
+      "src/core/domain/card-scope-assessment.ts", "src/core/domain/card-scope.ts", "src/core/domain/check-digest.ts", "src/core/domain/check-outcome.ts",
+      "src/core/domain/code-graph.ts", "src/core/domain/introduction.ts", "src/core/domain/pipeline-check-words.ts", "src/core/domain/pipeline-checks.ts", "src/core/domain/pipeline-commands.ts", "src/core/domain/project-passport.ts",
+      "src/core/domain/quality-i18n.ts", "src/core/domain/quality-layers.ts", "src/core/domain/quality-performance.ts", "src/core/domain/role-resources.ts", "src/core/domain/role-toolset-defaults.ts", "src/core/domain/role-toolset.ts", "src/core/domain/service-paths.ts",
+      "src/core/domain/test-files.ts", "src/core/federation/protocol/canonical-json.ts", "src/core/ports/code-graph.ts", "src/core/ports/errors.ts",
+      "src/core/ports/file-check.ts", "src/core/ports/live.ts", "src/core/ports/quality-measure.ts", "src/core/ports/repo-refusal.ts", "src/core/quality/code-files.ts",
+      "src/core/storage/sensitive-names.ts",
     ]);
     const builtin = (name: string) => name.startsWith("node:") && builtinModules.includes(name.slice("node:".length));
     expect(external.filter((name) => !builtin(name))).toEqual(["@get-bb/plugin-sdk", "@get-bb/plugin-sdk/host", "@get-bb/plugin-sdk/process", "typescript", "zod"]);

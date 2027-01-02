@@ -16,6 +16,7 @@ import type { PipelineRunDeps } from "./pipeline-run.ts";
 import { proveScope } from "./scope.ts";
 import { parsePayload } from "./shared.ts";
 import { replacePipelineAssignment, taskCancel, taskCreate } from "./task.ts";
+import { launchWaitHasThread } from "../../storage/uncertain-card-launch.ts";
 
 /** Замечание уходит в поручение исполнителя: предел — чтобы поручение оставалось запускаемым. */
 const MAX_NOTE = 4_000;
@@ -41,7 +42,7 @@ const FROM: ReadonlySet<string> = new Set(["running", "paused", "waiting_owner"]
 
 export const CONTROL_STAGE_ERRORS = [
   "invalid_payload", "scope_required", "scope_mismatch", "campaign_not_found", "campaign_completed", "task_not_found", "transition_denied",
-  "run_state_conflict", "stage_not_found", "stage_ahead", "card_not_found", "card_not_waiting",
+  "run_state_conflict", "stage_not_found", "stage_ahead", "card_not_found", "card_not_waiting", "attempt_still_open",
   "profile_unavailable", "verifier_same_model", "frozen", "host_unknown", "host_required", "rights_outside_template",
   "executor_not_attested", "catalog_unavailable", "validation_failed", "grant_mismatch", "model_unavailable", "owner_required", INTRODUCTION_BINDING_LOST,
 ] as const;
@@ -81,6 +82,9 @@ function relaunch(ctx: OperationContext, deps: PipelineRunDeps, campaign: string
     return [];
   }
   if (deps.supervision.relaunch(ctx.tx, taskId, ctx.now)) return [];
+  if (ctx.tx.get(`SELECT 1 FROM task t JOIN remote_dispatch d ON d.attempt_id = t.current_attempt_id WHERE t.id = ? AND d.state = 'unknown'`, [taskId])) {
+    reject("attempt_still_open");
+  }
   return deps.runs.replacement(ctx.tx, campaign, taskId).flatMap((action) => apply(ctx, deps, campaign, action, assignments));
 }
 
@@ -132,9 +136,14 @@ function retried(ctx: OperationContext, deps: PipelineRunDeps, campaign: string,
   };
 }
 
+function assertRelaunchable(ctx: OperationContext, actions: readonly ControlAction[]): void {
+  if (actions.some(action => action.kind === "relaunch" && launchWaitHasThread(ctx.tx, action.task_id))) reject("attempt_still_open");
+}
+
 function replaceModel(ctx: OperationContext, deps: PipelineRunDeps, campaign: string, card: string, model: ModelBody): OperationOutcome {
   const plan = deps.runs.answer(ctx.tx, campaign, card, null);
   if (!plan.ok) reject(plan.code);
+  assertRelaunchable(ctx, plan.actions);
   const { payload, assignmentEvent } = changeRetryModel(ctx, deps, campaign, card, model);
   const by = { actor: ctx.actor.id, now: ctx.now };
   deps.runs.markCard(ctx.tx, { kind: "unmark", task_id: card }, by);
@@ -212,6 +221,7 @@ export const returnToStage = (deps: PipelineRunDeps, kind: ControlTarget["kind"]
     ? deps.runs.control(ctx.tx, campaign, { kind, stage_key: stage_key!, note: remark })
     : deps.runs.answer(ctx.tx, campaign, card_id, remark);
   if (!plan.ok) reject(plan.code, plan.code === "run_state_conflict" ? { state: run.state } : { ...(stage_key === undefined ? {} : { stage_key }) });
+  assertRelaunchable(ctx, plan.actions);
   const assignmentEvents: AssignmentEvent[] = [];
   const pending = plan.actions.flatMap((action) => apply(ctx, deps, campaign, action, assignmentEvents));
   const by: RunStamp = { actor: ctx.actor.id, now: ctx.now };

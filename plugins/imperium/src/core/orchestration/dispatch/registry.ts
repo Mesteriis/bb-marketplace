@@ -22,6 +22,9 @@ export interface DispatchDeps {
   /** Идентификаторы событий и намерений: ядро случайных значений не порождает. */
   readonly newId: () => string;
   readonly createdBy: string;
+  /** true — тред прошлой работы нужно только остановить. */
+  readonly refuseBinding?: (tx: Tx, row: DispatchRow, threadId: string) => boolean;
+  readonly onBound?: (tx: Tx, row: DispatchRow, thread: { nodeId: string; threadId: string }, now: number) => boolean;
 }
 
 export type DispatchResult<T> = { readonly ok: true; readonly value: T } | { readonly ok: false; readonly error: { readonly code: string; readonly reason?: string } };
@@ -482,8 +485,13 @@ function supersedeOwn(tx: Tx, deps: MarkDeps, attemptId: string, code: string): 
 export const supersedeGoneQuestion = (tx: Tx, deps: MarkDeps, attemptId: string): boolean => supersedeOwn(tx, deps, attemptId, "attempt.thread_gone");
 
 /** Попытку заменил новый пуск: вопросы сверки об её исходе отвечать больше нечем. `false` — открытых не было. */
-export const supersedeUnknownQuestions = (tx: Tx, deps: MarkDeps, attemptId: string): boolean =>
-  UNKNOWN_CODES.map((code) => supersedeOwn(tx, deps, attemptId, code)).includes(true);
+export function supersedeUnknownQuestions(tx: Tx, deps: MarkDeps, attemptId: string): boolean {
+  const closed = UNKNOWN_CODES.map(code => supersedeOwn(tx, deps, attemptId, code)).includes(true);
+  const unreadable = tx.all<DispatchRow>(`SELECT ${COLUMNS} FROM remote_dispatch WHERE attempt_id = ?
+    AND EXISTS (SELECT 1 FROM question WHERE id = 'question:dispatch.reconcile_stuck:' || remote_dispatch.dispatch_id AND status = 'open')`, [attemptId]);
+  for (const row of unreadable) supersedeQuestion(tx, deps, row, `question:dispatch.reconcile_stuck:${row.dispatch_id}`, "stopped");
+  return closed || unreadable.length > 0;
+}
 
 /** Системное закрытие вопроса сверки: открытый переходит в `superseded` с событием; владелец на него уже не отвечает. */
 export function supersedeQuestion(tx: Tx, deps: MarkDeps, row: DispatchRow, qid: string, reason: string, now = deps.clock.now()): void {
@@ -492,7 +500,7 @@ export function supersedeQuestion(tx: Tx, deps: MarkDeps, row: DispatchRow, qid:
   }
 }
 
-export type BindResult = { readonly outcome: BindOutcome; readonly changed: boolean; readonly mismatch?: string };
+export type BindResult = { readonly outcome: BindOutcome; readonly changed: boolean; readonly mismatch?: string; readonly historical?: true };
 
 // ── раунд сверки (P3D-03e): что сверка показала владельцу ──
 
@@ -721,22 +729,26 @@ export function bindInTx(tx: Tx, deps: DispatchDeps, o: ObservedThread): BindRes
     return candidate("other_thread_bound", "dispatch.binding_conflict", bound === null ? [] : [bound]);
   }
   if (!transitionDispatch(cur.state, "bound") || (cur.state !== "spawning" && cur.state !== "unknown")) return candidate("not_bindable", "dispatch.thread_candidate");
+  if (deps.refuseBinding?.(tx, cur, o.threadId)) return { outcome: "not_bindable", changed: false };
   const res = tx.run(
     "UPDATE remote_dispatch SET state = 'bound', thread_node_id = ?, thread_id = ?, settled_at = ?, updated_at = ?, rev = rev + 1 WHERE dispatch_id = ? AND state IN ('spawning', 'unknown')",
     [o.threadNodeId, o.threadId, now, now, o.dispatchId],
   );
   if (res.changes !== 1) return candidate("not_bindable", "dispatch.thread_candidate");
   tx.run("UPDATE execution_attempt SET thread_node_id = ?, thread_id = ?, updated_at = ?, rev = rev + 1 WHERE id = ? AND thread_id IS NULL", [o.threadNodeId, o.threadId, now, cur.attempt_id]);
-  queueRoleObservation(tx, cur.attempt_id, now);
-  // P3D-10 (8): исполнитель получил тред — принятое назначение действует. Отозванное и заменённое не переписываются.
-  tx.run("UPDATE assignment SET state = 'active', updated_at = ?, rev = rev + 1 WHERE id = ? AND state = 'accepted'", [now, cur.assignment_id]);
+  const bound = { ...cur, rev: cur.rev + 1, thread_id: o.threadId, thread_node_id: o.threadNodeId };
+  const historical = deps.onBound?.(tx, bound, thread, now) === true;
+  if (!historical) {
+    queueRoleObservation(tx, cur.attempt_id, now);
+    // P3D-10 (8): исполнитель получил тред — принятое назначение действует. Отозванное и заменённое не переписываются.
+    tx.run("UPDATE assignment SET state = 'active', updated_at = ?, rev = rev + 1 WHERE id = ? AND state = 'accepted'", [now, cur.assignment_id]);
+  }
   recordDispatchEvent(tx, deps, cur, cur.rev + 1, { action: "dispatch.bound", result: "ok", confidence: o.source === "reconcile" ? "reconciled" : "observed", threads: [thread] });
   settleSpawnIntent(tx, deps, o.dispatchId);
-  const bound = { ...cur, rev: cur.rev + 1, thread_id: o.threadId, thread_node_id: o.threadNodeId };
   clearEscalation(tx, deps, bound);
   if (o.rivals !== undefined) noteRivals(tx, deps, bound, thread, o.rivals);
-  if (!foreignModel(tx, o.dispatchId, o.observedModel)) reviveLostSpawn(tx, responseOf(cur), cur, `${o.threadNodeId}:${o.threadId}`, now);
-  return { outcome: "bound", changed: true };
+  if (!historical && !foreignModel(tx, o.dispatchId, o.observedModel)) reviveLostSpawn(tx, responseOf(cur), cur, `${o.threadNodeId}:${o.threadId}`, now);
+  return { outcome: "bound", changed: true, ...(historical ? { historical: true } : {}) };
 }
 
 /**
@@ -750,7 +762,7 @@ export function bindObservedThread(deps: DispatchDeps, o: Omit<ObservedThread, "
   const res = deps.uow.run((tx) => {
     const bound = bindInTx(tx, deps, o);
     // Проверка ожидаемой модели на путях event и reconcile (ADR-0005 §1 п.5); только если вызывающий прочитал модель хоста.
-    if (!("missing" in bound) && (bound.outcome === "bound" || bound.outcome === "already_bound") && o.observedModel !== undefined) {
+    if (!("missing" in bound) && !bound.historical && (bound.outcome === "bound" || bound.outcome === "already_bound") && o.observedModel !== undefined) {
       checkObservedModel(tx, deps, o.dispatchId, { nodeId: o.threadNodeId, threadId: o.threadId }, o.observedModel, evidence);
     }
     return bound;

@@ -11,8 +11,19 @@ export interface VerdictSubject {
   readonly rev: number;
 }
 
+export interface PlanReviewBrief {
+  readonly table: string;
+  readonly flags: readonly string[];
+  readonly flagLines: readonly string[];
+  readonly omitted: number;
+  readonly reference: readonly string[];
+}
+
 /** Что проверяет проверяющая работа: по этому поручение строится другим — «проверь чужую», а не «сделай задачу». */
 export interface ReviewBrief {
+  readonly checker?: string;
+  readonly planCheck?: PlanReviewBrief;
+  readonly checked?: string;
   readonly subjectId: string;
   /** Ветка заявки: изменения автора — разница с ней. */
   readonly branch: string;
@@ -25,10 +36,13 @@ export interface ReviewBrief {
   readonly criteria: readonly string[];
   /** Что из копии автора не вошло в ветку и чего автор не проверил. */
   readonly notes?: readonly string[];
-  readonly requirements?: Pick<TestRequirements, "path" | "covers" | "related">;
+  readonly requirements?: Pick<TestRequirements, "path" | "covers" | "related" | "levels">;
 }
 
 export interface StageBrief {
+  /** Данные для самостоятельной проверки версии, без отчётов предыдущих стадий. */
+  readonly live?: { readonly head: string; readonly requirements: string; readonly passport: string };
+  readonly checker?: string;
   readonly review?: ReviewBrief;
   /** Сдача текстом без файла и коммита. */
   readonly textOnly?: true;
@@ -52,7 +66,11 @@ export interface StageBrief {
   readonly priorAttemptData?: string;
   /** Короткий список мест, которые агент перепроверяет независимо. */
   readonly reviewFindings?: string;
+  readonly projectRules?: string;
+  readonly projectRuleExamples?: string;
+  readonly projectRuleFiles?: readonly string[];
   readonly projectMap?: string;
+  readonly architectureScheme?: string;
   readonly projectMapBlocks?: readonly string[];
   /** Справка к идее из ревью. Пустая строка всё равно отмечает источник. */
   readonly reviewReference?: string;
@@ -99,5 +117,12 @@ export const cardBrief = (runId: string | undefined): Pick<StageBrief, "quoted" 
 export const MAP_BRIEF_BYTES = 8192;
 
 export type StageBriefPort<Reader> = (reader: Reader, input: {
-  readonly taskId: string; readonly assignmentId: string; readonly projectId: string; readonly bindingId: string;
+  readonly taskId: string; readonly assignmentId: string; readonly projectId: string; readonly bindingId: string; readonly hostId: string;
 }) => StageBrief | undefined;
+
+/** Обёртка относится к машине поручения, а проверка — к коммиту предмета. */
+export function withChecker(brief: StageBrief | undefined, checker: string | undefined): StageBrief | undefined {
+  if (checker === undefined) return brief;
+  if (brief?.review !== undefined) return { ...brief, review: { ...brief.review, checker } };
+  return { ...brief, checker };
+}

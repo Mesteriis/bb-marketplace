@@ -1,5 +1,7 @@
+import type { LiveRow } from "../domain/live.ts";
+import { readCurrentLive } from "./live-store.ts";
 import type { RequirementProof } from "../domain/requirement-observation.ts";
-import { requirementCounts, requirementOutcome, type RequirementEvidence, type RequirementFacts, type RequirementGap,
+import { isLiveLevel, requirementCounts, requirementOutcome, type RequirementEvidence, type RequirementFacts, type RequirementGap,
   type RequirementRow, type RunRequirements } from "../domain/requirement-proof.ts";
 import type { RequirementItem } from "../domain/pipeline-requirements.ts";
 import { sha256Hex } from "./hash-chain.ts";
@@ -7,7 +9,7 @@ import { acceptanceGroup, acceptedWork, readRequirementData, requirementBasis, r
 import { offeredRequirementSnapshot, readRequirementFailures } from "./pipeline-requirement-snapshot.ts";
 import type { Recorded } from "./pipeline-requirement-verdict.ts";
 import { requirementsVersion } from "./pipeline-requirements.ts";
-import { wholeCheckOf, type WholeCheckReport } from "./pipeline-whole-check.ts";
+import { wholeCheckOf, type CheckCommand, type WholeCheckReport } from "./pipeline-whole-check.ts";
 import type { SqlReader } from "./sql-port.ts";
 
 type Available = Extract<RunRequirements, { status: "available" }>;
@@ -45,31 +47,55 @@ function verdictEvidence({ review, record }: Verdict): RequirementEvidence | und
     tester: { providerId: review.provider, model: review.model } };
 }
 
-function wholeEvidence(report: WholeCheckReport, index: number): RequirementEvidence {
-  const { exitCode, timedOut, displayCommand } = report.checks[index]!;
+interface MeasuredCommand extends CheckCommand {
+  readonly criterionId: string;
+  readonly exitCode: number | null;
+  readonly timedOut: boolean;
+  readonly displayCommand?: string;
+}
+
+function measuredCommands(report: WholeCheckReport | undefined, usePassport: boolean): MeasuredCommand[] {
+  if (!report) return [];
+  const checks = report.checks.flatMap((one, index) => one.previousFailures?.length ? [] : [{ ...one, criterionId: String(index + 1) }]);
+  const project = report.projectCheck;
+  if (!usePassport || !project?.sourceRefs?.length || project.candidate.head !== report.candidateHead
+    || (project.outcome !== "pass" && project.outcome !== "fail") || checks.some(one => one.command === project.command)) return checks;
+  return [...checks, { command: project.command, displayCommand: "Команда проекта", criterionId: "project",
+    sourceRefs: project.sourceRefs, exitCode: project.candidate.exitCode, timedOut: false }];
+}
+
+function wholeEvidence(report: WholeCheckReport, { criterionId, exitCode, timedOut, displayCommand }: MeasuredCommand): RequirementEvidence {
   const checkRunId = JSON.stringify([report.runId, report.candidateHead, report.basis]);
-  return { kind: "whole_check", proofKey: JSON.stringify(["whole_check", checkRunId, index]), checkRunId,
-    criterionId: String(index + 1), sha: report.candidateHead, command: displayCommand ?? "Команда проверки", exitCode, timedOut };
+  const key = criterionId === "project" ? criterionId : Number(criterionId) - 1;
+  return { kind: "whole_check", proofKey: JSON.stringify(["whole_check", checkRunId, key]), checkRunId,
+    criterionId, sha: report.candidateHead, command: displayCommand ?? "Команда проверки", exitCode, timedOut };
 }
 
-function matchingCheck(report: WholeCheckReport, record: Recorded, number: number): number {
-  const hash = record.commands.find((one) => one.number === number)?.hash;
-  return report.checks.findIndex(({ command, sourceRefs }) => sha256Hex(command) === hash
-    && sourceRefs.some((ref) => ref.taskId === record.subjectTaskId && ref.round === record.round && ref.commandNo === number));
+function measuredProof(report: WholeCheckReport, check: MeasuredCommand, state: "pass" | "prepared",
+  neighbor?: RequirementProof["neighbor"]): { proof: Proof; evidence: RequirementEvidence } {
+  const { exitCode, timedOut } = check;
+  const proof: Proof = { kind: "command", state, head: report.candidateHead, exitCode, timedOut, saved: true };
+  return { proof: neighbor === undefined ? proof : { ...proof, neighbor }, evidence: wholeEvidence(report, check) };
 }
 
-function outcomeProof(verdict: Verdict, report: WholeCheckReport | undefined): { proof?: Proof; evidence?: RequirementEvidence } {
+function outcomeProof(verdict: Verdict, report: WholeCheckReport | undefined,
+  commands: readonly MeasuredCommand[]): { proof?: Proof; evidence?: RequirementEvidence } {
   const { record, proof, review } = verdict;
   if (proof.state === "fail" && review.verdict === "fail") return { proof: { kind: "negative_verdict" } };
   if (review.verdict !== "pass" || (proof.state !== "pass" && proof.state !== "prepared")) return {};
   if (proof.command === undefined) return { proof: { kind: "manual", head: record.head } };
   const candidate: Proof = { kind: "command", state: proof.state, head: record.head, exitCode: null, timedOut: false, saved: false };
   if (!report || report.runId !== record.runId) return { proof: candidate };
-  const index = matchingCheck(report, record, proof.command);
-  if (index < 0) return { proof: candidate };
-  const { exitCode, timedOut } = report.checks[index]!;
-  return { proof: { kind: "command", state: proof.state, head: report.candidateHead, exitCode, timedOut, saved: true },
-    evidence: wholeEvidence(report, index) };
+  const hash = record.commands.find((one) => one.number === proof.command)?.hash;
+  const check = commands.find(({ command, sourceRefs }) => sha256Hex(command) === hash
+    && sourceRefs.some(ref => ref.taskId === record.subjectTaskId && ref.round === record.round && ref.commandNo === proof.command));
+  return check ? measuredProof(report, check, proof.state, proof.neighbor) : { proof: candidate };
+}
+
+function coveringChecks(report: WholeCheckReport, commands: readonly MeasuredCommand[], cards: readonly Work[]) {
+  const rounds = new Map(cards.map(({ taskId, round }) => [taskId, round]));
+  return commands.filter(({ sourceRefs }) => sourceRefs.some(ref => rounds.get(ref.taskId) === ref.round))
+    .map(check => measuredProof(report, check, "pass"));
 }
 
 function cardCommandEvidence(reader: SqlReader, data: RequirementData, { record, proof }: Verdict): RequirementEvidence[] {
@@ -92,7 +118,16 @@ function gapOf(cards: readonly Work[], allReady: boolean): RequirementGap {
   return allReady ? "proof_missing" : "work_pending";
 }
 
-function projectRow(reader: SqlReader, data: RequirementData, item: RequirementItem, report: WholeCheckReport | undefined): RequirementRow {
+interface ProjectionChecks {
+  readonly whole: WholeCheckReport | undefined;
+  readonly legacy: readonly MeasuredCommand[];
+  readonly leveled: readonly MeasuredCommand[];
+  readonly live: ReadonlyMap<string, LiveRow>;
+}
+
+function projectRow(reader: SqlReader, data: RequirementData, item: RequirementItem, context: ProjectionChecks): RequirementRow {
+  const { whole: report, legacy, leveled } = context;
+  const level = item.level;
   const positions = data.plan.positions.filter(({ covers }) => covers.includes(item.id));
   const sources = positions.flatMap(({ key }) => data.works.get(key) ?? []);
   const groups = sources.map((card) => acceptanceGroup(data, card));
@@ -101,31 +136,50 @@ function projectRow(reader: SqlReader, data: RequirementData, item: RequirementI
   const changedAt = data.changedAt.get(item.id);
   const verdicts = sources.flatMap((card) => testerVerdicts(data, card, item.id))
     .filter(({ review }) => changedAt === undefined || (review.verdictAt !== null && review.verdictAt > changedAt));
-  const checks = verdicts.map((one) => outcomeProof(one, report));
+  const checked = verdicts.map((one) => outcomeProof(one, report, level === undefined ? legacy : leveled));
+  const checks = level === "тест" && report ? [...checked, ...coveringChecks(report, leveled, cards)] : checked;
   const proofs = checks.flatMap(({ proof }) => proof ?? []);
   const evidence = [...checks.flatMap((one) => one.evidence ?? []), ...verdicts.flatMap((one) => {
     const link = verdictEvidence(one);
     return [...cardCommandEvidence(reader, data, one), ...(link ? [link] : [])];
   })];
   const gap = proofs.some((proof) => proof.kind === "command" && proof.timedOut) ? "host_unavailable" : gapOf(cards, allReady);
+  const live = isLiveLevel(level) ? context.live.get(item.id) : undefined;
   const outcome = requirementOutcome({ candidateHead: report?.candidateHead ?? null, allWorkReady: allReady,
-    stopped: cards.some(({ phase }) => phase === "cancelled"), proofs, gap });
-  const observation = verdicts.find((verdict, index) => outcome.state === "failed" ? checks[index]?.proof?.kind === "negative_verdict"
-    : verdict.proof.state === "pass" || verdict.proof.state === "prepared")?.proof.observed ?? null;
+    stopped: cards.some(({ phase }) => phase === "cancelled"), proofs, gap, ...(level ? { level } : {}), ...(live ? { live } : {}) });
+  const observation = isLiveLevel(level) ? live?.saw ?? null
+    : verdicts.find((verdict, index) => outcome.state === "failed" ? checked[index]?.proof?.kind === "negative_verdict"
+      : (verdict.proof.state === "pass" || verdict.proof.state === "prepared") && (level !== "связка" || verdict.proof.neighbor))?.proof.observed ?? null;
   return { id: item.id, title: item.title, check: item.check, expected: item.expected, observation,
+    ...(level ? { level } : {}), ...(live ? { live } : {}),
     cardIds: cards.map(({ taskId }) => taskId), focusCardId: (cards.find(({ phase }) => phase !== "accepted") ?? cards[0])?.taskId ?? null,
     evidence: [...new Map(evidence.map((one) => [one.proofKey, one])).values()], ...outcome };
 }
 
-export function requirementProjection(reader: SqlReader, runId: string, mode: "live" | "as_is" = "live"):
+/** Отчёт текущего приёмщика. Хранилище подаёт только проверенные и очищенные строки. */
+export interface RequirementLiveReport {
+  readonly head: string;
+  readonly basis: string;
+  readonly rows: readonly LiveRow[];
+}
+
+export function requirementProjection(reader: SqlReader, runId: string, mode: "live" | "as_is" = "live", live?: RequirementLiveReport):
   { basis: string; view: Available } | undefined {
   const data = readRequirementData(reader, runId);
   if (!data) return undefined;
   const saved = mode === "as_is" ? undefined : wholeCheckOf(reader, runId);
   const report = saved?.basis === data.basis ? saved : undefined;
+  const liveRows = live && report?.candidateHead === live.head && data.basis === live.basis ? live.rows : [];
+  const waived = new Map((mode === "as_is" && live?.basis === data.basis ? live.rows : [])
+    .filter(row => row.state === "unchecked").map(row => [row.id, row]));
+  const legacy = measuredCommands(report, false);
+  const context = { whole: report, legacy, leveled: data.plan.items.some(item => item.level) ? measuredCommands(report, true) : legacy,
+    live: new Map(liveRows.map(row => [row.id, row])) };
   const previous = readRequirementFailures(reader, runId, data.basis, data.plan.revision);
   const rows = data.plan.items.map((item) => {
-    const row = projectRow(reader, data, item, report);
+    const projected = projectRow(reader, data, item, context);
+    const unchecked = isLiveLevel(item.level) ? waived.get(item.id) : undefined;
+    const row: RequirementRow = unchecked ? { ...projected, state: "unchecked", reason: "proof_missing", reasonText: unchecked.reason, live: unchecked } : projected;
     const previousFailure = previous[item.id];
     return previousFailure ? { ...row, previousFailure } : row;
   });
@@ -148,5 +202,5 @@ export function readRunRequirements(reader: SqlReader, run: Run): RunRequirement
     if (!snapshot || (!done && snapshot.basis !== requirementBasis(reader, run.campaign_id))) return { status: "unavailable" };
     return snapshot.view;
   }
-  return requirementProjection(reader, run.campaign_id)?.view ?? { status: "pending" };
+  return requirementProjection(reader, run.campaign_id, "live", readCurrentLive(reader, run.campaign_id))?.view ?? { status: "pending" };
 }

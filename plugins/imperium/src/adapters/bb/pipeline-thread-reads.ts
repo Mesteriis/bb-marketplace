@@ -165,6 +165,11 @@ export const turnStates = (bb: TransportsContext["bb"]) => async (threadIds: rea
     return [id, { active, seat }] as const;
   })));
 
+/** Простой без события конца хода возможен до запуска первого поручения. */
+export const liveTurnEnded = (bb: TransportsContext["bb"]) => (threadId: string): Promise<boolean> =>
+  bb.sdk.threads.events.list({ threadId, types: ["turn/completed"], limit: 1, signal: AbortSignal.timeout(HOST_MS) })
+    .then(rows => rows.some(row => row.type === "turn/completed"), () => false);
+
 export const previousSeat = (bb: Pick<TransportsContext["bb"], "sdk" | "pluginId">) => async ({ id, archivedAt }: ThreadSnapshot): Promise<PreviousSeat> => {
   const { previous } = await turnOf(bb.sdk, id, bb.pluginId);
   if (previous !== "unknown" || archivedAt === null) return previous;

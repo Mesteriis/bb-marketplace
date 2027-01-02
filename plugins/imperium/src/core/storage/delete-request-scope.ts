@@ -82,6 +82,8 @@ function eraseRows(tx: Tx, targets: Readonly<Record<string, readonly number[]>>)
   tx.run("DELETE FROM evidence WHERE rowid IN (SELECT value FROM json_each(?))", ids("evidence"));
   tx.run("DELETE FROM criterion WHERE rowid IN (SELECT value FROM json_each(?))", ids("criterion"));
   tx.run("DELETE FROM remote_dispatch WHERE rowid IN (SELECT value FROM json_each(?))", ids("remote_dispatch"));
+  tx.run("DELETE FROM live_shot WHERE rowid IN (SELECT value FROM json_each(?))", ids("live_shot"));
+  tx.run("DELETE FROM live_run WHERE rowid IN (SELECT value FROM json_each(?))", ids("live_run"));
   tx.run("DELETE FROM execution_attempt WHERE rowid IN (SELECT value FROM json_each(?))", ids("execution_attempt"));
   tx.run("DELETE FROM assignment WHERE rowid IN (SELECT value FROM json_each(?))", ids("assignment"));
   tx.run("DELETE FROM question WHERE rowid IN (SELECT value FROM json_each(?))", ids("question"));
@@ -90,6 +92,7 @@ function eraseRows(tx: Tx, targets: Readonly<Record<string, readonly number[]>>)
   tx.run("DELETE FROM decision WHERE rowid IN (SELECT value FROM json_each(?))", ids("decision"));
   tx.run("DELETE FROM product_contract_revision WHERE rowid IN (SELECT value FROM json_each(?))", ids("product_contract_revision"));
   tx.run("DELETE FROM requirement WHERE rowid IN (SELECT value FROM json_each(?))", ids("requirement"));
+  tx.run("DELETE FROM review_finding WHERE rowid IN (SELECT value FROM json_each(?))", ids("review_finding"));
   tx.run("DELETE FROM pipeline_card WHERE rowid IN (SELECT value FROM json_each(?))", ids("pipeline_card"));
   tx.run("DELETE FROM task WHERE rowid IN (SELECT value FROM json_each(?))", ids("task"));
   tx.run("DELETE FROM coordinator_session WHERE rowid IN (SELECT value FROM json_each(?))", ids("coordinator_session"));

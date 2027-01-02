@@ -1,0 +1,25 @@
+   Compiling sample v0.1.0 (/work)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.66s
+     Running unittests src/lib.rs (/work-target/debug/deps/sample-d4261889ededabf0)
+
+running 2 tests
+test good ... ok
+test bad ... FAILED
+
+failures:
+
+---- bad stdout ----
+
+thread 'bad' (248884975) panicked at src/lib.rs:4:12:
+assertion `left == right` failed
+  left: 10
+ right: 4
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    bad
+
+test result: FAILED. 1 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `--lib`

@@ -1,15 +1,17 @@
 // К8 (T1575, contract.md «Чтения», «Времена»): view.runs, view.run, view.changes. Настоящая база и хранилище К1; факты
 // задач и попыток кладутся строками, ожидания — литералы контракта.
+import { renderDigest } from "../assets/imperium-check.mjs";
 import { afterEach, describe, expect, it } from "vitest";
 import { readAttention } from "../src/core/application/view/attention-read.ts";
 import { requireCardRound } from "../src/core/application/pipeline-gate.ts";
 import { readChanges } from "../src/core/application/view/pipeline-changes-read.ts";
 import { readCardsView } from "../src/core/application/view/pipeline-board.ts";
-import { readRunView, readRunsView } from "../src/core/application/view/pipeline-read.ts";
+import { readPipelineWaiting, readRunView, readRunsView } from "../src/core/application/view/pipeline-read.ts";
+import { failedCommands } from "../src/core/orchestration/pipeline/commands.ts";
 import { developmentPipeline } from "../src/core/orchestration/pipeline/builtin-development.ts";
 import { addCard, createRun, patchCard, patchRun, readRun, saveVersion, startRun, touchRun } from "../src/core/orchestration/pipeline/store.ts";
 import { runMigrations } from "../src/core/storage/migrate.ts";
-import { MIGRATION_DEFS } from "../src/core/storage/migrations/index.ts";
+import { KNOWN_SCHEMA_VERSION, MIGRATION_DEFS } from "../src/core/storage/migrations/index.ts";
 import { keepSkipped } from "../src/core/storage/skipped-paths.ts";
 import { recordLeftover } from "../src/core/orchestration/pipeline/tidy.ts";
 import { createUnitOfWork, type Tx } from "../src/core/storage/unit-of-work.ts";
@@ -19,10 +21,11 @@ const open: ReturnType<typeof createTestStorage>[] = [];
 afterEach(() => { for (const st of open.splice(0)) st.close(); });
 const by = { actor: "seed", now: 1_000 };
 
-function world(architectureQuality = false) {
+function world(architectureQuality: boolean | "commands-first" = false, schemaVersion = KNOWN_SCHEMA_VERSION) {
+  const commandsFirst = architectureQuality === "commands-first";
   const st = createTestStorage();
   open.push(st);
-  if (!runMigrations({ holdBreaking: false, port: st.port, host: st.host, defs: MIGRATION_DEFS, now: () => 0 }).ok) throw new Error("migrations");
+  if (!runMigrations({ holdBreaking: false, port: st.port, host: st.host, defs: MIGRATION_DEFS.filter(({ version }) => version <= schemaVersion), now: () => 0 }).ok) throw new Error("migrations");
   const uow = createUnitOfWork(st.port, () => null);
   const write = (work: (tx: Tx) => void) => {
     const done = uow.run(work);
@@ -41,10 +44,16 @@ function world(architectureQuality = false) {
     tx.run("INSERT INTO event (id, origin_node_id, origin_seq, source_ts, received_ts, confidence, action, entity_refs_json, result, payload_json, created_at, updated_at, created_by) VALUES (?, 'n1', ?, ?, ?, 'observed', ?, ?, 'ok', ?, ?, ?, 'seed')",
       [`e${events}`, events, at, at, action, JSON.stringify([{ type: "task", id: taskId, rev: 1 }]), JSON.stringify(payload), at, at]);
   };
-  const card = (tx: Tx, task_id: string, stage_key: string, over: { kind?: "work" | "verify"; subject?: string; step?: number } = {}) => addCard(tx, {
-    task_id, campaign_id: "c1", stage_key, kind: over.kind ?? "work", plan_key: null, role: null, label: null, what: null, commands: null,
-    subject_task_id: over.subject ?? null, step: over.step ?? null, round: 1,
-  }, by);
+  const card = (tx: Tx, task_id: string, stage_key: string, over: { kind?: "work" | "verify"; subject?: string; step?: number } = {}) => {
+    const kind = over.kind ?? "work";
+    const subject_task_id = over.subject ?? null;
+    const step = over.step ?? null;
+    if (schemaVersion === 23) {
+      tx.run(`INSERT INTO pipeline_card(task_id,campaign_id,stage_key,kind,subject_task_id,step,round,created_at,updated_at,created_by)
+        VALUES (?,'c1',?,?,?,?,1,1,1,'seed')`, [task_id, stage_key, kind, subject_task_id, step]);
+    } else addCard(tx, { task_id, campaign_id: "c1", stage_key, kind, plan_key: null, role: null, label: null, what: null, commands: null,
+      subject_task_id, step, round: 1 }, by);
+  };
 
   write((tx) => {
     tx.run("INSERT INTO project (id, name, created_at, updated_at, created_by) VALUES ('p1', 'Проект', 1, 1, 'seed')");
@@ -53,24 +62,34 @@ function world(architectureQuality = false) {
       tx.run("INSERT INTO agent_role (id, name, name_key, department, permissions_json, created_at, updated_at, created_by) VALUES (?, ?, ?, 'mechanicus', '[]', 1, 1, 'seed')", [id!, name!, name!]);
     }
     const { id, name, definition: builtin } = developmentPipeline((family) => ({ provider_id: "claude-code", model_id: `claude-${family}-5-6` }));
-    const definition = architectureQuality ? { ...builtin, stages: builtin.stages.map((stage) => stage.key === "dev-architecture" && stage.kind !== "owner"
-      ? { ...stage, verify: [{ kind: "quality" as const, mode: "no-regression" as const, limits: { complexity: 10, functionLines: 80, fileLines: 600 }, byLanguage: { go: { complexity: 15 } } }, ...stage.verify] }
-      : stage) } : builtin;
+    const definition = architectureQuality ? { ...builtin, stages: builtin.stages.map((stage) => {
+      if (commandsFirst && stage.key === "dev-build" && stage.kind === "fanout") return { ...stage, verify: stage.verify.slice(0, 3) };
+      if (commandsFirst || stage.key !== "dev-architecture" || stage.kind === "owner") return stage;
+      return { ...stage, verify: [
+        { kind: "quality" as const, mode: "no-regression" as const, limits: { complexity: 10, functionLines: 80, fileLines: 600 }, byLanguage: { go: { complexity: 15 } } },
+        ...stage.verify,
+      ] };
+    }) } : builtin;
     if (!saveVersion(tx, { id, name, definition, base_version: 0 }, by).ok) throw new Error("pipeline");
     createRun(tx, { campaign_id: "c1", pipeline_id: id, branch: "imperium/c1" }, by);
-    startRun(tx, "c1", by);
+    // Заявка со схемы 23 уже запущена её версией плагина, где ещё нет правил проекта.
+    if (schemaVersion === 23) {
+      tx.run("UPDATE pipeline_run SET version=1,state='running',stage_key=?,limits_json=?,started_at=?,deadline_at=? WHERE campaign_id='c1'",
+        [definition.stages[0]!.key, JSON.stringify(definition.limits), 1_000, 43_201_000]);
+    } else startRun(tx, "c1", by);
     task(tx, "t-req", "Требования к списку", "accepted", 1_100);
     attempt(tx, "t-req", "finished", "th-q", 1_200);
     card(tx, "t-req", "dev-requirements");
     tx.run("INSERT INTO acceptance (id, task_id, by_identity, result, created_at, updated_at, created_by) VALUES ('ac1', 't-req', 'pipeline', 'accepted', 3000, 3000, 'seed')");
     task(tx, "t-arch", "Архитектура работ", "review", 2_000);
     attempt(tx, "t-arch", "running", "th-a", 4_000);
-    card(tx, "t-arch", "dev-architecture");
+    const checkedStage = commandsFirst ? "dev-build" : "dev-architecture";
+    card(tx, "t-arch", checkedStage);
     event(tx, "result.report", "t-arch", 4_900, { task_id: "t-arch", attempt_id: "att-t-arch", summary: "Готово" });
     event(tx, "task.transition", "t-arch", 5_000, { from: "work", to: "review" });
     task(tx, "v1", "Ревью архитектуры", "work", 5_050);
     attempt(tx, "v1", "running", "th-r", 5_100);
-    card(tx, "v1", "dev-architecture", { kind: "verify", subject: "t-arch", step: architectureQuality ? 1 : 0 });
+    card(tx, "v1", checkedStage, { kind: "verify", subject: "t-arch", step: commandsFirst ? 2 : architectureQuality ? 1 : 0 });
   });
   const view = () => uow.read((reader) => readRunView(reader, "c1", () => true, 9_000));
   return { st, uow, write, view };
@@ -79,6 +98,54 @@ function world(architectureQuality = false) {
 const reviewer = { kind: "reviewer", roleTitle: "Ревьюер", model: { providerId: "claude-code", modelId: "claude-opus-5-6" }, threadRef: { nodeId: "n1", threadId: "th-r" } };
 
 describe("view.run", () => {
+  it.each(["выключена", "сброшена", "другая вершина", "итог снят"])("не отдаёт прежнюю проверку (%s)", (change) => {
+    const w = world();
+    const candidateHead = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+    const resultHead = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
+    w.write(tx => {
+      tx.run("UPDATE pipeline_run SET state='waiting_owner',result_head=?,wait_reason='result_ready',wait_since=1,wait_params_json=? WHERE campaign_id='c1'",
+        [resultHead, JSON.stringify({ checkedHead: candidateHead, checkedResultHead: resultHead, checkedCommands: 1 })]);
+      tx.run("INSERT INTO project_passport(project_id,check_json,updated_at,updated_by) VALUES ('p1',?,1,'owner')",
+        [JSON.stringify({ command: "make check", source: "Владелец", by: "owner" })]);
+      tx.run("INSERT INTO meta(key,value,created_at,updated_at,created_by) VALUES ('pipeline:whole-check:c1',?,1,1,'seed')",
+        [JSON.stringify({ runId: "c1", candidateHead, outcome: "pass", checks: [], projectCheck: {
+          command: "make check", source: "Владелец", outcome: "pass", candidate: { head: candidateHead, exitCode: 0, summary: "ОК" },
+        } })]);
+    });
+    expect(w.view()?.run.projectCheck).toMatchObject({ command: "make check", outcome: "pass" });
+    w.write(tx => {
+      if (change === "выключена") tx.run("UPDATE project_passport SET check_off=1 WHERE project_id='p1'");
+      if (change === "сброшена") tx.run("UPDATE project_passport SET check_json=NULL WHERE project_id='p1'");
+      if (change === "другая вершина") patchRun(tx, "c1", { result_head: "cccccccccccccccccccccccccccccccccccccccc" }, by);
+      if (change === "итог снят") {
+        tx.run("UPDATE pipeline_run SET state='running',wait_reason=NULL,wait_params_json=NULL,wait_since=NULL,result_head=NULL WHERE campaign_id='c1'");
+      }
+    });
+    expect(w.view()?.run.projectCheck).toBeUndefined();
+  });
+
+  it("очистка автонайденной команды владельцем скрывает итог, пустая опись другой ветки сохраняет", () => {
+    const w = world();
+    const candidateHead = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+    const resultHead = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
+    w.write(tx => {
+      tx.run("UPDATE pipeline_run SET state='waiting_owner',result_head=?,wait_reason='result_ready',wait_since=1,wait_params_json=? WHERE campaign_id='c1'",
+        [resultHead, JSON.stringify({ checkedHead: candidateHead, checkedResultHead: resultHead, checkedCommands: 1 })]);
+      tx.run("INSERT INTO project_passport(project_id,check_json,updated_at,updated_by) VALUES ('p1',NULL,1,'pipeline')");
+      tx.run("INSERT INTO meta(key,value,created_at,updated_at,created_by) VALUES ('pipeline:whole-check:c1',?,1,1,'seed')",
+        [JSON.stringify({ runId: "c1", candidateHead, outcome: "pass", checks: [], projectCheck: {
+          command: "make check", source: "Makefile: check", outcome: "pass", candidate: { head: candidateHead, exitCode: 0, summary: "ОК" },
+        } })]);
+    });
+    expect(w.view()?.run.projectCheck).toMatchObject({ command: "make check", outcome: "pass" });
+    w.write(tx => void tx.run("UPDATE project_passport SET updated_by='owner' WHERE project_id='p1'"));
+    expect(w.view()?.run.projectCheck).toBeUndefined();
+    w.write(tx => void tx.run("UPDATE meta SET value=? WHERE key='pipeline:whole-check:c1'",
+      [JSON.stringify({ runId: "c1", candidateHead, outcome: "pass", checks: [], projectCheck: { command: "make check", source: "Makefile: check",
+        outcome: "unavailable", reason: "истёк срок", candidate: { head: candidateHead, exitCode: null, summary: "истёк срок" } } })]));
+    expect(w.view()?.run.projectCheck).toMatchObject({ outcome: "unavailable", reason: "истёк срок" });
+  });
+
   it("ошибка чтения расхода оставляет заявку, карточки и историю доступными", () => {
     const w = world();
     w.st.port.run("DROP TABLE context_measure");
@@ -242,6 +309,52 @@ describe("view.run", () => {
         { criterionId:"cr2", command: "npm test", exitCode: null, timedOut: true, tail: "", durationMs: 60_000 },
       ],
     });
+  });
+
+  it("после 23 → 24 начатый шаг и старый вывод сохраняются", () => {
+    const w = world(false, 23);
+    w.write((tx) => {
+      tx.run("INSERT INTO pipeline_check (task_id, step, round, run_id, commit_sha, started_at, outcome, created_at, updated_at, created_by) VALUES ('t-arch', 1, 1, 'old', 'abc', 6000, NULL, 1, 1, 'seed')");
+      tx.run("INSERT INTO check_command_output (run_id, criterion_id, command, exit_code, timed_out, tail, duration_ms, created_at, updated_at, created_by) VALUES ('old','cr1','npm test',1,0,'Прежняя ошибка',500,1,1,'seed')");
+    });
+    expect(runMigrations({ holdBreaking: false, port: w.st.port, host: w.st.host, defs: MIGRATION_DEFS, now: () => 7_000 }).ok).toBe(true);
+    expect(w.st.port.all("SELECT digest_json FROM check_command_output")).toEqual([{ digest_json: null }]);
+    expect(w.st.port.all("SELECT started_at, finished_at, outcome FROM pipeline_check")).toEqual([{ started_at: 6000, finished_at: null, outcome: null }]);
+    expect(w.uow.read((rd) => failedCommands(rd, "t-arch", 1, 1))).toBe("npm test\nПрежняя ошибка");
+  });
+
+  it("из 300 сбоев в замечании остаются полная ошибка и имена, скрытые подсчитаны", () => {
+    const w = world();
+    w.write((tx) => {
+      tx.run("INSERT INTO pipeline_check (task_id, step, round, run_id, commit_sha, started_at, finished_at, outcome, created_at, updated_at, created_by) VALUES ('t-arch', 1, 1, 'r1', 'abc', 6000, 7000, 'fail', 1, 1, 'seed')");
+      const digest = { tool: "vitest", unit: "tests", passed: 0, failed: 300, skipped: null, warnings: null, lines: 700,
+        failures: [{ name: "Не найден ответ", text: "Ожидался ответ 200" }, ...Array.from({ length: 8 }, (_, i) =>
+          ({ name: `Сценарий ${i + 2}`, text: "д".repeat(3980) + "\nПоследняя строка" })),
+          { name: "Ещё в выводе:", text: "Дополнительная диагностика" }],
+        more: Array.from({ length: 200 }, (_, i) => `Вариант ${i + 10}`), hidden: 91 };
+      tx.run("INSERT INTO check_command_output (run_id, criterion_id, command, exit_code, timed_out, tail, duration_ms, digest_json, created_at, updated_at, created_by) VALUES ('r1','cr1','npm test',1,0,?,1200,?,1,1,'seed')", ["х".repeat(4000), JSON.stringify(digest)]);
+    });
+    const note = w.uow.read((rd) => failedCommands(rd, "t-arch", 1, 1, renderDigest));
+    expect(note).toContain("Не найден ответ");
+    expect(note).toContain("Ожидался ответ 200");
+    expect(note).toContain("Сценарий 2");
+    expect(note).toContain("Вариант 209");
+    expect(note).toContain("Не показано: 91. Остальное покажет повторный запуск проверки у себя.");
+    expect(note.length).toBeLessThanOrEqual(3960);
+    expect(w.view()!.cards[1]!.steps.at(-1)?.commands).toMatchObject([{ digest: { failed: 300, hidden: 91 } }]);
+  });
+
+  it("неузнанный формат в архиве проверки возвращает конец вывода через общий форматтер", () => {
+    const w = world();
+    w.write((tx) => {
+      tx.run("INSERT INTO pipeline_check (task_id, step, round, run_id, commit_sha, started_at, finished_at, outcome, created_at, updated_at, created_by) VALUES ('t-arch', 1, 1, 'r1', 'abc', 6000, 7000, 'fail', 1, 1, 'seed')");
+      const digest = '{"tool":null,"unit":null,"passed":null,"failed":null,"skipped":null,"warnings":null,"failures":[],"more":[],"hidden":0,"lines":4}';
+      tx.run("INSERT INTO check_command_output (run_id, criterion_id, command, exit_code, timed_out, tail, duration_ms, digest_json, created_at, updated_at, created_by) VALUES ('r1','cr1','npm test',1,0,'Сбой на строке 4',1200,?,1,1,'seed')", [digest]);
+    });
+    const note = w.uow.read((rd) => failedCommands(rd, "t-arch", 1, 1, renderDigest));
+    expect(note).toContain("npm test");
+    expect(note).toContain("Сбой на строке 4");
+    expect(w.view()!.cards[1]!.steps.at(-1)?.commands).toMatchObject([{ digest: { tool: null, lines: 4 } }]);
   });
 
   it("ожидание самой заявки — без карточки", () => {
@@ -684,12 +797,12 @@ describe("view.cards: доска проекта и бэклог идей", () =>
 // T1575, ворота качества: вид шага в чтениях доски.
 describe("view.run: шаг «качество кода»", () => {
   /** «Разработка», где архитектуру проверяют качеством и ревью. */
-  function worldForCheck(outcome: "pass" | "fail" | null, head: string, report: object | null) {
-    const w = world(true);
+  function worldForCheck(outcome: "pass" | "fail" | null, head: string, report: object | null, order: true | "commands-first" = true) {
+    const w = world(order);
     w.write((tx) => {
       tx.run("UPDATE pipeline_card SET head_commit = ? WHERE task_id = 't-arch'", [head]);
-      tx.run("INSERT INTO pipeline_check (task_id, step, round, run_id, commit_sha, started_at, finished_at, outcome, report_json, created_at, updated_at, created_by) VALUES ('t-arch', 0, 1, NULL, 'abc', 6000, ?, ?, ?, 1, 1, 'seed')",
-        [outcome === null ? null : 7000, outcome, report === null ? null : JSON.stringify(report)]);
+      tx.run("INSERT INTO pipeline_check (task_id, step, round, run_id, commit_sha, started_at, finished_at, outcome, report_json, created_at, updated_at, created_by) VALUES ('t-arch', ?, 1, NULL, 'abc', 6000, ?, ?, ?, 1, 1, 'seed')",
+        [order === "commands-first" ? 1 : 0, outcome === null ? null : 7000, outcome, report === null ? null : JSON.stringify(report)]);
     });
     return w;
   }
@@ -726,6 +839,30 @@ describe("view.run: шаг «качество кода»", () => {
     expect(gated("fail", "def", report).cards[1]!.state).toBe("quality");
   });
 
+  it("прежний порядок команд сохраняет отметку о качестве и требует обе проверки на одной вершине", () => {
+    const w = worldForCheck("fail", "abc", {
+      base: "base", head: "abc", status: "unmeasured", unmeasuredFiles: 1, mode: "no-regression", policy: "pipeline",
+      blocked: [], measured: [], findings: [],
+      unmeasured: [{ language: "rust", metric: "complexity", reason: "unsupported_language", files: 1 }],
+    }, "commands-first");
+    expect(w.view()?.cards[1]?.state).toBe("commands");
+    w.write((tx) => {
+      tx.run("INSERT INTO pipeline_check (task_id,step,round,commit_sha,started_at,finished_at,outcome,created_at,updated_at,created_by) VALUES ('t-arch',0,1,'abc',7100,7300,'pass',1,1,'seed')");
+      patchCard(tx, "t-arch", { merge: { outcome: "merged", round: 1, files: [] } }, by);
+      patchCard(tx, "v1", { verdict: "pass", verdict_at: 7500 }, by);
+    });
+    expect(w.view()?.cards[1]?.steps).toContainEqual(expect.objectContaining({ kind: "quality", state: "unmeasured", quality: expect.objectContaining({
+      unmeasured: [{ language: "rust", metric: "complexity", reason: "unsupported_language", files: 1 }],
+    }) }));
+    const permit = () => requireCardRound(w.st.port, { kind: "automation", id: "pipeline" }, "t-arch");
+    expect(permit).not.toThrow();
+    w.write((tx) => {
+      patchCard(tx, "t-arch", { head_commit: "def" }, by);
+      tx.run("UPDATE pipeline_check SET commit_sha='def' WHERE task_id='t-arch' AND step=0");
+    });
+    expect(permit).toThrow(expect.objectContaining({ body: expect.objectContaining({ params: { reason: "commands_stale" } }) }));
+  });
+
   it("приёмка разрешена с неизмеренным качеством именно на вливаемой вершине", () => {
     const w = worldForCheck("fail", "abc", {
       base: null, head: "abc", status: "unmeasured", mode: "no-regression", policy: "pipeline",
@@ -740,4 +877,36 @@ describe("view.run: шаг «качество кода»", () => {
     w.write((tx) => patchCard(tx, "t-arch", { head_commit: "def" }, by));
     expect(permit).toThrow(expect.objectContaining({ body: expect.objectContaining({ params: { reason: "commands_stale" } }) }));
   });
+});
+
+
+it("разрешение на начатый разбор изменения видно как вопрос заявки и карточки", () => {
+  const w = world();
+  w.write(tx => {
+    tx.run("UPDATE pipeline_run SET finish_started=1 WHERE campaign_id='c1'");
+    tx.run("UPDATE task SET title='Разбор изменения заявки',phase='work' WHERE id='t-arch'");
+    tx.run("UPDATE pipeline_card SET plan_key='change:invoice-history' WHERE task_id='t-arch'");
+    patchCard(tx, "t-arch", { asked_round: 1, wait_reason: "permission_pending", wait_params: {}, wait_since: 6_000 }, by);
+  });
+  expect.soft(w.view()?.run).toMatchObject({ now: { kind: "waiting_owner" }, waitingCards: 1 });
+  expect(readPipelineWaiting(w.st.port, "p1")).toMatchObject([
+    { runId: "c1", cardId: "t-arch", reason: "permission_pending", since: 6_000,
+      card: { no: 2, title: "Разбор изменения заявки" }, actions: ["repeat", "open_thread", "stop"] },
+  ]);
+});
+
+it.each([
+  ["finish_started_done", "{}", { finishStartedDone: true }],
+  ["finish_started_blocked", '{"blockers":"№3 Сохранить историю счетов"}', { finishStartedBlocked: "№3 Сохранить историю счетов" }],
+])("автопауза %s не считается вопросом ни в своём, ни в другом проекте", (reason, params, label) => {
+  const w = world();
+  w.write(tx => {
+    tx.run("INSERT INTO project (id,name,created_at,updated_at,created_by) VALUES ('p2','Расчёты',1,1,'seed')");
+    tx.run(`UPDATE pipeline_run SET state='paused',wait_reason=?,
+      wait_params_json=?,wait_since=7000 WHERE campaign_id='c1'`, [reason, params]);
+  });
+  const board = (projectId: string) => readCardsView(w.st.port, { projectId }, () => true, { now: 9_000 });
+  expect(board("p1")).toMatchObject({ questions: [], otherQuestions: 0, paused: [{ runId: "c1", ...label }] });
+  expect(board("p2")).toMatchObject({ questions: [], otherQuestions: 0 });
+  expect(readPipelineWaiting(w.st.port, "p1")).toEqual([]);
 });

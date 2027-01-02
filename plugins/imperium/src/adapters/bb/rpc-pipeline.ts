@@ -8,7 +8,7 @@ import { modelOfferOf } from "../../core/application/pipeline-model-retry.ts";
 import type { ModelCatalog } from "../../core/ports/roster.ts";
 import { readCardsView } from "../../core/application/view/pipeline-board.ts";
 import { readChanges } from "../../core/application/view/pipeline-changes-read.ts";
-import { readRunView, readRunsView, type ProjectReadFilter } from "../../core/application/view/pipeline-read.ts";
+import { readCardReviewFindings, readRunView, readRunsView, type ProjectReadFilter } from "../../core/application/view/pipeline-read.ts";
 import { INVALID_INPUT } from "../../core/application/view/journal-read.ts";
 import type { SqlReader } from "../../core/storage/sql-port.ts";
 import type { TransportsContext } from "./imperium-start.ts";
@@ -19,7 +19,8 @@ import { activeWorkspaceProjects, readWorkspaceGroups } from "./workspace-groups
 
 const projectFilter = { projectId: z.string().optional(), projectIds: z.array(z.string()).optional() };
 const Runs = z.strictObject({ ...projectFilter, pipelineId: z.string().optional() });
-const Run = z.strictObject({ runId: z.string(), proofKey: z.string().min(1).max(512).optional() });
+const Run = z.strictObject({ runId: z.string(), proofKey: z.string().min(1).max(512).optional(), findingsFor: z.string().min(1).max(128).optional() })
+  .refine(({ proofKey, findingsFor }) => proofKey === undefined || findingsFor === undefined);
 const Changed = z.strictObject({ since: z.number().int().min(0).nullable() });
 const Cards = z.strictObject(projectFilter);
 const Groups = z.strictObject({});
@@ -104,7 +105,11 @@ export function pipelineReads(
     "view.run": async (input) => {
       const request = Run.safeParse(input);
       if (!request.success) return INVALID_INPUT;
-      const { runId } = request.data;
+      const { runId, findingsFor } = request.data;
+      if (findingsFor !== undefined) return context.storage.uow.read(reader => {
+        const value = readCardReviewFindings(reader, runId, findingsFor, project => permitted(reader, "view.run", project));
+        return value === undefined ? { ok: false, code: "not_found" } : { ok: true, value };
+      });
       const load = (reader: SqlReader) => readRunView(reader, runId, (project) => permitted(reader, "view.run", project), context.clock.now());
       if (request.data.proofKey !== undefined) return proofCommit(context, load, runId, request.data.proofKey);
       const shown = context.storage.uow.read(load);

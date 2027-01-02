@@ -2,9 +2,10 @@ import { meaningfulCheck } from "../src/core/domain/pipeline-commands.ts";
 // К4 (T1575): запуск команды проверки и отпечаток рабочей копии на host — настоящими процессами во временном каталоге.
 import { execFileSync, spawn } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, truncateSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { availableParallelism, tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { testWorkers } from "../assets/imperium-check.mjs";
 import { argvOf, createCheckCommandHandlers, TAIL_CHARS } from "../src/adapters/bb/check-commands-host.ts";
 import { systemProcesses, type Listed } from "../src/adapters/bb/check-processes.ts";
 import { runRecord } from "../src/adapters/bb/check-previous-run.ts";
@@ -75,6 +76,52 @@ describe("запуск команды проверки", () => {
     const bad = await run("node bad.js");
     expect([bad.exitCode, bad.timedOut, bad.tail.length <= 4 * TAIL_CHARS]).toStrictEqual([1, false, true]);
     expect(bad.tail).toContain("FAIL handler_test.go:42");
+  });
+
+  it("разбирает все строки обоих потоков за пределом хвоста", async () => {
+    script("verbose.js", 'console.log("прошло\\n".repeat(5000).trimEnd()); console.error("Итог");');
+    const done = await run("node verbose.js");
+    expect(done).toMatchObject({ exitCode: 0, timedOut: false, digest: { lines: 5001 } });
+    expect(done.tail.split("\n").length).toBeLessThan(5001);
+  });
+
+  it("сохраняет отметку о пропуске и число строк после очистки границ", async () => {
+    script("large.js", 'process.stdout.write("начало\\n" + "x".repeat(17 * 1024 * 1024) + "\\nконец\\n");');
+    const done = await run("node large.js");
+    expect(done).toMatchObject({ exitCode: 0, digest: { lines: 3, failures: [
+      { name: "разбор неполный", text: "пропущено 1 МБ" },
+    ] } });
+  });
+
+  it("имя и текст сбоя Vitest остаются в сводке, когда их уже нет в хвосте", async () => {
+    const fixture = readFileSync(new URL("./fixtures/check-output/vitest-fail.txt", import.meta.url), "utf8");
+    script("vitest-sample.js", `process.stdout.write(${JSON.stringify(fixture)} + "конец\\n".repeat(5000)); process.exitCode = 1;`);
+    const done = await run("node vitest-sample.js");
+    expect(done).toMatchObject({ exitCode: 1, digest: {
+      tool: "vitest", passed: 1, failed: 1, skipped: 1,
+      failures: expect.arrayContaining([
+        { name: "example.test.mjs > outer > inner > mismatch", text: expect.stringContaining("AssertionError: expected 2 to be 3") },
+      ]),
+    } });
+    expect(done.tail).not.toContain("mismatch");
+  });
+
+  it("счётчик вне диапазона не мешает вернуть код выхода", async () => {
+    script("bad-count.js", 'console.log(" RUN v5.1.2\\n Test Files  1 passed\\n Tests  9007199254740992 passed");');
+    const done = await run("node bad-count.js");
+    expect(done).toMatchObject({ exitCode: 0, timedOut: false, tail: expect.stringContaining("9007199254740992") });
+    expect(done).not.toHaveProperty("digest");
+  });
+
+  it("хвост без целых строк после обрезки не отдаёт часть секрета", async () => {
+    script("long.js", 'process.stdout.write("x".repeat(75000) + "sample-only-start" + "h".repeat(16000) + "sample-only-end"); process.exitCode = 1;');
+    expect(await run("node long.js")).toMatchObject({ exitCode: 1, tail: "" });
+  });
+
+  it("тестам отдаётся четверть ядер, но не меньше двух процессов", async () => {
+    expect([1, 8, 11, 12, 18, 64].map(testWorkers)).toEqual(["2", "2", "2", "3", "4", "16"]);
+    const done = await run('echo "процессов $VITEST_MAX_WORKERS"');
+    expect(done.tail).toContain("процессов " + testWorkers(availableParallelism()));
   });
 
   it("команда с конвейером идёт через оболочку, рабочий каталог — названный", async () => {

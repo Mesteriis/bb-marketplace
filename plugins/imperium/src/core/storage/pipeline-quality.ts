@@ -85,11 +85,15 @@ export function priorQualityReturns(reader: SqlReader, { task_id, step, round }:
 }
 
 export function readQuality(reader: SqlReader, taskId: string, round: number, step?: number): z.output<typeof storedSchema> | undefined {
-  const row = reader.get<{ report_json: string }>(
-    "SELECT report_json FROM pipeline_check WHERE task_id = ? AND round = ? AND step = coalesce(?, step) AND report_json IS NOT NULL ORDER BY step LIMIT 1",
+  const rows = reader.all<{ report_json: string }>(
+    "SELECT report_json FROM pipeline_check WHERE task_id = ? AND round = ? AND step = coalesce(?, step) AND report_json IS NOT NULL ORDER BY step",
     [taskId, round, step ?? null],
   );
-  return row === undefined ? undefined : decodedQuality(row.report_json);
+  for (const row of rows) {
+    const report = decodedQuality(row.report_json);
+    if (report !== undefined) return report;
+  }
+  return undefined;
 }
 
 export function blockedFindings(reader: SqlReader, key: QualityCheckKey): QualityFinding[] {

@@ -1,0 +1,36 @@
+I001 [*] Import block is un-sorted or un-formatted
+ --> sample.py:1:1
+  |
+1 | import json
+  | ^^^^^^^^^^^
+2 | print(unknown_value)
+  |
+help: Organize imports
+  |
+1 | import json
+2 +
+3 | print(unknown_value)
+  |
+
+F401 [*] `json` imported but unused
+ --> sample.py:1:8
+  |
+1 | import json
+  |        ^^^^
+2 | print(unknown_value)
+  |
+help: Remove unused import: `json`
+  |
+  - import json
+1 | print(unknown_value)
+  |
+
+F821 Undefined name `unknown_value`
+ --> sample.py:2:7
+  |
+1 | import json
+2 | print(unknown_value)
+  |       ^^^^^^^^^^^^^
+
+Found 3 errors.
+[*] 2 fixable with the `--fix` option.

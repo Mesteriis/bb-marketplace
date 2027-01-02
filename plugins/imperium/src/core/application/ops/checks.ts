@@ -1,3 +1,4 @@
+import { cleanCheckOutput } from "../../storage/check-output.ts";
 // P7-14, выходы (2)–(4), (9), (10): `criteria.modify` и `check.run`. Порядок отказов — таблица исходов карточки. Запись
 // критерия, решение по наблюдению и строки запуска делает хранилище проверки; его функции подаёт композиция
 // (`application` соседние модули не импортирует). Значения клиента в наблюдение не входят.
@@ -265,6 +266,11 @@ export function checkRun({ store, observation }: CheckRunDeps): OperationHandler
     });
     const rev = bumped(ctx, task);
     cleanerOf(ctx.tx)?.literal(seen.keptCopy?.sha);
+    const previousFailures = seen.previousFailures?.filter(item => {
+      cleanerOf(ctx.tx)?.literal(item.base);
+      const names = [item.command, item.tool, ...item.old, ...item.fresh];
+      return names.every(name => cleanCheckOutput(ctx.tx, name) === name);
+    }) ?? [];
     return {
       entityRefs: [{ type: "task", id: task.id, rev }, { type: "check_run", id: runId, rev: 1 }], newRev: rev,
       // Содержимого файлов здесь нет: только путь, отпечаток и размер.
@@ -272,6 +278,7 @@ export function checkRun({ store, observation }: CheckRunDeps): OperationHandler
         run_id: runId, run_no: run.runNo, complete: run.complete, candidate: run.candidate,
         // Только у карточки заявки: коммит, на котором шли команды.
         ...(seen.copy === undefined ? {} : { commit: seen.copy.commit }),
+        ...(previousFailures.length ? { previous_failures: previousFailures } : {}),
         ...(seen.keptCopy === undefined ? {} : { kept_copy: seen.keptCopy }),
         criteria: run.items.map((item) => ({
           criterion_id: item.criterionId, version: item.version, path: item.path, result: item.result, reason: item.reason,

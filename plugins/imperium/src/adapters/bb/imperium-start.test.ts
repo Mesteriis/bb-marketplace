@@ -71,7 +71,8 @@ function createHost(storageHost: StorageHost = createStorageHost()) {
   return {
     bb, logs, storageHost,
     sql: () => createHostSql(storageHost.storage).port,
-    calls: (method: string) => fake.calls.filter((c) => c.method === method).length,
+    calls: (method: string, threadId?: string) => fake.calls.filter(c => c.method === method
+      && (threadId === undefined || (c.args as { threadId?: string }).threadId === threadId)).length,
     hangSpawn: (): void => fake.faults.nextSpawn("hang"),
     async unload() {
       for (const hook of [...disposers].reverse()) await hook();
@@ -730,4 +731,26 @@ describe("обязательство остановки в status() (D810)", () 
     await imperium.tick();
     expect(imperium.status()).toMatchObject({ held: false, pending: 1, stop_requests: 1, pending_held: [] });
   });
+});
+
+it("намерение Империума остановить дубликат не трогает главный тред", async () => {
+  const h = await seeded(tx => {
+    tx.run(`INSERT INTO pipeline_run (campaign_id,pipeline_id,branch,state,main_thread,created_at,updated_at,created_by)
+      VALUES ('c1','test','main','stopped','th-main',1,1,'seed')`);
+    tx.run(`INSERT INTO remote_dispatch (dispatch_id,cluster_id,assignment_id,attempt_id,epoch,fence_epoch,fence_attempt,correlation_id,payload_hash,side,state,created_at,updated_at,created_by)
+      VALUES ('d1','c','as1','a1',4,4,1,'launch','h','executor','unknown',1,1,'seed')`);
+    tx.run("UPDATE outbox SET dedupe_key = 'dispatch:spawn:d1', state = 'done' WHERE id = 'q1-spawn'");
+    enqueue(tx, { id: "stop-duplicate", kind: "thread.stop", effectClass: "idempotent", payload: { threadId: "th-main" },
+      dedupeKey: "dispatch:stop:d1:th-main", correlationId: "launch", createdAt: 1, createdBy: "seed",
+      origin: { kind: "internal", step: "fence_duplicate", nodeId: tx.get<{ value: string }>("SELECT value FROM meta WHERE key = 'node_id'")!.value } });
+  });
+  const seen: { application?: Application } = {};
+  const imperium = await startImperium(h.bb, parts({ participants: operations(seen), effectsRelease: releasing }));
+  expect(seen.application!.execute(command("test.release"), OWNER).status).toBe("ok");
+  await vi.waitFor(async () => {
+    await imperium.tick();
+    expect(h.sql().get("SELECT state FROM outbox WHERE id = 'stop-duplicate'")).toEqual({ state: "done" });
+  });
+  expect(h.calls("threads.stop", "th-main")).toBe(0);
+  expect(h.sql().get("SELECT status FROM question WHERE id = 'question:binding_conflict:d1'")).toEqual({ status: "open" });
 });

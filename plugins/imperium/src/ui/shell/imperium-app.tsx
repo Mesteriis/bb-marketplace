@@ -174,18 +174,23 @@ export function ImperiumApp({ pipeline, store = appStore, viewPort, now, schedul
   const showPicker = projectsInHost || groups.canRefresh || groups.selected !== undefined;
   const projects = useProjects(showPicker ? data?.projects : undefined, store, false);
   const [binding, setBinding] = useState(false);
+  const [detailsProject, openProjectDetails] = useState<string>();
+  const detailsBinding = projects.data?.projects.find(({ projectId }) => projectId === detailsProject)
+    ?.bindings.find(({ state }) => state === "active")?.bindingId;
   const first = projectsInHost ? firstProjectAction(projects.status, () => setBinding(true)) : null;
   const group = project === null ? groups.scope : undefined;
   const groupProblem = project === null ? groups.unavailableReason : undefined;
   const all = () => { if (store.selectProject(null)) groups.select(undefined); };
   const workspace = pipeline && <Workspace key={group ? "group:" + group.id : "project:" + (project ?? "")}
-    port={pipeline} project={project} group={group} groupProblem={groupProblem} all={all} projects={data?.projects} useThread={useThread} />;
+    port={pipeline} project={project} group={group} groupProblem={groupProblem} all={all} projects={data?.projects} useThread={useThread}
+    openProjectDetails={showPicker && data?.projects.rules ? openProjectDetails : undefined} />;
   const slots = { ...wired.slots, ...(pipeline ? { single: wired.slots.board, board: workspace } : {}), ...owned.slots, ...(rightMode === "host" ? {} : { right: <RightTabs store={store} port={rightPort} steps={data?.steps} useThread={useThread} /> }) };
   const sliced = useSliceSlots(slots, { pipeline, owner, slice, data, store, waiting: owned.waiting === true });
   const content = showPicker && data ? { ...sliced.slots, headerEnd: <>
     <ProjectPicker store={store} port={data.projects} snapshot={projects} binding={binding} setBinding={setBinding}
+      showDetails={detailsProject !== undefined} closeDetails={() => openProjectDetails(undefined)}
       groups={sliced.section === undefined || sliced.section === "board" ? groups : undefined}>
-      <ProjectsSidebar campaign={data.campaign} store={store} port={data.projects} feed={data.board.work} />
+      <ProjectsSidebar key={detailsBinding ?? ""} detailsBinding={detailsBinding} campaign={data.campaign} store={store} port={data.projects} feed={data.board.work} />
     </ProjectPicker>
     {sliced.slots.headerEnd}
   </> } : sliced.slots;

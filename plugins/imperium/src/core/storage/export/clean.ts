@@ -37,6 +37,7 @@ export function codeForExport(value: string): string {
 export function cleanExportStrings<T>(clean: Cleaner, data: T): T {
   const checked = new Map<string, string>();
   return mapTransferStrings(data, (value, kind) => {
+    if (kind === "binary") return value;
     let safe = checked.get(value);
     if (safe === undefined) {
       safe = portableText(clean, value);
@@ -64,7 +65,7 @@ function addField(out: TransferDoc, path: Path, name: FieldName, value: unknown)
 
 const ITEM_FIELD: Readonly<Partial<Record<z.infer<typeof DOCUMENT_GROUPS>, FieldName>>> = {
   checks: "command", scenarios: "scenario", scope: "condition", exclusions: "condition", acceptance: "condition",
-  covers: "id", selections: "id", affected: "id", after: "key", permissions: "action",
+  covers: "id", selections: "id", affected: "id", after: "key", permissions: "action", builtins: "builtin", bridge: "bridgeTool",
 };
 
 function collect(out: TransferDoc, path: Path, raw: unknown): void {

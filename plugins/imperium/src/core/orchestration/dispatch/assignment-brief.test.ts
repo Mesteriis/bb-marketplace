@@ -394,7 +394,7 @@ describe("поручение проверяющей работы (T1575)", () =>
 ## Порядок
 Номер твоей задачи: \`${TASK}\`.
 1. Проверь изменения.
-2. Вынеси вердикт инструментом \`imperium_review_verify\`: scope.task — \`subj-1\` (проверяемая задача), expected_rev — 5, payload.result — \`pass\` или \`fail\`, payload.comment — что исправить.
+2. Вынеси вердикт инструментом \`imperium_review_verify\`: scope.task — \`subj-1\` (проверяемая задача), expected_rev — 5, payload.result — \`pass\` или \`fail\`, payload.findings — новые замечания (до 20: place, problem, need), либо payload.comment — одно замечание. Находки вне заявки передай в payload.outside (до 5: title, place, why), они не влияют на вердикт.
 3. Отправь отчёт инструментом \`imperium_result_report\`: scope.task — \`${TASK}\`, итог — в payload.result, что проверено — в payload.summary.
 4. Сдай свою проверку инструментом \`imperium_task_transition\`: scope.task — \`${TASK}\`, цель — \`review\`. Без вердикта сдача не принимается.
 
@@ -457,7 +457,8 @@ describe("поручение проверяющей работы (T1575)", () =>
       const result = assignmentRequest({ ...ROWS, stage }, asIs);
       return result.ok ? result.request.prompt : "";
     };
-    expect(prompt({ quoted: true })).toContain("Значения payload.result: `pass` — сделано и проверено; `blocked` — сделать нельзя: мешает то, что не в твоей власти; `fail` — сделать не удалось; `inconclusive` — сделано, но проверил не всё; `not_run` — сделано, но не проверял. Причину и непроверенное назови прямо в payload.summary.\nПри `blocked` и `fail` не выдавай недоделанное за готовое: задачу всё равно передай на проверку — проверять такую работу не станут, а вернут с твоими словами.\nПринять собственную работу нельзя");
+    expect(prompt({ quoted: true })).toContain("Значения payload.result: `pass` — сделано и проверено; `blocked` — сделать нельзя: мешает то, что не в твоей власти; `fail` — сделать не удалось; `inconclusive` — сделано, но проверил не всё; `not_run` — сделано, но не проверял. Причину и непроверенное назови прямо в payload.summary.\nПри `blocked` и `fail` не выдавай недоделанное за готовое: задачу всё равно передай на проверку — проверять такую работу не станут, а вернут с твоими словами.\n" +
+        "Вопросов в треде не задавай, ответа там никто не ждёт. Реши по требованиям заявки: открытое замечание проверки важнее прежнего пояснения к карточке. Решить нельзя — сдай `blocked`, вопрос и варианты назови в payload.summary.\nПринять собственную работу нельзя");
     expect(prompt(undefined)).not.toContain("Значения payload.result");
   });
 
@@ -621,9 +622,78 @@ it("при полностью занятом пределе справка ис�
   expect(withMap.ok && without.ok && withMap.request.prompt === without.request.prompt).toBe(true);
 });
 
+it.each([
+  [30921, true, 32000],
+  [30922, false, 31926],
+] as const)("ссылка на правила помещается при тексте %s знаков: %s", (size, linked, length) => {
+  const ordinary = { ...ROWS, sections: [], allowedActions: [], stage: { explanation: "п".repeat(size), quoted: true }, limitChars: 32_000 };
+  const rendered = assignmentRequest({ ...ordinary, stage: { ...ordinary.stage, projectRules: "т".repeat(140),
+    projectRuleFiles: ["docs/imperium/c1/project-rules-1.txt"] } }, asIs);
+  expect(rendered).toMatchObject({ ok: true });
+  if (!rendered.ok) return;
+  expect(rendered.request.prompt.length).toBe(length);
+  expect(rendered.request.prompt.includes("Учитывай правила проекта из файла `docs/imperium/c1/project-rules-1.txt`.")).toBe(linked);
+  if (!linked) expect(rendered).toEqual(assignmentRequest(ordinary, asIs));
+});
+
+it.each([
+  [29_000, true],
+  [30_800, false],
+] as const)("при тексте %s знаков примеры видны: %s, правила остаются в поручении", (size, hasExamples) => {
+  const stage = { explanation: "п".repeat(size), quoted: true, projectRules: "Сохранять формат выгрузки.",
+    projectRuleExamples: "1. Утеряны поля → " + "и".repeat(140),
+    projectRuleFiles: ["docs/imperium/c1/project-rules-1.txt"] };
+  const rendered = assignmentRequest({ ...ROWS, sections: [], allowedActions: [], stage }, asIs);
+  expect(rendered).toMatchObject({ ok: true });
+  if (!rendered.ok) return;
+  expect(rendered.request.prompt).toContain("## Правила проекта\n~~~\nСохранять формат выгрузки.");
+  expect(rendered.request.prompt.includes("1. Утеряны поля")).toBe(hasExamples);
+  expect(rendered.request.prompt.includes("При fixed можешь добавить rule:")).toBe(hasExamples);
+  expect(rendered.request.prompt).not.toContain("project-rules-1.txt");
+});
+
 it("отказ очистки справки оставляет допустимое обязательное поручение", () => {
   const ordinary = assignmentRequest(ROWS, asIs);
   const added = assignmentRequest({ ...ROWS, stage: { projectMap: "Большая справка" } }, asIs,
     text => text.includes("Большая справка") ? null : text);
   expect(added).toEqual(ordinary);
+});
+
+it("даёт одну команду, сохраняя переменную, кавычки и перевод строки", () => {
+  const result = assignmentRequest({ ...ROWS, stage: {
+    checker: "'/данные/команда проверки'",
+    commands: ["value='a b' && printf '%s' \"$value\"\nprintf ';'", "go test ./..."],
+  } }, asIs);
+  expect(result).toMatchObject({ ok: true });
+  const expected = String.raw`'/данные/команда проверки' 'value='\''a b'\'' && printf '\''%s'\'' "$value"
+printf '\'';'\''' 'go test ./...'`;
+  expect(result.ok && result.request.prompt).toContain(expected);
+  expect(result.ok && result.request.prompt).toContain("Для отдельного теста — та же команда");
+});
+
+it("для свежего итога просит ревьюера не повторять проверку без причины", () => {
+  const result = assignmentRequest({ ...ROWS, stage: {
+    review: { subjectId: "subj-1", branch: "imperium/c1", stage: "Исполнение", commands: ["go test ./..."], criteria: [], checked: "✓ go test ./... — прошло 4" },
+    subjects: [{ taskId: "subj-1", title: "Список", rev: 1 }],
+  } }, asIs);
+  expect(result.ok && result.request.prompt).toContain("✓ go test ./... — прошло 4");
+  expect(result.ok && result.request.prompt).toContain("не повторяй без причины");
+  expect(result.ok && result.request.prompt).not.toContain("прогони их, если это нужно");
+});
+
+it("дополнительная команда не вытесняет прежнее поручение у предела размера", () => {
+  const commands = ["go test ./..."];
+  const before = { ...ROWS, limitChars: 2000, stage: { commands } };
+  const expected = assignmentRequest(before, asIs);
+  expect(expected.ok).toBe(true);
+  const added = assignmentRequest({ ...before, stage: { commands, checker: "'/" + "a".repeat(2000) + "'" } }, asIs);
+  expect(added).toEqual(expected);
+  expect(added.ok && added.request.prompt).toContain("Их запускает Империум после сдачи; прогони их сам до сдачи.");
+});
+
+it("советует граф кода прямо, сохраняя номер рекомендации для отчёта", () => {
+  const result = assignmentRequest({ ...ROWS, roleResources: { skills: [], servers: [{ pluginId: "imperium", serverId: "code-graph" }] } }, asIs);
+  if (!result.ok) throw new Error(result.code);
+  expect(result.request.prompt).toContain("1. \"imperium_code_graph\"");
+  expect(result.request.prompt).not.toContain("agent_plugins_list_tools");
 });

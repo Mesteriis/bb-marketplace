@@ -1,6 +1,19 @@
+import { cardCheckWords } from "../../../core/domain/pipeline-check-words.ts";
 import type { Card } from "../../pipeline/port.ts";
 import { APPLICATION_RU } from "./application.ts";
+import { ORCHESTRATION_RU } from "./orchestration.ts";
 import { repoRefusalText } from "./repo-refusal.ts";
+
+const finishStartedBlocked = "Начатое ждёт незапущенных карточек";
+
+export const finishStartedWords = {
+  action: "Доделать начатое",
+  status: "Доделываем начатое",
+  held: "Не начинается: доделываем начатое",
+  done: "Начатое закончено, новые карточки не запускались",
+  blocked: (cards: string) => `${finishStartedBlocked}${cards ? " · " + cards : ""}`,
+  edit: "Отправка изменения выключит режим «Доделать начатое».",
+} as const;
 
 export const words = {
   mainThread: "Тред заявки",
@@ -14,6 +27,7 @@ export const words = {
     return "Не читается главный тред заявки, повторяем";
   },
   waitingCards: "Ждут вас",
+  launchUnconfirmed: "Запуск карточки не подтверждён",
   repeatCheck: "Повторить проверку",
   tryAgain: "Попробовать снова",
   retryRefused: "Шаг повторится в том же круге. Счётчик неудачных попыток обнулится.",
@@ -113,9 +127,51 @@ export const words = {
   notStarted: "Команда не запустилась",
   timeout: "Время вышло",
   exit: "Код выхода",
+  checkPassed: "прошло",
+  checkFailed: "не прошло",
+  checkSkipped: "пропущено",
+  checkWarnings: "предупреждений",
+  checkMismatch: "Код выхода 0, но в выводе есть упавшие",
+  checkNone: "тестов не запущено",
+  checkLines: (n: number) => `Строк вывода: ${n}`,
+  checkHidden: (n: number) => `Не показано: ${n}`,
+  checkTail: "Хвост вывода",
   merged: "Изменения влиты",
   mergeUnconfirmed: "Исход слияния не подтверждён, проверьте ветку",
   mergeAfterDecision: "Git подтвердил слияние после решения владельца",
+  projectCheck: "Проверка проекта",
+  ruleChecks: "Команды правил проекта",
+  ruleOffer: (text: string) => `Предложено правило: ${text}`,
+  projectDetails: "Сведения проекта",
+  projectCheckPass: "Проверка проекта пройдена",
+  projectCheckFail: "Проверка проекта не пройдена",
+  projectCheckPreexisting: "Падало до заявки",
+  cardCheckPreexisting: cardCheckWords.previous,
+  cardCheckReviewAccepted: cardCheckWords.reviewAccepted,
+  authorReport: "Отчёт автора",
+  projectCheckUnmeasured: "Проверка проекта не выполнена",
+  projectCheckCurrent: "После изменений",
+  projectCheckBaseline: "До заявки",
+  projectCheckChanges: (files: string) => `Команда меняет файлы: ${files}`,
+  outsideReview: (created: number, omitted: number) => `Находки вне заявки: в бэклоге ${created}, сверх предела ${omitted}.`,
+  findings: "Замечания ревью",
+  closedFindings: (count: number) => `Закрытые замечания · ${count}`,
+  findingsUnavailable: "Не удалось прочитать замечания.",
+  findingOpen: "Открыто",
+  findingFixed: "Исправлено",
+  findingWithdrawn: "Снято",
+  findingNeed: "Что исправить:",
+  findingNote: "Ответ:",
+  schemeProposal: "Изменения архитектурной схемы",
+  schemeConflict: "Схема оставлена без изменений из-за конфликта",
+  schemeAdded: "Добавлено",
+  schemeRemoved: "Убрано",
+  schemeChanged: "Изменено",
+  schemeBefore: "Было",
+  schemeAfter: "Стало",
+  schemeWhy: "Причина",
+  schemeAllowed: "Разрешено",
+  schemeForbidden: "Запрещено",
   kept: "Ветка сохранена",
   summary: "Итог",
   details: "Подробности",
@@ -162,6 +218,8 @@ export function missingProfile(params?: Record<string, unknown>) {
     ". Проверьте доступность модели и компьютера проекта.";
 }
 export const reasons = {
+  finish_started_done: finishStartedWords.done,
+  finish_started_blocked: finishStartedBlocked,
   main_thread_closed: "Главный тред закрыт",
   profile_missing: missingProfile(),
   stage_ready: "Стадия завершена. Продолжить работу?",
@@ -246,6 +304,17 @@ export function stepRefusalTitle(code: unknown): string {
   return reasons.step_refused;
 }
 
+const returnCauseLabels: Readonly<Record<string, string>> = {
+  verdict: "Замечание ревью",
+  commands: "Команды проверки не прошли",
+  quality: "Проверка качества не пройдена",
+  plan: "Замечание к плану или требованиям",
+};
+
+export function returnCauseTitle(cause: unknown): string | undefined {
+  return typeof cause === "string" && Object.hasOwn(returnCauseLabels, cause) ? returnCauseLabels[cause] : undefined;
+}
+
 export function cardReason(reason: keyof typeof reasons, params?: Readonly<Record<string, unknown>>) {
   if (params?.productChoice === 1) return "Нужен ваш выбор";
   if (reason === "step_refused" && (params?.code === "model_unavailable" || params?.code === "brief_too_large")) return refusedStep(params.code, params);
@@ -275,6 +344,7 @@ export const steps = {
   quality: "Качество кода",
   commands: "Команды",
   review: "Ревью",
+  architecture: "Решение архитектора",
   test: "Тестирование",
   queued: "В очереди",
   running: "В работе",
@@ -467,6 +537,7 @@ export const acceptance = {
 
 export const focusWords = {
   scopeNotice: "Замечание об области правок",
+  schemeNotChecked: "Сверка архитектурной схемы не выполнена",
   limit: (name:string)=>"Лимит "+name,
   chooseCard:"Выберите карточку", filtered:"По фильтру ничего нет", reset:"Сбросить",
   changedIdea:"Идея изменилась", saveMine:"Сохранить мою", missingIdea:"Идеи больше нет в бэклоге",
@@ -566,3 +637,8 @@ export const changePreview = {
   retest: "Проверим повторно", next: "Новая позиция", consumers: "Потребители", scenarios: "Сценарии проверки",
   ifApplied: "Если применить сейчас", delta: "Разница", conditional: "После снятия ожиданий",
 } as const;
+export function launchIssue(reason: unknown): string | undefined {
+  if (reason === "unreadable") return ORCHESTRATION_RU["orchestration.reconcile_stuck"];
+  if (reason === "uncertain") return ORCHESTRATION_RU["orchestration.spawn_uncertain"];
+  if (reason === "previous_thread") return ORCHESTRATION_RU["orchestration.repeat_previous_thread"];
+}

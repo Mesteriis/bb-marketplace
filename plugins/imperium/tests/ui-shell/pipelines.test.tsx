@@ -64,6 +64,15 @@ it("редактор передаёт режим выбора только у с
   expect(payload.stages[0]).not.toHaveProperty("decision");
   expect(payload.stages[1]).toHaveProperty("decision", "new-project");
 });
+it("настройку приёмщика передаёт на сохранение новой версии от показанной", () => {
+  const live = { roleId: "imperium-acceptor", roleTitle: "Приёмщик", model: { providerId: "claude-code", modelId: "haiku" }, returns: 2, cardMinutes: 30 };
+  const owner = { ...def.stages[0]!, kind: "owner" as const, key: "acceptance", live };
+  expect(definitionCommand({ ...def, version: 4, stages: [...def.stages, owner] })).toMatchObject({ name: "pipeline.save", payload: {
+    pipeline_id: "d", base_version: 4, stages: [{ kind: "agent" }, { kind: "owner", live: {
+      role_id: "imperium-acceptor", model: { provider_id: "claude-code", model_id: "haiku" }, returns: 2, card_minutes: 30,
+    } }],
+  } });
+});
 it("explains the same model at the verifier field", () => {
   expect(problemOf({ ...def.stages[0], verify: [{ kind: "agent", ...role, roleId: "review" }] })).toBe(
     "Выберите для проверки другую модель",

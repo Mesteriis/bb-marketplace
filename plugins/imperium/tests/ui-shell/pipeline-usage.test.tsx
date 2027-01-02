@@ -157,6 +157,41 @@ it("показывает строку на доске и в инспекторе
   expect(run.mock.calls).toEqual([["run"], ["run"], ["run"], ["run"]]);
 });
 
+it("в сведениях карточки видны причина несостоявшейся сверки и решение архитектора", async () => {
+  const item = { cardId: "c", title: "Расчёт", no: 2, state: "accepted", projectName: "Проект", runTitle: "Заявка", runId: "run", round: 2 } as ProjectCard;
+  const port = { run: async () => ({ cards: [{ ...item, what: "Проверить расчёт", schemeNotice: "Построитель графа выключен",
+    steps: [{ kind: "architecture", round: 1, state: "fail", text: "Перенеси вызов в ядро" }] }] }) } as unknown as PipelinePort;
+  const inspector = mount(<Inspector item={item} port={port} open={vi.fn()} />);
+  await act(async () => {});
+  expect(inspector.host.querySelector('[role="status"]')?.textContent).toBe("Сверка архитектурной схемы не выполнена · Построитель графа выключен");
+  expect(inspector.host.querySelector("section b")?.textContent).toBe("Круг 1 · Решение архитектора");
+  expect(inspector.host.querySelector("section p")?.textContent).toBe("Перенеси вызов в ядро");
+});
+
+it("в сведениях карточки показывает файлы, пропущенные при частичной сверке", async () => {
+  const item = { cardId: "c", title: "Расчёт", no: 2, state: "accepted", projectName: "Проект", runTitle: "Заявка", runId: "run", round: 1 } as ProjectCard;
+  const port = { run: async () => ({ cards: [{ ...item, steps: [], schemeUnchecked: "Не проверены файлы (1): mixed/new.go" }] }) } as unknown as PipelinePort;
+  const inspector = mount(<Inspector item={item} port={port} open={vi.fn()} />);
+  await act(async () => {});
+  expect(inspector.host.querySelector('[role="status"]')?.textContent).toBe("Не проверены файлы (1): mixed/new.go");
+});
+
+it("инспектор перечитывает замечания открытой карточки вместе с её сведениями", async () => {
+  const item = { cardId: "c", title: "Расчёт", no: 2, state: "work", projectName: "Проект", runTitle: "Заявка", runId: "run", round: 1, runSeq: 1 } as ProjectCard;
+  const reviewFindings = vi.fn().mockResolvedValueOnce([]).mockResolvedValueOnce([
+    { no: 4, round: 2, step: 0, place: "sum.ts:4", problem: "Потеря знака", need: "Вернуть знак", state: "open", note: null },
+  ]);
+  const port = { run: async () => ({ cards: [{ ...item, steps: [] }] }), reviewFindings } as unknown as PipelinePort;
+  const inspector = mount(<Inspector item={item} port={port} open={vi.fn()} />);
+  await act(async () => {});
+  expect(reviewFindings.mock.calls).toEqual([["run", "c"]]);
+  expect(inspector.host.querySelector('[aria-label="Замечания ревью"]')).toBeNull();
+  inspector.rerender(<Inspector item={{ ...item, runSeq: 2 }} port={port} open={vi.fn()} />);
+  await act(async () => {});
+  expect(reviewFindings.mock.calls).toEqual([["run", "c"], ["run", "c"]]);
+  expect(inspector.host.querySelector('[aria-label="Замечания ревью"] code')?.textContent).toBe("sum.ts:4");
+});
+
 
 it("расход карточки закрывает модальное окно до открытия треда, управление доступно без замера", async () => {
   const snapshot = {

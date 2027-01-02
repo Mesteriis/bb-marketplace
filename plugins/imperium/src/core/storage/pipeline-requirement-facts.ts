@@ -1,3 +1,4 @@
+import { commandCheckReport } from "../domain/check-digest.ts";
 import { changedRequirementTimes } from "./applied-pipeline-change.ts";
 import { headBoundSteps } from "../domain/pipeline-checks.ts";
 import { canonicalJson, sha256Hex } from "./hash-chain.ts";
@@ -35,7 +36,7 @@ const CARDS = `SELECT c.task_id AS taskId,c.stage_key AS stage,c.kind,c.plan_key
   c.round,c.step,c.head_commit AS head,c.merge_json AS merge,c.verdict,c.verdict_at AS verdictAt,c.wait_reason AS waiting,t.phase,
   a.id AS attempt,a.thread_node_id AS node,a.thread_id AS thread,a.provider_id AS provider,a.model
   FROM pipeline_card c JOIN task t ON t.id = c.task_id LEFT JOIN execution_attempt a ON a.id = t.current_attempt_id
-  WHERE c.campaign_id = ? AND c.kind <> 'summary' AND COALESCE(c.plan_key,'') NOT LIKE 'change:%' ORDER BY c.round DESC,c.no DESC,c.task_id`;
+  WHERE c.campaign_id = ? AND c.kind <> 'summary' AND NOT (c.kind = 'verify' AND c.step IS -2) AND COALESCE(c.plan_key,'') NOT LIKE 'change:%' ORDER BY c.round DESC,c.no DESC,c.task_id`;
 
 interface Check {
   readonly taskId: string;
@@ -47,7 +48,7 @@ interface Check {
 }
 const CHECKS = `SELECT k.task_id AS taskId,k.step,k.round,k.commit_sha AS head,k.outcome,k.run_id AS checkRunId,k.report_json AS report
   FROM pipeline_card c JOIN pipeline_check k ON k.task_id = c.task_id AND k.round = c.round
-  WHERE c.campaign_id = ? ORDER BY k.task_id,k.round,k.step`;
+  WHERE c.campaign_id = ? AND NOT (c.kind = 'verify' AND c.step IS -2) ORDER BY k.task_id,k.round,k.step`;
 
 export type RequirementData = NonNullable<ReturnType<typeof readRequirementData>>;
 const live = (card: Work) => card.phase !== "archived" && card.phase !== "cancelled";
@@ -72,12 +73,14 @@ export function readRequirementData(reader: SqlReader, runId: string) {
     const outcome = qualityCheckOutcome(check.outcome, report);
     return outcome === "pass" || outcome === "unmeasured" ? [checks[index]!] : [];
   }));
+  const commandsCompleted = new Set(found.flatMap(({ report, outcome }, index) =>
+    outcome === "pass" || (outcome === "fail" && commandCheckReport(report)?.preexisting) ? [checks[index]!] : []));
   const works = chooseWorks(reader, plan, cards);
   const verdicts = new Map(cards.filter((card) => card.kind === "verify" && live(card))
     .map((card) => [card.taskId, readRequirementVerdict(reader, card.taskId) ?? null]));
   const changedAt = changedRequirementTimes(reader, runId);
   const basis = sha256Hex(canonicalJson([plan.origin, plan.revision, plan.items, plan.positions, [...changedAt], cards, checks, [...verdicts]]));
-  return { runId, plan, cards, checks, qualityPassed, works, verdicts, changedAt, basis };
+  return { runId, plan, cards, checks, qualityPassed, commandsCompleted, works, verdicts, changedAt, basis };
 }
 
 export const requirementBasis = (reader: SqlReader, runId: string): string | undefined => readRequirementData(reader, runId)?.basis;
@@ -111,7 +114,7 @@ function passedSteps(data: RequirementData, card: Work, steps: readonly Step[]):
   const reviews = reviewsOf(data, card);
   return steps.every(({ kind }, index) => {
     if (kind === "agent") return reviews.some((review) => review.step === index && review.phase === "accepted" && review.verdict === "pass");
-    return data.checks.some((check) => check.taskId === card.taskId && check.step === index && (kind === "quality" ? data.qualityPassed.has(check) : check.outcome === "pass")
+    return data.checks.some((check) => check.taskId === card.taskId && check.step === index && (kind === "quality" ? data.qualityPassed.has(check) : data.commandsCompleted.has(check))
       && (!headBound.has(index) || check.head === card.head));
   });
 }

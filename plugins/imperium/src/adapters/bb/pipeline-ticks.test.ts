@@ -91,7 +91,7 @@ describe("команда ядра от имени политики", () => {
     const execute = async () => ({ status: "rejected" as const, entity_refs: [], event_id: null,
       error: { code: "attempt_still_open", i18n_key: "k", params, retryable: true } });
     const run = pipelineCommand({ issue, execute, routes: {}, now: () => 7 });
-    expect(await run({ ...command, name: "attempt.start" })).toEqual({ ok: false, code: "attempt_still_open", reason });
+    expect(await run({ ...command, name: "attempt.start" })).toEqual({ ok: false, code: "attempt_still_open", reason, retryable: true });
   });
 
   it("политики нет у границы — команда не уходит", async () => {

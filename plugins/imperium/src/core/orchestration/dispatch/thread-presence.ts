@@ -1,3 +1,5 @@
+import { retiredCardSince } from "../../storage/uncertain-card-launch.ts";
+import { conflictingThreadOwner } from "./card-launch.ts";
 // P3D-03f: тред привязанной попытки пропал либо остановлен вне Империума. Классификация наблюдения и решение — чистая таблица;
 // запись — одной транзакцией по свежим значениям. Второй тред без решения владельца не создаётся.
 import type { ExecutionState } from "../../domain/vocab.ts";
@@ -6,7 +8,7 @@ import type { SqlReader } from "../../storage/sql-port.ts";
 import type { Tx } from "../../storage/unit-of-work.ts";
 import { archivedRow, turnOver } from "../stop/previous.ts";
 import { confirmGone, idleCounts, stopSought } from "../stop/request-stop.ts";
-import { authorizeCurrentWork, changeCurrentWork, heldMark, readCurrentWorkFacts, reviveLostSpawn } from "./current-work.ts";
+import { authorizeCurrentWork, changeCurrentWork, finishRetiredAttempt, heldMark, readCurrentWorkFacts, reviveLostSpawn } from "./current-work.ts";
 import { metaSet } from "./meta-marks.ts";
 import { foreignModel, raiseQuestion, readDispatch, recordDispatchEvent, responseOf, storageRefusal, threadRefOf, type DispatchDeps, type DispatchResult, type DispatchRow } from "./registry.ts";
 
@@ -85,19 +87,30 @@ const askedAlready = (tx: { get<T>(sql: string, params?: readonly (string | numb
 /** Что известно до чтения треда: принятую позже остановку этот ответ не подтверждает (T1552). */
 function readBefore(reader: SqlReader, attemptId: string) {
   const attempt = attemptStateOf(reader, attemptId);
-  const sought = attempt !== undefined && stopSought(reader, attemptId, attempt.execution_state);
+  const lateStop = reader.get<{ state: string }>("SELECT state FROM outbox WHERE dedupe_key = ? AND state NOT IN ('failed','cancelled')",
+    [`watch.stop:${attemptId}`])?.state;
+  const sought = attempt !== undefined && (lateStop !== undefined || stopSought(reader, attemptId, attempt.execution_state));
   return {
     // Вопрос о треде не отменяет проверку просимой остановки: потерянную попытку она и закрывает (T1561).
-    attempt, sought, asked: !sought && askedAlready(reader, attemptId),
-    idleProves: sought && idleCounts(reader, attemptId),
+    attempt, sought, lateStop: lateStop !== undefined, asked: !sought && askedAlready(reader, attemptId),
+    idleProves: sought && (lateStop === "done" || idleCounts(reader, attemptId)),
   };
 }
 
 /** `stopping` — остановку просили: нечитаемый тред тогда ищут в архиве, иначе она не разойдётся никогда (T1560). */
-async function observe({ threads }: PresenceDeps, threadId: string, stopping: boolean): Promise<Observation> {
+async function observe({ threads }: PresenceDeps, threadId: string, stopping: boolean, lateStop: boolean): Promise<Observation> {
   const got = await threads.getThread({ threadId });
   if (!got.ok) {
-    if (got.error.reason === "thread_not_found") return { kind: "not_found" };
+    const missing = got.error.reason === "thread_not_found";
+    if (missing && !lateStop) return { kind: "not_found" };
+    if (lateStop) {
+      // BB может скрыть из прямого чтения архивированный тред, пока его ход ещё идёт.
+      const archived = await threads.listThreads({ threadIds: [threadId], archived: true, includeHidden: true });
+      if (!archived.ok) return { kind: "unread" };
+      const row = archived.value.find(thread => thread.id === threadId);
+      if (row === undefined) return { kind: missing ? "not_found" : "unread" };
+      return { kind: "snapshot", status: row.status, archivedAt: row.archivedAt, deletedAt: row.deletedAt };
+    }
     const row = stopping ? await archivedRow(threads, threadId) : undefined;
     if (row === undefined) return { kind: "unread" };
     return { kind: "snapshot", status: row.status, archivedAt: row.archivedAt, deletedAt: row.deletedAt };
@@ -118,7 +131,7 @@ export async function checkThreadPresence(deps: PresenceDeps, row: DispatchRow, 
   const before = deps.uow.read((rd) => readBefore(rd, row.attempt_id));
   if (bound === null || before.attempt === undefined || !WATCHED.includes(before.attempt.execution_state)) return { ok: true, value: "present" };
   if (before.asked) return { ok: true, value: "gone" };
-  const observation = await observe(deps, bound.threadId, before.sought);
+  const observation = await observe(deps, bound.threadId, before.sought, before.lateStop);
   if (followUp && isStopping(observation)) return { ok: true, value: "present" };
   const written = deps.uow.run((tx) => applyInTx(tx, deps, { row, threadId: bound.threadId, idleProves: before.idleProves }, observation));
   return written.ok ? { ok: true, value: written.value } : storageRefusal(written);
@@ -131,6 +144,16 @@ function applyInTx(tx: Tx, deps: PresenceDeps, was: Bound, observation: Observat
   if (row?.state !== "bound" || row.thread_id !== was.threadId || attempt?.thread_id !== was.threadId) return "present";
   // Остановку подтверждает участок остановки: он проверяет привязку сам и допускает отменённую задачу.
   if (stopSought(tx, was.row.attempt_id, attempt.execution_state)) return stopDone(tx, deps, row, observation, was.idleProves);
+  if (retiredCardSince(tx, row.attempt_id) !== undefined) {
+    const reason = goneReason(observation);
+    const ended = reason === "deleted" || reason === "not_found"
+      || (observation.kind === "snapshot" && turnOver(observation.status) && (reason === "archived" || was.idleProves));
+    if (ended && !conflictingThreadOwner(tx, deps, row, was.threadId) && finishRetiredAttempt(tx, responseOf(row), "stopped", deps.clock.now())) {
+      recordDispatchEvent(tx, deps, row, row.rev, { action: "dispatch.late_stop_confirmed", result: "confirmed", confidence: "reconciled",
+        threads: [{ nodeId: deps.nodeId, threadId: was.threadId }] });
+    }
+    return "present";
+  }
   if (!authorizeCurrentWork(readCurrentWorkFacts(tx, responseOf(was.row))).allow) return "present";
   const decision = decidePresence({
     attemptState: attempt.execution_state, observation, asked: askedAlready(tx, row.attempt_id), stopRequired: stopRequired(tx, was.threadId),
@@ -201,7 +224,7 @@ const PRESENCE_EVENTS: readonly string[] = ["thread.archived", "thread.deleted",
 
 /** `thread.idle` приходит после каждого хода: тред по нему читается только у останавливаемой попытки (T1552). */
 const concerns = (deps: PresenceDeps, name: string, attemptId: string): boolean =>
-  name !== "thread.idle" || deps.uow.read((rd) => stopSought(rd, attemptId, attemptStateOf(rd, attemptId)?.execution_state ?? ""));
+  name !== "thread.idle" || deps.uow.read(rd => readBefore(rd, attemptId).sought);
 
 export async function readOnThreadEvent(deps: PresenceDeps, event: { readonly name: string; readonly threadId: string }): Promise<DispatchResult<true>> {
   if (!PRESENCE_EVENTS.includes(event.name) && event.name !== "thread.idle") return { ok: true, value: true };

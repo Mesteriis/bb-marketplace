@@ -162,6 +162,10 @@ it.each(["registry", "present", "retry", "denied", "send", "release"])("T577 ж�
   const expected: unknown[] = [...base[mode]];
   for (const change of changes[mode].reverse()) expected.splice(change.start, change.remove, ...change.insert);
   for (const [from, to] of PORT_ORDER[mode] ?? []) expected.splice(to, 0, ...expected.splice(from, 1));
+  // T1588: сверяем завершение остановки и право закрыть старую попытку.
+  if (mode === "present") {
+    for (const change of changes.presentAfterOrdering.toReversed()) expected.splice(change.start, change.remove, ...change.insert);
+  }
   expect(actual.filter(entry => !Array.isArray(entry))).toEqual(base[mode].filter((entry: unknown) => !Array.isArray(entry)));
   expect(actual).toEqual(expected);
 });

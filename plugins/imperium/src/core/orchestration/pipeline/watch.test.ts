@@ -1297,13 +1297,14 @@ describe("исход пуска неизвестен, треда у попытк
   });
 
   it.each([
-    "question:dispatch.unknown_attempt_state:at-w1", "question:dispatch.forged_thread_blocks_retry:at-w1", "question:attempt.host_mismatch:at-w1",
-    "question:dispatch.reconcile_stuck:d-w1", "question:binding_conflict:d-w1", "question:duplicate_thread_needs_owner:d-w1",
-  ])("сверка кончилась вопросом %s — вопрос по карточке, без перепуска", async (question) => {
+    ["question:dispatch.unknown_attempt_state:at-w1", "uncertain"], ["question:dispatch.forged_thread_blocks_retry:at-w1", "uncertain"],
+    ["question:attempt.host_mismatch:at-w1", "uncertain"], ["question:dispatch.reconcile_stuck:d-w1", "unreadable"],
+    ["question:binding_conflict:d-w1", "uncertain"], ["question:duplicate_thread_needs_owner:d-w1", "uncertain"],
+  ])("сверка кончилась вопросом %s — вопрос по карточке, без перепуска", async (question, issue) => {
     unanswered();
     kernelAsks(question);
     await pass();
-    expect(read("w1")).toMatchObject({ wait_reason: "thread_failed", wait_params: { text: "Исход пуска неизвестен: сверка тред не нашла" } });
+    expect(read("w1")).toMatchObject({ wait_reason: "thread_failed", wait_params: { launch_issue: issue } });
     expect(attempts("w1")).toBe(1);
   });
 
@@ -1318,6 +1319,30 @@ describe("исход пуска неизвестен, треда у попытк
     await pass();
     await pass();
     expect(intents()).toEqual([["thread.stop", "th-late"]]);
+  });
+
+  it("разрешённый повтор ждёт снятия паузы и открывает одну новую попытку", async () => {
+    unanswered();
+    const id = "question:dispatch.unknown_attempt_state:at-w1";
+    kernelAsks(id);
+    exec("UPDATE assignment SET side_effecting = 0, retry_on_absence = 1 WHERE id = 'as-w1'");
+    exec("UPDATE question SET options_json = '{\"detail\":{\"dispatchId\":\"d-w1\",\"newAttempt\":true}}' WHERE id = ?", [id]);
+    exec(`INSERT INTO meta(key,value,created_at,updated_at,created_by) VALUES ('dispatch_card_absence:d-w1','{"attemptRev":1,"checkedAt":1000000}',1,1,'seed')`);
+    runState("paused");
+    await pass();
+    expect([attempts("w1"), read("w1").wait_reason]).toEqual([1, null]);
+    runState("running");
+    await pass();
+    await pass();
+    expect([attempts("w1"), read("w1").wait_reason, asked()]).toEqual([2, null, ["superseded"]]);
+  });
+
+  it("старый вопрос о ненайденном треде меняется на причину сбоя чтения", async () => {
+    unanswered();
+    marked("w1", "thread_failed", { text: "Исход пуска неизвестен: сверка тред не нашла" });
+    kernelAsks("question:dispatch.reconcile_stuck:d-w1");
+    await pass();
+    expect(read("w1").wait_params).toEqual({ launch_issue: "unreadable" });
   });
 });
 

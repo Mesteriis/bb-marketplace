@@ -58,6 +58,58 @@ beforeEach(() => {
 });
 afterEach(() => st.close());
 
+it.each(["work", "verify"] as const)("даёт %s только закреплённый текст правил как данные", (kind) => {
+  card("build", { kind });
+  run(tx => {
+    tx.run("INSERT OR IGNORE INTO project(id,name,created_at,updated_at,created_by) VALUES ('p1','Стенд',1,1,'seed')");
+    tx.run("INSERT INTO project_rule (project_id,id,state,text,rev) VALUES ('p1','rule-a','active','Новая редакция',2)");
+    tx.run("UPDATE pipeline_run SET rules_json=? WHERE campaign_id='c1'", [
+      '[{"id":"rule-a","text":"Сохранять `публичный` интерфейс"}]',
+    ]);
+    if (kind === "verify") addCard(tx, { task_id: "subject", campaign_id: "c1", stage_key: "build", kind: "work", plan_key: null,
+      role: null, label: null, what: "Изменить хранилище", commands: null, subject_task_id: null, step: null, round: 1 }, { actor: "pipeline", now: 1 });
+  });
+  const request = assignmentRequest({
+    taskId: "t1", bbProjectId: "bbp1", hostId: "h1", providerId: "claude-code", model: "reviewer", permissionMode: "auto",
+    taskTitle: "Хранилище", requirements: [], criteria: [], sections: [], limitChars: 10_000, allowedActions: ["review.verify"],
+    stage: { ...brief()!, ...(kind === "verify" ? { subjects: [{ taskId: "subject", title: "Хранилище", rev: 1 }] } : {}) },
+  }, text => text);
+  if (!request.ok) throw new Error(request.code);
+  const prompt = request.request.prompt;
+  expect(prompt).toContain("## Правила проекта\n~~~\n1. Сохранять `публичный` интерфейс\n~~~");
+  expect(prompt).not.toContain("Новая редакция");
+  expect(prompt.includes("сверь все правила проекта")).toBe(kind === "verify");
+});
+
+it("поручение ревьюера с описанием на 5000 знаков, 60 замечаниями и 15 правилами помещается по ссылке", () => {
+  card("build", { kind: "verify" });
+  run(tx => {
+    addCard(tx, { task_id: "subject", campaign_id: "c1", stage_key: "build", kind: "work", plan_key: null,
+      role: null, label: null, what: "о".repeat(5000), commands: null, subject_task_id: null, step: null, round: 4 }, { actor: "pipeline", now: 1 });
+    tx.run("UPDATE pipeline_card SET round=4 WHERE task_id='t1'");
+    for (let no = 1; no <= 60; no++) {
+      tx.run("INSERT INTO review_finding(task_id,no,round,step,place,problem,need,state) VALUES ('subject',?,?,0,?,?,?,'open')",
+        [no, Math.ceil(no / 20), "м".repeat(100), "п".repeat(120), "и".repeat(160)]);
+    }
+  });
+  const render = () => assignmentRequest({
+    taskId: "t1", bbProjectId: "bbp1", hostId: "h1", providerId: "claude-code", model: "reviewer", permissionMode: "auto",
+    taskTitle: "Проверка хранилища", requirements: [], criteria: [], limitChars: 32_000, allowedActions: ["review.verify"],
+    sections: [{ id: "p", title: "Роль", text: "р".repeat(123), order: 0 }],
+    stage: { ...brief()!, subjects: [{ taskId: "subject", title: "Хранилище", rev: 1 }] },
+  }, text => text);
+  const base = render();
+  expect(base.ok && base.request.prompt.length).toBe(31_087);
+  run(tx => tx.run("UPDATE pipeline_run SET rules_json=? WHERE campaign_id='c1'", [
+    JSON.stringify(Array.from({ length: 15 }, (_, i) => ({ id: `rule-${i}`, text: "Правило проекта ".padEnd(140, "т") }))),
+  ]));
+  const rendered = render();
+  expect(rendered).toMatchObject({ ok: true });
+  if (!base.ok || !rendered.ok) return;
+  expect(rendered.request.prompt.startsWith(base.request.prompt)).toBe(true);
+  expect(rendered.request.prompt.slice(31_087)).toBe("\n\nСверь правила проекта из файла `docs/imperium/c1/project-rules-1.txt` в ветке заявки `imperium/c1`. Нарушения укажи в findings.");
+});
+
 describe("итоги прошлых заявок в поручении аналитика", () => {
   beforeEach(() => run(tx => {
     const definition = { ...DEFINITION, stages: DEFINITION.stages.map(one => {
@@ -559,4 +611,52 @@ describe("поручение карточки заявки", () => {
     run((tx) => tx.run("UPDATE pipeline_card SET return_cause_json = ? WHERE task_id = 't1'", [JSON.stringify({ reason: "tester_scope" })]));
     expect(brief()!.returnedBy).toBe("проверка изменила не только тесты");
   });
+});
+
+function checkedSubject(digest: string | null = null) {
+  card("need", { kind: "verify" });
+  run(tx => {
+    const by = { actor: "pipeline", now: 1 };
+    addCard(tx, { task_id: "subject", campaign_id: "c1", stage_key: "need", kind: "work", plan_key: null, role: null, label: null,
+      what: null, commands: ["go test ./..."], subject_task_id: null, step: null, round: 2 }, by);
+    patchCard(tx, "subject", { head_branch: "card-subject", head_commit: "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb" }, by);
+    for (const [step, round, id, commit, code] of [
+      [0, 2, "fresh", "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", 0],
+      [1, 2, "other-commit", "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", 23],
+      [0, 1, "other-round", "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", 42],
+    ] as const) {
+      tx.run(`INSERT INTO check_run(run_id,task_id,attempt_id,run_no,command_id,candidate,simulated,complete,version_sources_json,commit_sha,created_at,updated_at,created_by)
+         VALUES (?,'subject','at',?,?,?,0,1,'{}',?,1,1,'check')`, [id, round * 10 + step, id, "candidate", commit]);
+      tx.run(`INSERT INTO check_command_output(run_id,criterion_id,command,exit_code,timed_out,tail,duration_ms,digest_json,created_at,updated_at,created_by)
+         VALUES (?,'k1','go test ./...',?,0,'детали',5,?,1,1,'check')`, [id, code, id === 'fresh' ? digest : null]);
+      tx.run(`INSERT INTO pipeline_check(task_id,step,round,run_id,commit_sha,started_at,finished_at,outcome,created_at,updated_at,created_by)
+         VALUES ('subject',?,?,?,?,1,2,'pass',1,1,'check')`, [step, round, id, commit]);
+    }
+  });
+}
+
+it("даёт проверяющим только послесдаточный итог того же коммита и круга", () => {
+  checkedSubject();
+  expect(brief()?.review?.checked).toBe("✓ go test ./... — код 0");
+  run(tx => { patchCard(tx, "subject", { head_commit: "cccccccccccccccccccccccccccccccccccccccc" }, { actor: "pipeline", now: 2 }); });
+  expect(brief()?.review?.checked).toBeUndefined();
+});
+
+it("поручение показывает упавший тест при коде 0 и просит проверить расхождение", () => {
+  checkedSubject(JSON.stringify({
+    tool: "go test", unit: "tests", passed: 6, failed: 1, skipped: 0, warnings: null, lines: 20,
+    failures: [{ name: "TestCatalogue", text: "Ожидался ответ 200, получен 503" }], more: [], hidden: 0,
+  }));
+  const result = assignmentRequest({
+    taskId: "t1", bbProjectId: "bbp1", hostId: "h1", providerId: "claude-code", model: "sonnet", permissionMode: "auto",
+    taskTitle: "Ревью", requirements: [], criteria: [], sections: [], limitChars: 20_000, allowedActions: ["review.verify"],
+    stage: { ...brief()!, subjects: [{ taskId: "subject", title: "Каталог", rev: 1 }] },
+  }, text => text);
+  expect(result.ok).toBe(true);
+  if (!result.ok) throw new Error(result.code);
+  expect(result.request.prompt).toContain("код 0, но в выводе есть упавшие");
+  expect(result.request.prompt).toContain("TestCatalogue");
+  expect(result.request.prompt).toContain("Ожидался ответ 200, получен 503");
+  expect(result.request.prompt.split("## Что поручали автору")[0]).toContain("Проверь, не скрыта ли ошибка");
+  expect(result.request.prompt).not.toContain("не повторяй без причины");
 });

@@ -1,4 +1,7 @@
+import { OutsideReview, ProjectCheckResult, RuleCheckResults, RuleOffers } from "./project-check-result.tsx";
+import { CardReviewFindings } from "./review-findings.tsx";
 import { INTRODUCTION_PIPELINE } from "../../core/domain/introduction.ts";
+import { SchemeProposal } from "./scheme-proposal.tsx";
 import { RequirementChoiceForm } from "./requirement-choice.tsx";
 import { ChangeInput } from "./change-input.tsx";
 import { ChangeDecision } from "./change-decision.tsx";
@@ -12,11 +15,11 @@ import { CardForecast, RunForecast } from "./forecast.tsx";
 import { CHOICE_LABELS, recommendation } from "../../core/domain/project-choice.ts";
 import { useContext, useLayoutEffect, useRef } from "react";
 import { QualityReport } from "./quality-report.tsx";
-import { CommandOutput } from "./command-output.tsx";
+import { CommandOutput, PreviousCheckFailures } from "./command-output.tsx";
 import { ProviderLimit } from "./provider-limit.tsx";
 import { projectQuestion, runQuestion } from "./question-source.ts";
 import { SurveyQuestions } from "./survey-questions.tsx";
-import { focusWords, stepRefusalTitle } from "../i18n/ru/pipeline.ts";
+import { finishStartedWords, focusWords, stepRefusalTitle } from "../i18n/ru/pipeline.ts";
 import { CurrentPlace, usePlace, useRunScroll } from "./place.ts";
 import { StallTitle } from "./stall-title.tsx";
 import { QuestionAnswer } from "./question-answer.tsx";
@@ -48,7 +51,9 @@ function waitTitle(wait: Waiting): string {
   return reasons[wait.reason];
 }
 
-function WaitingFor({ wait, threadId, ...controls }: { wait: Waiting; threadId?: string } & Controls) {
+type ProjectDetailsLink = { openProjectDetails?: (id: string) => void };
+
+function WaitingFor({ wait, threadId, openProjectDetails, ...controls }: { wait: Waiting; threadId?: string } & Controls & ProjectDetailsLink) {
   const title = wait.reason === "change_damaged" ? controls.data.run.note : projectQuestion(wait);
   return (
     <div className="ip-wait">
@@ -63,6 +68,18 @@ function WaitingFor({ wait, threadId, ...controls }: { wait: Waiting; threadId?:
         <p>Проверено целиком: {wait.params.checkedCommands} команд, коммит <code>{wait.params.checkedHead}</code></p>
       )}
       {wait.reason === "result_ready" && typeof wait.params?.wholeCheckWarning === "string" && <p>{wait.params.wholeCheckWarning}</p>}
+      {wait.reason === "result_ready" && controls.data.run.projectCheck &&
+        <ProjectCheckResult check={controls.data.run.projectCheck}/>}
+      {wait.reason === "result_ready" && <>
+        <RuleCheckResults checks={controls.data.run.ruleChecks}/>
+        {controls.data.run.previousCardFailures?.map(({ no, title, names, reviewed }) => <section key={no}>
+          <b>№{no} · {title}</b>
+          <PreviousCheckFailures names={names}/>
+          {reviewed && <p>{w.cardCheckReviewAccepted}</p>}
+        </section>)}
+        <RuleOffers run={controls.data.run} openProjectDetails={openProjectDetails}/>
+        <OutsideReview counts={controls.data.run.outsideReview}/>
+      </>}
       {!title && controls.data.run.branch && (
         <p>
           {w.branch} · {controls.data.run.branch}
@@ -101,9 +118,9 @@ function StageStrip({ stages, cards, pick }: { stages: StageMark[]; cards: Card[
     </div>
   </div>;
 }
-export function Board({ back, openRun, stale, commit, reload, roleAttempt, deletion, ...controls }: Controls & { reload?:()=>void; commit?:PipelinePort["commit"]; roleAttempt?:PipelinePort["roleAttempt"]; deletion?:PipelinePort["deletion"]; back: () => void; openRun?: (id: string) => void; stale?: boolean }) {
+export function Board({ back, openRun, stale, commit, liveShot, reload, roleAttempt, reviewFindings, deletion, openProjectDetails, ...controls }: Controls & ProjectDetailsLink & { reload?:()=>void; commit?:PipelinePort["commit"]; liveShot?:PipelinePort["liveShot"]; roleAttempt?:PipelinePort["roleAttempt"]; reviewFindings?: PipelinePort["reviewFindings"]; deletion?:PipelinePort["deletion"]; back: () => void; openRun?: (id: string) => void; stale?: boolean }) {
   const { run, stages, cards } = controls.data;
-  const roleReadKey = controls.data.receivedAt ?? controls.data.now;
+  const snapshotReadKey = controls.data.receivedAt ?? controls.data.now;
   const introduction = run.pipelineId === INTRODUCTION_PIPELINE;
   const [gantt, view] = usePlace("gantt", false);
   const bar = useRunScroll(!!gantt);
@@ -153,7 +170,7 @@ export function Board({ back, openRun, stale, commit, reload, roleAttempt, delet
       .join(", ");
   const role = (c: Card) => c.holder?.roleTitle || c.label || stages.find((s) => s.key === c.stageKey)?.roleTitle;
   const closed = run.waiting?.reason === "main_thread_closed" ? run.waiting : null;
-  const question = closed || run.waiting?.reason === "cards_waiting" ? null : run.waiting;
+  const question = closed || run.finishStartedDone || run.finishStartedBlocked !== undefined || run.waiting?.reason === "cards_waiting" ? null : run.waiting;
   const waitCard = ordered.find((c) => c.cardId === question?.cardId);
   return (
     <ForecastBatch version={run.version} ids={run.state==="backlog"?[]:[run.runId]} detail={run.state==="backlog"?undefined:run.runId} cards={cards}>
@@ -164,6 +181,9 @@ export function Board({ back, openRun, stale, commit, reload, roleAttempt, delet
           <RunForecast run={run} now={controls.data.now} full/>
         </div>
         <em data-state={run.state}>{run.state === "backlog" ? w.backlog : run.state === "stopped" ? runStates.stopped : run.stageTitle}</em>
+        {run.finishStarted && <span role="status">{finishStartedWords.status}{run.now?.kind === "waiting_owner" && ` · ${runStates.waiting_owner}`}</span>}
+        {run.finishStartedDone && <span role="status">{finishStartedWords.done}</span>}
+        {run.finishStartedBlocked !== undefined && <span role="status">{finishStartedWords.blocked(run.finishStartedBlocked)}</span>}
         {run.now?.kind === "waiting_slot" && <span>{runStates.waiting_slot}</span>}
         <div className="ip-actions">
           <button aria-pressed={!gantt} onClick={() => view(false)}>
@@ -183,7 +203,7 @@ export function Board({ back, openRun, stale, commit, reload, roleAttempt, delet
           && <DeleteRequestMenu id={run.runId} port={deletion} done={back} busy={controls.busy || stale === true} />}
       </div>
       <RequirementChoiceForm {...controls} />
-      {!introduction && <Requirements key={stamp} data={controls.data} read={commit} reload={reload} focus={!chosen ? link?.id : undefined}
+      {!introduction && <Requirements key={stamp} data={controls.data} read={commit} liveShot={liveShot} reload={reload} focus={!chosen ? link?.id : undefined}
         pick={(id,c,proof)=>{setLink({id,proof,stamp});pick(c.cardId);}}/>}
       {run.waiting?.reason !== "change_damaged" && <>
         <ChangeInput key={run.runId} controls={controls} />
@@ -204,20 +224,21 @@ export function Board({ back, openRun, stale, commit, reload, roleAttempt, delet
       )}
       {run.mergeUnconfirmed && <p role="status">{w.mergeUnconfirmed} · {run.branch}</p>}
       {run.mergeAfterDecision && <p role="status">{w.mergeAfterDecision} · {run.branch}</p>}
+      {run.result && run.schemeProposal && <SchemeProposal proposal={run.schemeProposal} />}
       {run.decision && <p>Решение · {CHOICE_LABELS[run.decision.choice]}{run.decision.note ? ` · ${run.decision.note}` : ""}</p>}
       {openRun && <RunLinks links={run.links} open={openRun} />}
       <RunTidy data={controls.data} pick={pick} />
       {controls.data.usage === null && <p>{usageWords.unavailable}</p>}
       {controls.data.usage && <RunUsagePanel usage={controls.data.usage} attempts={controls.data.attempts ?? []}
-        stages={stages} cards={cards} useThread={controls.useThread} stale={stale} roleAttempt={roleAttempt} roleReadKey={roleReadKey}/>}
+        stages={stages} cards={cards} useThread={controls.useThread} stale={stale} roleAttempt={roleAttempt} roleReadKey={snapshotReadKey}/>}
       {gantt ? (
         <>
-          {question && <WaitingFor {...controls} wait={question} threadId={waitCard?.holder?.threadRef?.threadId} />}
+          {question && <WaitingFor {...controls} wait={question} openProjectDetails={openProjectDetails} threadId={waitCard?.holder?.threadRef?.threadId} />}
           <Gantt now={controls.data.now} receivedAt={controls.data.receivedAt} cards={ordered} run={run} open={pick} />
         </>
       ) : (
         <Columns {...(introduction ? { emptyWait: w.introductionEnd } : {})} cards={ordered.filter(c=>!runQuestion(c,question))}
-          questions={question ? [<WaitingFor key="run" {...controls} wait={question} threadId={waitCard?.holder?.threadRef?.threadId} />] : []}
+          questions={question ? [<WaitingFor key="run" {...controls} wait={question} openProjectDetails={openProjectDetails} threadId={waitCard?.holder?.threadRef?.threadId} />] : []}
           render={(c) => (
             <article
               className="ip-card"
@@ -234,6 +255,7 @@ export function Board({ back, openRun, stale, commit, reload, roleAttempt, delet
                   )}
                 </small>
                 <b>{c.title}</b><CardForecast runId={run.runId} rev={run.rev} card={c}/>
+                {c.heldForFinishStarted && <small data-slot>{finishStartedWords.held}</small>}
                 {c.waitingForMain && <small data-slot>{w.waitingForMain(c.waitingForMain)}</small>}
                 {c.state !== "accepted" && (
                   <small>
@@ -253,14 +275,17 @@ export function Board({ back, openRun, stale, commit, reload, roleAttempt, delet
           <p>
             {role(current)}{current.waitingForSlot && " · " + w.waitingForSlot} · {w.round} {current.round} · {w.returns} {current.returns.used} {w.of} {current.returns.limit}
           </p>
+          {current.heldForFinishStarted && <p>{finishStartedWords.held}</p>}
           {current.waitingForMain && <p>{w.waitingForMain(current.waitingForMain)}</p>}
           {attempts && <CardUsage total={current.usage} attempts={attempts} useThread={controls.useThread} stale={stale}
-            onOpenThread={closeForThread} roleAttempt={roleAttempt} roleReadKey={roleReadKey}/>}
+            onOpenThread={closeForThread} roleAttempt={roleAttempt} roleReadKey={snapshotReadKey}/>}
           {attempts === undefined && controls.useThread && current.threadHistory?.map((id, i, threads) => (
             <Thread key={id} useThread={controls.useThread!} id={id} label={threads.length === 1 ? w.thread : `${w.thread} №${i + 1}`}
               onOpen={closeForThread} />
           ))}
-          <p>{current.what}</p><CardForecast full runId={run.runId} rev={run.rev} card={current}/>
+          <p>{current.what}</p>
+          {reviewFindings && <CardReviewFindings key={current.cardId} read={reviewFindings} runId={run.runId} cardId={current.cardId} revision={`${snapshotReadKey}:${run.rev}:${current.rev}`}/>}
+          <CardForecast full runId={run.runId} rev={run.rev} card={current}/>
           <CardWait card={current} controls={controls} focus={place?.answer === current.cardId}
             onOpen={closeForThread}/>
           {current.waiting && controls.error && <p role="alert">{controls.error}</p>}
@@ -275,6 +300,8 @@ export function Board({ back, openRun, stale, commit, reload, roleAttempt, delet
             </p>
           )}
           {current.modelOverride && <p>Модель вне версии заявки · {current.modelOverride.modelId}</p>}
+          {current.schemeNotice && <p role="status">{focusWords.schemeNotChecked} · {current.schemeNotice}</p>}
+          {current.schemeUnchecked && <p role="status">{current.schemeUnchecked}</p>}
           {current.steps.map((s, i) => (
             <section key={i} tabIndex={-1} ref={node=>{
               if(node && matches(s,proof) && !node.dataset.visited){
@@ -291,6 +318,7 @@ export function Board({ back, openRun, stale, commit, reload, roleAttempt, delet
                 {w.round} {s.round} · {steps[s.kind]}{s.kind !== "quality" && " · " + steps[s.state]}
               </b>
               {s.kind === "quality" ? <QualityReport step={s}/> : <p>{s.text}</p>}
+              {s.previousFailures && <PreviousCheckFailures names={s.previousFailures}/>}
               {s.commands?.map((check, j) => (
                 <CommandOutput key={j} check={check}
                   selected={!!matches(s,proof) && proof?.kind==="command" && proof.criterionId===check.criterionId}/>

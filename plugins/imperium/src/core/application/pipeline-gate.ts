@@ -1,3 +1,6 @@
+import { commandCheckReport } from "../domain/check-digest.ts";
+import { belongsToStartedWork } from "../storage/pipeline-started.ts";
+import { isChangeWork } from "../domain/pipeline-change.ts";
 import { changeLaunchHeld, damagedChange } from "../storage/applied-pipeline-change.ts";
 // К6 (T1575, контракт «Стыки сервера» 3 и 12): границы политики `pipeline` — только карточки своей заявки и только пока
 // заявка это позволяет. Проверяется по базе на сервере, а не исполнителем шага: область и состояние решают слои
@@ -45,12 +48,12 @@ const cardInRun = (reader: SqlReader, campaign: string, task: string): boolean =
  * Состояние заявки, в чьей области команда; `undefined` — не заявка, обычная задача владельца, карточка чужой заявки либо
  * названный проект — не проект заявки.
  */
-function runState(reader: SqlReader, { campaign, task, project }: CommandScope): string | undefined {
+function runFor(reader: SqlReader, { campaign, task, project }: CommandScope) {
   if (campaign === undefined || (task !== undefined && !cardInRun(reader, campaign, task))) return undefined;
-  return reader.get<{ state: string }>(
-    "SELECT r.state FROM pipeline_run r JOIN campaign c ON c.id = r.campaign_id WHERE r.campaign_id = ? AND c.project_id = coalesce(?, c.project_id)",
+  return reader.get<{ state: string; finish_started: number }>(
+    "SELECT r.state, r.finish_started FROM pipeline_run r JOIN campaign c ON c.id = r.campaign_id WHERE r.campaign_id = ? AND c.project_id = coalesce(?, c.project_id)",
     [campaign, project ?? null],
-  )?.state;
+  );
 }
 
 const VIEWS: ReadonlySet<PermissionAction> = new Set(["task.view", "campaign.view"]);
@@ -64,11 +67,13 @@ const closes = (name: string, action: PermissionAction): boolean =>
  * остановленная, пока пуск читал host, треда не получит.
  */
 export function pipelineAllows(reader: SqlReader, scope: CommandScope, name: string, action: PermissionAction): boolean {
-  const state = runState(reader, scope);
-  if (state === undefined) return false;
+  const run = runFor(reader, scope);
+  if (run === undefined) return false;
+  const { state } = run;
   if (VIEWS.has(action)) return true;
   if (scope.campaign && damagedChange(reader, scope.campaign)) return false;
   if (scope.campaign && scope.task && (name === "task.assign" || name === "attempt.start")) {
+    if (run.finish_started && !belongsToStartedWork(reader, scope.task)) return false;
     const card = cardOf(reader, scope.task);
     if (card && changeLaunchHeld(reader, scope.campaign, card.planKey, card.stageKey)) return false;
   }
@@ -103,10 +108,15 @@ export const admitCardAssign: OperationAdmit = ({ reader, envelope }) => {
 
 /** Новая задача под чужой держала бы её приёмку: родитель — только карточка той же заявки. */
 export const admitCardCreate: OperationAdmit = ({ reader, envelope }) => {
-  if (isPipeline(envelope.actor) && runState(reader, envelope.scope) === "waiting_owner" &&
+  const stepping = isPipeline(envelope.actor);
+  const run = stepping ? runFor(reader, envelope.scope) : undefined;
+  if (run?.state === "waiting_owner" &&
     typeof (envelope.payload as { change_analysis_id?: unknown } | undefined)?.change_analysis_id !== "string") throw notGranted();
   const parent = (envelope.payload as { parent_id?: unknown } | undefined)?.parent_id;
-  if (!isPipeline(envelope.actor) || typeof parent !== "string") return;
+  if (run?.finish_started && (typeof parent !== "string" || !belongsToStartedWork(reader, parent))) {
+    throw new OperationError(operationError("permission_denied", { reason: "not_granted" }, { retryable: true }));
+  }
+  if (!stepping || typeof parent !== "string") return;
   if (cardOf(reader, parent)?.campaignId !== envelope.scope.campaign) throw notGranted();
 };
 
@@ -130,7 +140,7 @@ export const admitCardTransition: OperationAdmit = ({ reader, envelope }) => {
   if (!isPipeline(envelope.actor)) return;
   const toReview = envelope.name === "review.request" || (envelope.payload as { to?: unknown } | undefined)?.to === "review";
   const { campaign, task } = envelope.scope;
-  if (toReview ? !readyForReview(reader, task) : runState(reader, envelope.scope) !== "running"
+  if (toReview ? !readyForReview(reader, task) : runFor(reader, envelope.scope)?.state !== "running"
     && !(task !== undefined && changeAfterResult(reader, campaign, task))) throw notGranted();
 };
 
@@ -190,9 +200,13 @@ function versionStages(reader: SqlReader, card: Card): readonly GateStage[] {
 const verifySteps = (reader: SqlReader, card: Card): readonly Step[] | undefined =>
   versionStages(reader, card).find((stage) => stage.key === card.stageKey)?.verify;
 
-const checkPassed = (reader: SqlReader, taskId: string, step: number, round: number): boolean => reader.get(
-  "SELECT 1 AS x FROM pipeline_check WHERE task_id = ? AND step = ? AND round = ? AND outcome = 'pass'", [taskId, step, round],
-) !== undefined;
+function commandsCompleted(reader: SqlReader, taskId: string, step: number, round: number, head?: string | null): boolean {
+  const row = reader.get<{ outcome: "pass" | "fail" | null; report_json: string | null; commit_sha: string }>(
+    "SELECT outcome, report_json, commit_sha FROM pipeline_check WHERE task_id = ? AND step = ? AND round = ?", [taskId, step, round],
+  );
+  if (!row || (head !== undefined && row.commit_sha !== head)) return false;
+  return row.outcome === "pass" || (row.outcome === "fail" && commandCheckReport(row.report_json)?.preexisting === true);
+}
 
 function qualityCompleted(reader: SqlReader, taskId: string, step: number, round: number, head?: string | null): boolean {
   const check = reader.get<{ outcome: "pass" | "fail" | null; report_json: string | null; commit_sha: string }>(
@@ -211,10 +225,9 @@ const reviewPassed = (reader: SqlReader, taskId: string, step: number, round: nu
 
 /** Качество должно закончиться, а последние команды пройти на вливаемой вершине. */
 function checksOnHead(reader: SqlReader, taskId: string, card: Card, steps: readonly Step[]): boolean {
-  return headBoundSteps(steps).every((index) => steps[index]?.kind === "quality" ? qualityCompleted(reader, taskId, index, card.round, card.head) : reader.get(
-    "SELECT 1 AS x FROM pipeline_check WHERE task_id = ? AND step = ? AND round = ? AND outcome = 'pass' AND commit_sha = ?",
-    [taskId, index, card.round, card.head],
-  ) !== undefined);
+  return headBoundSteps(steps).every(index => (steps[index]?.kind === "quality" ? qualityCompleted : commandsCompleted)(
+    reader, taskId, index, card.round, card.head,
+  ));
 }
 
 /** Конфликт слияния разобран: его карточка этого круга или позднее принята. */
@@ -239,9 +252,11 @@ function unmet(reader: SqlReader, taskId: string, card: Card | undefined): strin
   // Проверяющая работа принимается, когда вердикт вынесен; итог принимает владелец, не шаг.
   if (card?.kind === "verify") return card.verdict === null ? "round_not_passed" : undefined;
   if (card === undefined || card.kind === "summary") return "round_not_passed";
+  // Разбор изменения стоит на стадии плана, но файлов не сдаёт и ревьюера не получает: разницу шаг проверил до приёмки.
+  if (isChangeWork({ plan_key: card.planKey })) return undefined;
   const steps = verifySteps(reader, card);
   if (steps === undefined || !steps.every((step, index) =>
-    (step.kind === "commands" ? checkPassed : step.kind === "quality" ? qualityCompleted : reviewPassed)(reader, taskId, index, card.round))) return "round_not_passed";
+    (step.kind === "commands" ? commandsCompleted : step.kind === "quality" ? qualityCompleted : reviewPassed)(reader, taskId, index, card.round))) return "round_not_passed";
   if (card.asked === card.round) return "owner_asked";
   if (!checksOnHead(reader, taskId, card, steps)) return "commands_stale";
   return merged(reader, taskId, card) ? undefined : "not_merged";
