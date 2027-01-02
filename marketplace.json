@@ -23,7 +23,7 @@
     },
     {
       "id": "agent-instructions",
-      "displayName": "Makosh Agent Instructions",
+      "displayName": "Agent instructions",
       "description": "Manage global and project instructions, skills, references, and plugin prompts.",
       "icon": {
         "url": "./plugins/agent-instructions/assets/icon.svg"
@@ -413,7 +413,7 @@
     },
     {
       "id": "scott-secrets",
-      "displayName": "Makosh Secrets",
+      "displayName": "Secrets",
       "description": "Request credentials into dotenv files, and run approved sudo commands without retyping the password.",
       "icon": "Lock",
       "author": {
@@ -467,7 +467,7 @@
     },
     {
       "id": "source-control",
-      "displayName": "Makosh Source Control",
+      "displayName": "Source Control",
       "description": "Each thread's branch and pull request as one Change: checkout state from its host, pull request state from GitHub.",
       "icon": {
         "url": "./plugins/source-control/assets/icon.svg"
@@ -768,7 +768,7 @@
     },
     {
       "id": "open-in-window",
-      "displayName": "Makosh Open in Window",
+      "displayName": "Open in Window",
       "description": "Open any thread in its own browser window from the thread's \"...\" menu.",
       "icon": "AppWindow",
       "author": {

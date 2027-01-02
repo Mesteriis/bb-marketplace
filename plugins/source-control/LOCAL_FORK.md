@@ -1,6 +1,6 @@
 # Plugin provenance
 
-Maintained repository: https://github.com/avm-bb/makosh-source-control
+Maintained repository: https://github.com/avm-bb/bb-plugin-source-control
 
 Branch: `main`
 

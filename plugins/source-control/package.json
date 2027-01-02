@@ -5,10 +5,10 @@
   "description": "One Change per branch: local checkout state and its GitHub pull request, read once and shown everywhere in bb.",
   "license": "MIT",
   "author": "Scott Sunarto",
-  "homepage": "https://github.com/avm-bb/makosh-source-control/tree/main#readme",
+  "homepage": "https://github.com/avm-bb/bb-plugin-source-control/tree/main#readme",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/avm-bb/makosh-source-control.git"
+    "url": "git+https://github.com/avm-bb/bb-plugin-source-control.git"
   },
   "type": "module",
   "engines": {
@@ -16,7 +16,7 @@
     "bbPluginSdk": ">=0.6.132"
   },
   "bb": {
-    "name": "Makosh Source Control",
+    "name": "Source Control",
     "description": "Each thread's branch and pull request as one Change: checkout state from its host, pull request state from GitHub.",
     "branding": {
       "icon": "./assets/icon.svg",

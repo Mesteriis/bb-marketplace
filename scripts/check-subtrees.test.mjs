@@ -58,6 +58,41 @@ test("a standalone plugin uses the published id and keeps its original path", t 
   assert.deepEqual(validateSubtrees(root), ["invalid maintained fork: example"]);
 });
 
+function originalPackage(t, id, displayName, edit = () => {}) {
+  const root = fixture(t, (r, c) => {
+    standalone(r, c);
+    Object.assign(r.plugins[0], {
+      id, prefix: `plugins/${id}`, upstreamSubdir: `plugins/${id}`,
+      fork: `https://github.com/avm-bb/bb-plugin-${id}.git`,
+      remote: `plugin-${id}`, upstreamRemote: `upstream-${id}`,
+    });
+    Object.assign(c.plugins[0], { id, displayName });
+    c.plugins[0].source.git.subdir = `plugins/${id}`;
+    edit(r.plugins[0], c.plugins[0]);
+  });
+  mkdirSync(join(root, "plugins", id));
+  writeFileSync(join(root, "plugins", id, "package.json"), "{}");
+  return root;
+}
+
+test("standalone packages without runtime changes keep the authors' exact names", t => {
+  for (const [id, name] of [
+    ["agent-instructions", "Agent instructions"],
+    ["open-in-window", "Open in Window"],
+    ["scott-secrets", "Secrets"],
+    ["source-control", "Source Control"],
+  ]) {
+    assert.deepEqual(validateSubtrees(originalPackage(t, id, name)), []);
+  }
+});
+
+test("rejects rebranding, a mismatched repository or a different catalog id for an original", t => {
+  const errors = edit => validateSubtrees(originalPackage(t, "scott-secrets", "Secrets", edit));
+  assert.deepEqual(errors((_, c) => c.displayName = "Makosh Secrets"), ["invalid upstream display name: scott-secrets"]);
+  assert.deepEqual(errors(p => p.fork = "https://github.com/avm-bb/makosh-scott-secrets.git"), ["invalid maintained fork: scott-secrets"]);
+  assert.deepEqual(errors((_, c) => c.id = "secrets"), ["invalid maintained fork: scott-secrets"]);
+});
+
 test("changes maintained in the aggregate have only an upstream remote", t => {
   assert.deepEqual(validateSubtrees(fixture(t, aggregate)), []);
   const root = fixture(t, r => { r.plugins[0].maintenance = "aggregate"; });

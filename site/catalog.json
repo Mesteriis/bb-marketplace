@@ -142,7 +142,7 @@
   },
   {
    "id": "agent-instructions",
-   "name": "Makosh Agent Instructions",
+   "name": "Agent instructions",
    "description": "Manage global and project instructions, skills, references, and plugin prompts.",
    "author": "smsunarto",
    "own": false
@@ -211,13 +211,6 @@
    "own": false
   },
   {
-   "id": "open-in-window",
-   "name": "Makosh Open in Window",
-   "description": "Open any thread in its own browser window from the thread's \"...\" menu.",
-   "author": "Chris Sells",
-   "own": false
-  },
-  {
    "id": "plannotator",
    "name": "Makosh Plannotator",
    "description": "Review plans in Plannotator inside BB and send decisions to agents as new thread messages.",
@@ -239,24 +232,10 @@
    "own": false
   },
   {
-   "id": "scott-secrets",
-   "name": "Makosh Secrets",
-   "description": "Request credentials into dotenv files, and run approved sudo commands without retyping the password.",
-   "author": "smsunarto",
-   "own": false
-  },
-  {
    "id": "skills",
    "name": "Makosh Skills",
    "description": "See every skill a thread's agent can use, where each one comes from and what it says, and add one to the chat from the panel or composer.",
    "author": "gpambrozio",
-   "own": false
-  },
-  {
-   "id": "source-control",
-   "name": "Makosh Source Control",
-   "description": "Each thread's branch and pull request as one Change: checkout state from its host, pull request state from GitHub.",
-   "author": "smsunarto",
    "own": false
   },
   {
@@ -299,6 +278,27 @@
    "name": "Makosh Русский язык",
    "description": "Перевод навигации, меню и настроек BB на русский.",
    "author": "nick8cyber",
+   "own": false
+  },
+  {
+   "id": "open-in-window",
+   "name": "Open in Window",
+   "description": "Open any thread in its own browser window from the thread's \"...\" menu.",
+   "author": "Chris Sells",
+   "own": false
+  },
+  {
+   "id": "scott-secrets",
+   "name": "Secrets",
+   "description": "Request credentials into dotenv files, and run approved sudo commands without retyping the password.",
+   "author": "smsunarto",
+   "own": false
+  },
+  {
+   "id": "source-control",
+   "name": "Source Control",
+   "description": "Each thread's branch and pull request as one Change: checkout state from its host, pull request state from GitHub.",
+   "author": "smsunarto",
    "own": false
   }
  ]

@@ -1,6 +1,6 @@
 # Plugin provenance
 
-Maintained repository: https://github.com/avm-bb/makosh-open-in-window
+Maintained repository: https://github.com/avm-bb/bb-plugin-open-in-window
 
 Branch: `main`
 

@@ -5,10 +5,10 @@
   "description": "Manage global and project instructions, skills, references, and plugin prompts.",
   "license": "MIT",
   "author": "Scott Sunarto",
-  "homepage": "https://github.com/avm-bb/makosh-agent-instructions/tree/main#readme",
+  "homepage": "https://github.com/avm-bb/bb-plugin-agent-instructions/tree/main#readme",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/avm-bb/makosh-agent-instructions.git"
+    "url": "git+https://github.com/avm-bb/bb-plugin-agent-instructions.git"
   },
   "type": "module",
   "engines": {
@@ -16,7 +16,7 @@
     "bbPluginSdk": ">=0.6.94"
   },
   "bb": {
-    "name": "Makosh Agent Instructions",
+    "name": "Agent instructions",
     "description": "Manage global and project instructions, skills, references, and plugin prompts.",
     "branding": {
       "icon": "./assets/icon.svg",

@@ -18,9 +18,11 @@ For each imported package, `prefix` is its path here, `upstream` is the author�
 
 | Maintenance | Source of local changes | How to compare updates |
 | --- | --- | --- |
-| `standalone` | A single-plugin `avm-bb/makosh-*` repository on `main` | Split only the recorded directory of the author’s collection. |
+| `standalone` | A single-plugin repository in `avm-bb` on `main` | Split only the recorded directory of the author’s collection. |
 | `fork` | The `marketplace/<key>` branch of an existing GitHub fork | Compare with the original plugin repository. The default branch may still follow the author. |
 | `aggregate` | This repository only | Compare the local folder with the author’s repository. There is no separate fork to push to. |
+
+Agent instructions, Open in Window, Secrets (`scott-secrets`) and Source Control retain their authors’ display names. Their `avm-bb/bb-plugin-<id>` repositories package the original runtime code for standalone builds. Keep the display names and repository URLs in sync with `scripts/check-subtrees.mjs`.
 
 Every entry has an `upstream-<key>` remote. Separate repositories also have a `plugin-<key>` remote. For them, `commit` records a revision on the maintained branch. Marketplace-only edits can exist on top of that revision. For an `aggregate` entry, `commit` retains the historical import revision. Read the corresponding `LOCAL_FORK.md` before reconciling changes.
 

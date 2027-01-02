@@ -6,6 +6,13 @@ import { fileURLToPath } from "node:url";
 const revision = /^[a-f0-9]{40}$/;
 const repository = /^https:\/\/github\.com\/[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+\.git$/;
 const isPluginId = value => typeof value === "string" && /^[a-z0-9][a-z0-9-]*$/.test(value);
+// Packages with only build, documentation or test changes keep the author's name.
+const originalNames = new Map([
+  ["agent-instructions", "Agent instructions"],
+  ["open-in-window", "Open in Window"],
+  ["scott-secrets", "Secrets"],
+  ["source-control", "Source Control"],
+]);
 
 export function validateSubtrees(root) {
   const read = (p) => JSON.parse(readFileSync(join(root, p), "utf8"));
@@ -20,14 +27,22 @@ export function validateSubtrees(root) {
     const validPrefix = isPluginId(p.id) && p.prefix === `plugins/${p.id}`;
     if (!validPrefix) problems.push(`invalid prefix: ${p.id}`);
     const entry = catalog.plugins.find((item) => item.source?.git?.subdir === p.prefix);
-    if (entry && !/^Makosh \S/.test(entry.displayName)) problems.push(`missing Makosh display name: ${p.id}`);
     const standalone = p.maintenance === "standalone";
     const aggregate = p.maintenance === "aggregate";
+    const originalName = originalNames.get(p.id);
+    if (originalName) {
+      if (!standalone) problems.push(`expected standalone package: ${p.id}`);
+      if (entry && entry.displayName !== originalName) problems.push(`invalid upstream display name: ${p.id}`);
+    } else if (entry && !/^Makosh \S/.test(entry.displayName)) {
+      problems.push(`missing Makosh display name: ${p.id}`);
+    }
     if (!standalone && !aggregate && p.maintenance !== "fork") problems.push(`invalid maintenance mode: ${p.id}`);
     if (aggregate) {
       if ("fork" in p || "remote" in p || "branch" in p) problems.push(`aggregate has a maintained remote: ${p.id}`);
     } else {
-      const repo = isPluginId(entry?.id) && `makosh-${entry.id.replace(/^makosh-/, "")}`;
+      const repo = originalName
+        ? entry?.id === p.id && `bb-plugin-${p.id}`
+        : isPluginId(entry?.id) && `makosh-${entry.id.replace(/^makosh-/, "")}`;
       if (!repo || p.fork !== `https://github.com/avm-bb/${repo}.git`) problems.push(`invalid maintained fork: ${p.id}`);
       if (p.branch !== (standalone ? "main" : `marketplace/${p.id}`)) problems.push(`invalid maintained branch: ${p.id}`);
     }

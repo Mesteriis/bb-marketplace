@@ -4,10 +4,10 @@
   "description": "Fork of bb's Secrets plugin: secure dotenv requests plus approval-gated sudo with an in-memory password cache.",
   "license": "MIT",
   "author": "Scott Sunarto",
-  "homepage": "https://github.com/avm-bb/makosh-scott-secrets/tree/main#readme",
+  "homepage": "https://github.com/avm-bb/bb-plugin-scott-secrets/tree/main#readme",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/avm-bb/makosh-scott-secrets.git"
+    "url": "git+https://github.com/avm-bb/bb-plugin-scott-secrets.git"
   },
   "type": "module",
   "private": true,
@@ -16,7 +16,7 @@
     "bbPluginSdk": ">=0.6.132"
   },
   "bb": {
-    "name": "Makosh Secrets",
+    "name": "Secrets",
     "description": "Request credentials into dotenv files, and run approved sudo commands without retyping the password.",
     "branding": {
       "icon": "Lock"

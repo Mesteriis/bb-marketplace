@@ -1,6 +1,6 @@
 # Plugin provenance
 
-Maintained repository: https://github.com/avm-bb/makosh-agent-instructions
+Maintained repository: https://github.com/avm-bb/bb-plugin-agent-instructions
 
 Branch: `main`
 

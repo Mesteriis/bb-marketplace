@@ -8,11 +8,11 @@
   },
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/avm-bb/makosh-open-in-window.git"
+    "url": "git+https://github.com/avm-bb/bb-plugin-open-in-window.git"
   },
-  "homepage": "https://github.com/avm-bb/makosh-open-in-window/tree/main#readme",
+  "homepage": "https://github.com/avm-bb/bb-plugin-open-in-window/tree/main#readme",
   "bb": {
-    "name": "Makosh Open in Window",
+    "name": "Open in Window",
     "description": "Open any thread in its own browser window from the thread's \"...\" menu.",
     "branding": {
       "icon": "AppWindow"

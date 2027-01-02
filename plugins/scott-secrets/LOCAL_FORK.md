@@ -1,6 +1,6 @@
 # Plugin provenance
 
-Maintained repository: https://github.com/avm-bb/makosh-scott-secrets
+Maintained repository: https://github.com/avm-bb/bb-plugin-scott-secrets
 
 Branch: `main`
 

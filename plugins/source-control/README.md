@@ -1,4 +1,4 @@
-# Makosh Source Control
+# Source Control
 
 One **Change** per branch: the checkout's state from the host that has it, and its GitHub pull request from a site with a signed-in `gh`, shown the same way on every bb surface.
 
@@ -6,7 +6,7 @@ One **Change** per branch: the checkout's state from the host that has it, and i
 
 The [avm-bb](https://github.com/avm-bb) organization maintains this version. The [plugin source](https://github.com/avm-bb/bb-marketplace/tree/main/plugins/source-control) is on the `main` branch of [bb-marketplace](https://github.com/avm-bb/bb-marketplace). BB still uses `source-control` for commands and settings.
 
-[Standalone repository](https://github.com/avm-bb/makosh-source-control/tree/main) · [Upstream](https://github.com/smsunarto/bb-plugins/tree/main/plugins/source-control) · [Fork notes](https://github.com/avm-bb/bb-marketplace/blob/main/plugins/source-control/LOCAL_FORK.md)
+[Standalone repository](https://github.com/avm-bb/bb-plugin-source-control/tree/main) · [Upstream](https://github.com/smsunarto/bb-plugins/tree/main/plugins/source-control) · [Fork notes](https://github.com/avm-bb/bb-marketplace/blob/main/plugins/source-control/LOCAL_FORK.md)
 
 If you have not added the `mesteriis` marketplace yet, run this once.
 
